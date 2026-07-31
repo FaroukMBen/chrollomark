@@ -308,7 +308,7 @@ class ApiService {
         return this.request<any>('/progress', { method: 'POST', body: data });
     }
 
-    async getMyProgress(params?: { status?: string }) {
+    async getMyProgress(params?: { status?: string; favorite?: string; sort?: string }) {
         return this.request<any[]>('/progress', { params });
     }
 
@@ -326,6 +326,10 @@ class ApiService {
 
     async toggleFavorite(storyId: string) {
         return this.request<{ isFavorite: boolean }>(`/progress/${storyId}/favorite`, { method: 'PUT' });
+    }
+
+    async reorderProgress(orderedIds: string[]) {
+        return this.request<{ message: string }>('/progress/reorder', { method: 'PUT', body: { orderedIds } });
     }
 
     async removeFromLibrary(storyId: string) {

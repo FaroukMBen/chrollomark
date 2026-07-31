@@ -126,6 +126,8 @@ const MAPPING = {
   // List  
   'list.bullet': 'format-list-bulleted',
   'line.3.horizontal.decrease': 'filter-list',
+  'line.3.horizontal': 'menu',
+  'list.number': 'format-list-numbered',
   'textformat.abc': 'sort',
   'calendar': 'event',
   'calendar.badge.clock': 'schedule',

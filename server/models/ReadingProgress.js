@@ -49,6 +49,10 @@ const readingProgressSchema = new mongoose.Schema(
             type: Boolean,
             default: false,
         },
+        preferenceOrder: {
+            type: Number,
+            default: 0,
+        },
         rating: {
             type: Number,
             min: 0,

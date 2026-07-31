@@ -92,16 +92,20 @@ router.put('/:id', auth, async (req, res) => {
 
         if (!collection) return res.status(404).json({ message: 'Collection not found' });
 
-        const { name, description, coverImage, isPublic, color } = req.body;
+        const { name, description, coverImage, isPublic, color, stories } = req.body;
 
         if (name) collection.name = name;
         if (description !== undefined) collection.description = description;
         if (coverImage !== undefined) collection.coverImage = coverImage;
         if (isPublic !== undefined) collection.isPublic = isPublic;
         if (color) collection.color = color;
+        if (stories !== undefined) collection.stories = stories;
 
         await collection.save();
         await collection.populate('user', 'username avatar');
+        if (stories !== undefined) {
+            await collection.populate('stories', 'title coverImage type author averageRating totalChapters');
+        }
 
         if (collection.isPublic) {
             emitToFriends(req.user._id, 'collection_update', {

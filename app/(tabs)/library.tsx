@@ -5,6 +5,7 @@ import { useRouter } from 'expo-router';
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
+  Modal,
   RefreshControl,
   ScrollView,
   StyleSheet,
@@ -13,6 +14,8 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
+import DraggableFlatList, { ScaleDecorator, RenderItemParams } from 'react-native-draggable-flatlist';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { IconSymbol } from '@/components/ui/icon-symbol';
@@ -32,7 +35,7 @@ export default function LibraryScreen() {
   const [stats, setStats] = useState<any>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
-  const [activeSection, setActiveSection] = useState<'Stories' | 'Collections' | 'Favorites'>('Stories');
+  const [activeSection, setActiveSection] = useState<'Stories' | 'Collections' | 'Ranked'>('Stories');
   const [statusFilter, setStatusFilter] = useState<string>('All');
   const [mediaTypeFilter, setMediaTypeFilter] = useState<'All' | 'Manga' | 'Anime'>('All');
   const [viewMode, setViewMode] = useState<'list' | 'grid' | 'compact'>('list');
@@ -41,6 +44,12 @@ export default function LibraryScreen() {
   const [isFiltersExpanded, setIsFiltersExpanded] = useState(false);
   const [librarySearchQuery, setLibrarySearchQuery] = useState('');
   const [showPrivateOnly, setShowPrivateOnly] = useState(false);
+  const [showFavoritesOnly, setShowFavoritesOnly] = useState(false);
+  const [isRankModalVisible, setIsRankModalVisible] = useState(false);
+  const [selectedProgressId, setSelectedProgressId] = useState<string | null>(null);
+  const [rankInputText, setRankInputText] = useState('');
+
+
 
   const loadData = useCallback(async () => {
     if (!isAuthenticated) return;
@@ -51,7 +60,7 @@ export default function LibraryScreen() {
         setProgress([]);
       } else {
         let params: any = {};
-        if (activeSection === 'Favorites') params.favorite = 'true';
+        if (activeSection === 'Ranked') params.sort = 'preferenceOrder';
         if (statusFilter !== 'All') params.status = statusFilter;
         if (mediaTypeFilter !== 'All') params.type = mediaTypeFilter;
 
@@ -70,6 +79,85 @@ export default function LibraryScreen() {
       setIsLoading(false);
     }
   }, [isAuthenticated, activeSection, statusFilter, mediaTypeFilter]);
+
+  const handleSaveRank = async () => {
+    if (!selectedProgressId) return;
+    const newRank = parseInt(rankInputText, 10);
+    if (isNaN(newRank) || newRank < 1 || newRank > progress.length) {
+      return;
+    }
+
+    const index = progress.findIndex(p => p._id === selectedProgressId);
+    if (index === -1) return;
+
+    const newProgress = [...progress];
+    const [item] = newProgress.splice(index, 1);
+    newProgress.splice(newRank - 1, 0, item);
+
+    setProgress(newProgress);
+    setIsRankModalVisible(false);
+    setSelectedProgressId(null);
+    setRankInputText('');
+
+    try {
+      const orderedIds = newProgress.map(p => p._id);
+      await api.reorderProgress(orderedIds);
+    } catch (err) {
+      console.error('Failed to save progress order:', err);
+      loadData();
+    }
+  };
+
+  const handleToggleFavorite = async (storyId: string) => {
+    try {
+      const result = await api.toggleFavorite(storyId);
+      setProgress((prev) =>
+        prev.map((p) =>
+          p.story?._id === storyId ? { ...p, isFavorite: result.isFavorite } : p
+        )
+      );
+      setStats((prev: any) => {
+        if (!prev) return prev;
+        return {
+          ...prev,
+          favorites: prev.favorites + (result.isFavorite ? 1 : -1),
+        };
+      });
+    } catch (err) {
+      console.log('Error toggling favorite:', err);
+    }
+  };
+
+  const handleMoveProgress = async (progressId: string, direction: 'up' | 'down' | 'top') => {
+    const index = progress.findIndex(p => p._id === progressId);
+    if (index === -1) return;
+
+    const newProgress = [...progress];
+    if (direction === 'up' && index > 0) {
+      const temp = newProgress[index];
+      newProgress[index] = newProgress[index - 1];
+      newProgress[index - 1] = temp;
+    } else if (direction === 'down' && index < newProgress.length - 1) {
+      const temp = newProgress[index];
+      newProgress[index] = newProgress[index + 1];
+      newProgress[index + 1] = temp;
+    } else if (direction === 'top' && index > 0) {
+      const [item] = newProgress.splice(index, 1);
+      newProgress.unshift(item);
+    } else {
+      return;
+    }
+
+    setProgress(newProgress);
+
+    try {
+      const orderedIds = newProgress.map(p => p._id);
+      await api.reorderProgress(orderedIds);
+    } catch (err) {
+      console.error('Failed to save progress order:', err);
+      loadData();
+    }
+  };
 
   useFocusEffect(
     useCallback(() => {
@@ -101,6 +189,10 @@ export default function LibraryScreen() {
       items = items.filter(p => p.isPrivate === true);
     }
 
+    if (showFavoritesOnly) {
+      items = items.filter(p => p.isFavorite === true);
+    }
+
     switch (sortBy) {
       case 'az':
         return items.sort((a, b) => (a.story?.title || '').localeCompare(b.story?.title || ''));
@@ -113,7 +205,7 @@ export default function LibraryScreen() {
       default:
         return items;
     }
-  }, [progress, sortBy, librarySearchQuery, mediaTypeFilter, showPrivateOnly]);
+  }, [progress, sortBy, librarySearchQuery, mediaTypeFilter, showPrivateOnly, showFavoritesOnly]);
 
   const filteredCollections = React.useMemo(() => {
     if (!collections) return [];
@@ -160,14 +252,14 @@ export default function LibraryScreen() {
   };
 
   const SECTION_COLORS: Record<string, string> = {
-    Favorites: '#EF4444',
+    Ranked: '#EC4899',
     Collections: '#F59E0B',
   };
 
   const SECTION_ICONS: Record<string, string> = {
     Stories: 'books.vertical.fill',
     Collections: 'folder.fill',
-    Favorites: 'heart.fill',
+    Ranked: 'list.bullet',
   };
 
   const getStatusCount = (status: string) => {
@@ -186,7 +278,7 @@ export default function LibraryScreen() {
   const getSectionCount = (section: string) => {
     if (section === 'Stories') return stats?.totalStories || 0;
     if (section === 'Collections') return collections.length;
-    if (section === 'Favorites') return stats?.favorites || 0;
+    if (section === 'Ranked') return progress.length;
     return 0;
   };
 
@@ -332,11 +424,15 @@ export default function LibraryScreen() {
           </View>
 
           {/* Badges */}
-          {item.isFavorite && (
-            <View style={styles.libListFavBadge}>
-              <IconSymbol name="heart.fill" size={10} color="#EF4444" />
-            </View>
-          )}
+          <TouchableOpacity
+            style={styles.libListFavBadge}
+            onPress={(e) => {
+              e.stopPropagation();
+              handleToggleFavorite(item.story?._id);
+            }}
+          >
+            <IconSymbol name={item.isFavorite ? "heart.fill" : "heart"} size={12} color={item.isFavorite ? "#EF4444" : "rgba(255,255,255,0.5)"} />
+          </TouchableOpacity>
           {item.isPrivate && (
             <View style={styles.libListLockBadge}>
               <IconSymbol name="lock.fill" size={9} color="rgba(255,255,255,0.8)" />
@@ -399,7 +495,15 @@ export default function LibraryScreen() {
             </View>
           </View>
 
-          {item.isFavorite && <View style={styles.favoriteBadge}><IconSymbol name="heart.fill" size={10} color="#EF4444" /></View>}
+          <TouchableOpacity
+            style={styles.favoriteBadge}
+            onPress={(e) => {
+              e.stopPropagation();
+              handleToggleFavorite(item.story?._id);
+            }}
+          >
+            <IconSymbol name={item.isFavorite ? "heart.fill" : "heart"} size={12} color={item.isFavorite ? "#EF4444" : "rgba(255,255,255,0.5)"} />
+          </TouchableOpacity>
         </TouchableOpacity>
       );
     }
@@ -417,13 +521,159 @@ export default function LibraryScreen() {
             <IconSymbol name="book.fill" size={20} color={colors.textSecondary} />
           </View>
         )}
-        {item.isFavorite && <View style={styles.compactFav}><IconSymbol name="heart.fill" size={8} color="#EF4444" /></View>}
+        <TouchableOpacity
+          style={styles.compactFav}
+          onPress={(e) => {
+            e.stopPropagation();
+            handleToggleFavorite(item.story?._id);
+          }}
+        >
+          <IconSymbol name={item.isFavorite ? "heart.fill" : "heart"} size={10} color={item.isFavorite ? "#EF4444" : "rgba(255,255,255,0.5)"} />
+        </TouchableOpacity>
         <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 4, paddingHorizontal: 4 }}>
           <Text style={[styles.compactTitle, { color: colors.text, flexShrink: 1 }]} numberOfLines={1}>{item.story?.title}</Text>
           {item.isPrivate && <IconSymbol name="lock.fill" size={8} color={colors.accent} />}
         </View>
       </TouchableOpacity>
     );
+  };
+
+  const renderRankedItem = ({ item, drag, isActive, getIndex }: RenderItemParams<any>) => {
+    const index = getIndex() ?? 0;
+    return (
+      <ScaleDecorator>
+        <View
+          style={[
+            styles.libListCard,
+            { borderColor: colors.border + '20' },
+            isActive && {
+              shadowColor: '#000',
+              shadowOpacity: 0.4,
+              shadowRadius: 10,
+              shadowOffset: { width: 0, height: 6 },
+              elevation: 8,
+            },
+          ]}
+        >
+          {/* Full-bleed cover background */}
+          {item.story?.coverImage ? (
+            <Image
+              source={{ uri: api.resolveImageUrl(item.story?.coverImage) }}
+              style={[StyleSheet.absoluteFillObject, { width: '100%', height: '100%' }]}
+              contentFit="cover"
+              blurRadius={1}
+            />
+          ) : (
+            <View style={[StyleSheet.absoluteFillObject, { backgroundColor: colors.surfaceElevated }]} />
+          )}
+
+          {/* Cinematic gradient */}
+          <LinearGradient
+            colors={['rgba(0,0,0,0.25)', 'rgba(0,0,0,0.65)', 'rgba(0,0,0,0.95)']}
+            start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }}
+            style={[StyleSheet.absoluteFillObject, { width: '100%', height: '100%' }]}
+          />
+
+          {/* Content overlay */}
+          <View style={styles.libListOverlay}>
+            {/* Rank Badge on the Left */}
+            <TouchableOpacity
+              style={[styles.rankBadge, { backgroundColor: colors.primary }]}
+              onPress={() => {
+                setSelectedProgressId(item._id);
+                setRankInputText((index + 1).toString());
+                setIsRankModalVisible(true);
+              }}
+            >
+              <Text style={styles.rankBadgeText}>#{index + 1}</Text>
+            </TouchableOpacity>
+
+            {/* Cover thumbnail */}
+            <View style={styles.libListLeft}>
+              {item.story?.coverImage ? (
+                <Image source={{ uri: api.resolveImageUrl(item.story.coverImage) }} style={styles.libListThumb} contentFit="cover" />
+              ) : (
+                <View style={[styles.libListThumb, { backgroundColor: 'rgba(255,255,255,0.1)', justifyContent: 'center', alignItems: 'center' }]}>
+                  <IconSymbol name="book.fill" size={20} color="rgba(255,255,255,0.5)" />
+                </View>
+              )}
+            </View>
+
+            {/* Right: text info */}
+            <TouchableOpacity
+              style={styles.libListInfo}
+              onPress={() => router.push(`/story/${item.story?._id}` as any)}
+              activeOpacity={0.8}
+            >
+              <Text style={styles.libListTitle} numberOfLines={1}>
+                {item.story?.title}
+              </Text>
+              <Text style={styles.libListAuthor} numberOfLines={1}>
+                {item.story?.author || (item.story?.type || 'Story')}
+              </Text>
+            </TouchableOpacity>
+
+            {/* Controls & Drag Grip on the Right */}
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+              <View style={styles.wishlistControls}>
+                <TouchableOpacity
+                  style={[styles.controlBtn, index === 0 && styles.controlBtnDisabled]}
+                  disabled={index === 0}
+                  onPress={() => handleMoveProgress(item._id, 'top')}
+                >
+                  <IconSymbol name="arrow.up.to.line" size={12} color="#FFF" />
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={[styles.controlBtn, index === 0 && styles.controlBtnDisabled]}
+                  disabled={index === 0}
+                  onPress={() => handleMoveProgress(item._id, 'up')}
+                >
+                  <IconSymbol name="arrow.up" size={12} color="#FFF" />
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={[styles.controlBtn, index === progress.length - 1 && styles.controlBtnDisabled]}
+                  disabled={index === progress.length - 1}
+                  onPress={() => handleMoveProgress(item._id, 'down')}
+                >
+                  <IconSymbol name="arrow.down" size={12} color="#FFF" />
+                </TouchableOpacity>
+              </View>
+
+              {/* Drag Handle — long press to activate */}
+              <TouchableOpacity
+                onLongPress={drag}
+                disabled={isActive}
+                delayLongPress={150}
+                style={{ paddingHorizontal: 8, paddingVertical: 12 }}
+              >
+                <IconSymbol name="line.3.horizontal" size={18} color={isActive ? '#FFF' : 'rgba(255,255,255,0.6)'} />
+              </TouchableOpacity>
+            </View>
+          </View>
+
+          {/* Favorite toggler at top-left corner */}
+          <TouchableOpacity
+            style={styles.libListFavLeftBadge}
+            onPress={() => handleToggleFavorite(item.story?._id)}
+          >
+            <IconSymbol name={item.isFavorite ? "heart.fill" : "heart"} size={12} color={item.isFavorite ? "#EF4444" : "rgba(255,255,255,0.5)"} />
+          </TouchableOpacity>
+        </View>
+      </ScaleDecorator>
+    );
+  };
+
+  const handleRankedDragEnd = async ({ data }: { data: any[] }) => {
+    setProgress(data);
+    try {
+      const orderedIds = data.map((p: any) => p._id);
+      await api.reorderProgress(orderedIds);
+    } catch (err) {
+      console.error('Failed to save progress order:', err);
+      loadData();
+    }
   };
 
   const renderEmptyState = (type: 'Stories' | 'Collections') => {
@@ -469,8 +719,11 @@ export default function LibraryScreen() {
       </View>
     );
   };
-
   const renderStoriesContent = () => {
+    if (activeSection === 'Ranked') {
+      return null; // Ranked uses DraggableFlatList rendered separately
+    }
+
     if (progress.length === 0) return renderEmptyState('Stories');
 
     return (
@@ -482,6 +735,8 @@ export default function LibraryScreen() {
 
   const renderPinnedToolbar = () => {
     if (activeSection === 'Collections') return null;
+
+    const count = activeSection === 'Ranked' ? progress.length : sortedProgress.length;
 
     return (
       <View style={[styles.pinnedToolbar, { borderBottomColor: colors.border, backgroundColor: colors.background }]}>
@@ -504,41 +759,54 @@ export default function LibraryScreen() {
           </TouchableOpacity>
 
           <View style={[styles.pinnedCountBadge, { backgroundColor: colors.primary + '10' }]}>
-            <Text style={[styles.pinnedCountText, { color: colors.primary }]}>{sortedProgress.length}</Text>
+            <Text style={[styles.pinnedCountText, { color: colors.primary }]}>{count}</Text>
           </View>
-        </View>
 
-        <View style={styles.toolbarActions}>
-          <TouchableOpacity style={[styles.miniSortAction, { backgroundColor: colors.surfaceElevated }]} onPress={toggleSort}>
-            <IconSymbol
-              name={getSortIcon() as any}
-              size={14}
-              color={colors.primary}
-              style={sortBy === 'za' ? { transform: [{ rotate: '180deg' }] } : undefined}
-            />
+          <TouchableOpacity
+            style={[
+              styles.toolbarFavToggle,
+              { backgroundColor: showFavoritesOnly ? '#EF444420' : colors.surfaceElevated, borderColor: showFavoritesOnly ? '#EF4444' : 'transparent', borderWidth: showFavoritesOnly ? 1 : 0 }
+            ]}
+            onPress={() => setShowFavoritesOnly(!showFavoritesOnly)}
+            activeOpacity={0.7}
+          >
+            <IconSymbol name={showFavoritesOnly ? "heart.fill" : "heart"} size={14} color={showFavoritesOnly ? '#EF4444' : colors.textSecondary} />
           </TouchableOpacity>
-
-          <View style={[styles.viewTogglePinned, { backgroundColor: colors.surfaceElevated }]}>
-            {(['list', 'grid', 'compact'] as const).map(mode => {
-              const isModeActive = viewMode === mode;
-              const modeIcons = { list: 'list.bullet', grid: 'square.grid.2x2.fill', compact: 'square.grid.3x3.fill' };
-
-              return (
-                <TouchableOpacity
-                  key={mode}
-                  onPress={() => setViewMode(mode)}
-                  style={[styles.toggleBtnPinned, isModeActive && { backgroundColor: colors.primary }]}
-                >
-                  <IconSymbol
-                    name={modeIcons[mode] as any}
-                    size={14}
-                    color={isModeActive ? '#FFF' : colors.textSecondary}
-                  />
-                </TouchableOpacity>
-              );
-            })}
-          </View>
         </View>
+
+        {activeSection !== 'Ranked' && (
+          <View style={styles.toolbarActions}>
+            <TouchableOpacity style={[styles.miniSortAction, { backgroundColor: colors.surfaceElevated }]} onPress={toggleSort}>
+              <IconSymbol
+                name={getSortIcon() as any}
+                size={14}
+                color={colors.primary}
+                style={sortBy === 'za' ? { transform: [{ rotate: '180deg' }] } : undefined}
+              />
+            </TouchableOpacity>
+
+            <View style={[styles.viewTogglePinned, { backgroundColor: colors.surfaceElevated }]}>
+              {(['list', 'grid', 'compact'] as const).map(mode => {
+                const isModeActive = viewMode === mode;
+                const modeIcons = { list: 'list.bullet', grid: 'square.grid.2x2.fill', compact: 'square.grid.3x3.fill' };
+
+                return (
+                  <TouchableOpacity
+                    key={mode}
+                    onPress={() => setViewMode(mode)}
+                    style={[styles.toggleBtnPinned, isModeActive && { backgroundColor: colors.primary }]}
+                  >
+                    <IconSymbol
+                      name={modeIcons[mode] as any}
+                      size={14}
+                      color={isModeActive ? '#FFF' : colors.textSecondary}
+                    />
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+          </View>
+        )}
       </View>
     );
   };
@@ -674,6 +942,31 @@ export default function LibraryScreen() {
             })}
           </View>
         </View>
+
+        {/* Favorites Section */}
+        <View style={[styles.filterSection, { marginTop: Spacing.xl }]}>
+          <View style={styles.filterPanelHeader}>
+            <Text style={[styles.filterPanelLabel, { color: colors.textSecondary }]}>FAVORITES</Text>
+          </View>
+          <View style={{ flexDirection: 'row' }}>
+            <TouchableOpacity
+              style={[
+                styles.filterChipPremium,
+                { backgroundColor: colors.surfaceElevated, paddingHorizontal: 16, paddingVertical: 8, borderRadius: BorderRadius.full },
+                showFavoritesOnly && { backgroundColor: '#EF444415', borderColor: '#EF4444', borderWidth: 1 }
+              ]}
+              onPress={() => setShowFavoritesOnly(!showFavoritesOnly)}
+              activeOpacity={0.7}
+            >
+              <View style={styles.filterChipMain}>
+                <IconSymbol name="heart.fill" size={14} color={showFavoritesOnly ? '#EF4444' : colors.textSecondary} />
+                <Text style={[styles.filterChipText, { color: showFavoritesOnly ? '#EF4444' : colors.text, fontSize: 13, fontWeight: '700' }]}>
+                  Favorites Only
+                </Text>
+              </View>
+            </TouchableOpacity>
+          </View>
+        </View>
       </View>
     );
   };
@@ -701,7 +994,7 @@ export default function LibraryScreen() {
             <View>
               <Text style={[styles.title, { color: colors.text }]}>My Library</Text>
               <Text style={[styles.statsSummaryText, { color: colors.textSecondary }]}>
-                {activeSection === 'Collections' ? `${filteredCollections.length} collections` : `${sortedProgress.length} titles`}
+                {activeSection === 'Collections' ? `${filteredCollections.length} collections` : activeSection === 'Ranked' ? `${progress.length} titles` : `${sortedProgress.length} titles`}
               </Text>
             </View>
             <View style={styles.headerRightActions}>
@@ -733,7 +1026,7 @@ export default function LibraryScreen() {
 
       <View style={[styles.tabContainer, { borderBottomColor: colors.border }]}>
         <View style={styles.tabContent}>
-          {['Stories', 'Collections', 'Favorites'].map((section) => {
+          {['Stories', 'Collections', 'Ranked'].map((section) => {
             const isActive = activeSection === section;
             const activeColor = SECTION_COLORS[section] || colors.primary;
             const count = getSectionCount(section);
@@ -758,8 +1051,28 @@ export default function LibraryScreen() {
 
       {isLoading ? (
         <ActivityIndicator size="large" color={colors.primary} style={{ marginTop: 40 }} />
+      ) : activeSection === 'Ranked' ? (
+        progress.length === 0 ? renderEmptyState('Stories') : (
+          <GestureHandlerRootView style={{ flex: 1 }}>
+            <DraggableFlatList
+              data={progress}
+              keyExtractor={(item: any) => item._id}
+              renderItem={renderRankedItem}
+              onDragEnd={handleRankedDragEnd}
+              activationDistance={0}
+              contentContainerStyle={styles.listContent}
+              showsVerticalScrollIndicator={false}
+              autoscrollThreshold={150}
+              autoscrollSpeed={200}
+            />
+          </GestureHandlerRootView>
+        )
       ) : (
-        <ScrollView showsVerticalScrollIndicator={false} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />} contentContainerStyle={styles.listContent}>
+        <ScrollView
+          showsVerticalScrollIndicator={false}
+          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
+          contentContainerStyle={styles.listContent}
+        >
           {activeSection === 'Collections' ? (
             <View style={styles.collectionsFullSection}>
               <View style={styles.collectionHeader}>
@@ -789,6 +1102,58 @@ export default function LibraryScreen() {
           )}
         </ScrollView>
       )}
+
+      {/* Rank Input Modal */}
+      <Modal
+        visible={isRankModalVisible}
+        transparent={true}
+        animationType="fade"
+        onRequestClose={() => {
+          setIsRankModalVisible(false);
+          setSelectedProgressId(null);
+        }}
+      >
+        <TouchableOpacity
+          style={styles.modalOverlay}
+          activeOpacity={1}
+          onPress={() => {
+            setIsRankModalVisible(false);
+            setSelectedProgressId(null);
+          }}
+        >
+          <View style={[styles.rankModalContent, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+            <Text style={[styles.rankModalTitle, { color: colors.text }]}>Change Rank</Text>
+            <Text style={[styles.rankModalLabel, { color: colors.textSecondary }]}>
+              Enter new position (1 - {progress.length}):
+            </Text>
+            <TextInput
+              style={[styles.rankModalInput, { color: colors.text, borderColor: colors.border, backgroundColor: colors.surfaceElevated }]}
+              keyboardType="number-pad"
+              value={rankInputText}
+              onChangeText={setRankInputText}
+              autoFocus
+              maxLength={4}
+            />
+            <View style={styles.rankModalButtons}>
+              <TouchableOpacity
+                style={[styles.rankModalBtn, { backgroundColor: colors.surfaceElevated }]}
+                onPress={() => {
+                  setIsRankModalVisible(false);
+                  setSelectedProgressId(null);
+                }}
+              >
+                <Text style={{ color: colors.text, fontWeight: '700' }}>Cancel</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.rankModalBtn, { backgroundColor: colors.primary }]}
+                onPress={handleSaveRank}
+              >
+                <Text style={{ color: '#FFF', fontWeight: '700' }}>Save</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </TouchableOpacity>
+      </Modal>
     </SafeAreaView>
   );
 }
@@ -1065,6 +1430,104 @@ const styles = StyleSheet.create({
   },
   mediaTileText: { fontSize: 13, fontWeight: '900', letterSpacing: 0.5, textTransform: 'uppercase' },
   activeDotPointer: { position: 'absolute', bottom: 6, width: 20, height: 3, borderRadius: 2, backgroundColor: 'rgba(255,255,255,0.4)' },
+  rankBadge: {
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 6,
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginRight: -4,
+  },
+  rankBadgeText: {
+    color: '#FFF',
+    fontSize: 12,
+    fontWeight: '900',
+  },
+  wishlistControls: {
+    flexDirection: 'column',
+    justifyContent: 'center',
+    gap: 4,
+    marginLeft: 6,
+  },
+  controlBtn: {
+    width: 26,
+    height: 26,
+    borderRadius: 6,
+    backgroundColor: 'rgba(255,255,255,0.15)',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  controlBtnDisabled: {
+    opacity: 0.3,
+  },
+  toolbarFavToggle: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginLeft: 8,
+  },
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.6)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: Spacing.xl,
+  },
+  rankModalContent: {
+    width: '85%',
+    maxWidth: 320,
+    borderRadius: BorderRadius.xl,
+    borderWidth: 1,
+    padding: 24,
+    alignItems: 'center',
+    ...Shadows.lg,
+  },
+  rankModalTitle: {
+    fontSize: 18,
+    fontWeight: '800',
+    marginBottom: 8,
+  },
+  rankModalLabel: {
+    fontSize: 14,
+    textAlign: 'center',
+    marginBottom: 16,
+  },
+  rankModalInput: {
+    width: 80,
+    height: 48,
+    borderRadius: BorderRadius.md,
+    borderWidth: 1,
+    textAlign: 'center',
+    fontSize: 20,
+    fontWeight: '700',
+    marginBottom: 20,
+  },
+  rankModalButtons: {
+    flexDirection: 'row',
+    gap: 12,
+    width: '100%',
+  },
+  rankModalBtn: {
+    flex: 1,
+    height: 44,
+    borderRadius: BorderRadius.md,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  libListFavLeftBadge: {
+    position: 'absolute',
+    top: 8,
+    left: 8,
+    backgroundColor: 'rgba(255,255,255,0.9)',
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    justifyContent: 'center',
+    alignItems: 'center',
+    zIndex: 10,
+  },
 });
 
 

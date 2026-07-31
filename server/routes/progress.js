@@ -40,6 +40,11 @@ router.post('/', auth, async (req, res) => {
                 progress.completedDate = Date.now();
             }
         } else {
+            const maxOrderDoc = await ReadingProgress.findOne({ user: req.user._id })
+                .sort('-preferenceOrder')
+                .select('preferenceOrder');
+            const nextOrder = maxOrderDoc ? (maxOrderDoc.preferenceOrder || 0) + 1 : 1;
+
             // Create new
             progress = new ReadingProgress({
                 user: req.user._id,
@@ -52,6 +57,7 @@ router.post('/', auth, async (req, res) => {
                 rating,
                 isPrivate: isPrivate || false,
                 startDate: status === 'Reading' ? Date.now() : null,
+                preferenceOrder: nextOrder,
             });
 
             // Increment readers count and popularity via centralized logic
@@ -310,6 +316,32 @@ router.get('/user/:userId', auth, async (req, res) => {
     }
 });
 
+// @route   PUT /api/progress/reorder
+// @desc    Update preferenceOrder for multiple progress documents
+router.put('/reorder', auth, async (req, res) => {
+    try {
+        const { orderedIds } = req.body;
+        if (!Array.isArray(orderedIds)) {
+            return res.status(400).json({ message: 'orderedIds must be an array' });
+        }
+
+        const bulkOps = orderedIds.map((id, index) => ({
+            updateOne: {
+                filter: { _id: id, user: req.user._id },
+                update: { $set: { preferenceOrder: index + 1 } }
+            }
+        }));
+
+        if (bulkOps.length > 0) {
+            await ReadingProgress.bulkWrite(bulkOps);
+        }
+
+        res.json({ message: 'Order updated successfully' });
+    } catch (error) {
+        res.status(500).json({ message: 'Server error' });
+    }
+});
+
 // @route   PUT /api/progress/:storyId/favorite
 // @desc    Toggle favorite status
 router.put('/:storyId/favorite', auth, async (req, res) => {
@@ -324,12 +356,18 @@ router.put('/:storyId/favorite', auth, async (req, res) => {
             const story = await Story.findById(req.params.storyId);
             if (!story) return res.status(404).json({ message: 'Story not found' });
 
+            const maxOrderDoc = await ReadingProgress.findOne({ user: req.user._id })
+                .sort('-preferenceOrder')
+                .select('preferenceOrder');
+            const nextOrder = maxOrderDoc ? (maxOrderDoc.preferenceOrder || 0) + 1 : 1;
+
             // Create basic progress if not in library but Favorited
             progress = new ReadingProgress({
                 user: req.user._id,
                 story: req.params.storyId,
                 status: 'Plan to Read',
                 isFavorite: true,
+                preferenceOrder: nextOrder,
             });
             await story.calculatePopularity();
         } else {

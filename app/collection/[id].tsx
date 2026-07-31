@@ -14,6 +14,8 @@ import {
   View,
   StatusBar,
 } from 'react-native';
+import DraggableFlatList, { ScaleDecorator, RenderItemParams } from 'react-native-draggable-flatlist';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { BlurView } from 'expo-blur';
@@ -26,7 +28,7 @@ import { api } from '@/services/api';
 import { useAuth } from '@/store/AuthContext';
 import { useToast } from '@/store/ToastContext';
 
-type SortOption = 'newest' | 'oldest' | 'az' | 'za';
+type SortOption = 'custom' | 'newest' | 'oldest' | 'az' | 'za';
 
 export default function CollectionDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -38,7 +40,156 @@ export default function CollectionDetailScreen() {
   const [collection, setCollection] = useState<any>(null);
   const [userProgressMap, setUserProgressMap] = useState<Record<string, any>>({});
   const [isLoading, setIsLoading] = useState(true);
-  const [sortBy, setSortBy] = useState<SortOption>('newest');
+  const [sortBy, setSortBy] = useState<SortOption>('custom');
+  const [isRankedMode, setIsRankedMode] = useState(false);
+
+  const handleMoveStory = async (storyId: string, direction: 'up' | 'down') => {
+    if (!collection?.stories) return;
+    const stories = [...collection.stories];
+    const index = stories.findIndex((s: any) => s._id === storyId);
+    if (index === -1) return;
+
+    if (direction === 'up' && index > 0) {
+      const temp = stories[index];
+      stories[index] = stories[index - 1];
+      stories[index - 1] = temp;
+    } else if (direction === 'down' && index < stories.length - 1) {
+      const temp = stories[index];
+      stories[index] = stories[index + 1];
+      stories[index + 1] = temp;
+    } else {
+      return;
+    }
+
+    setCollection((prev: any) => ({ ...prev, stories }));
+
+    try {
+      const storyIds = stories.map((s: any) => s._id);
+      await api.updateCollection(id, { stories: storyIds });
+    } catch (err: any) {
+      showToast({ message: 'Failed to update order: ' + err.message, type: 'error' });
+      loadData();
+    }
+  };
+
+  const handleRankedDragEnd = async ({ data }: { data: any[] }) => {
+    setCollection((prev: any) => ({ ...prev, stories: data }));
+    try {
+      const storyIds = data.map((s: any) => s._id);
+      await api.updateCollection(id, { stories: storyIds });
+    } catch (err: any) {
+      showToast({ message: 'Failed to save order: ' + err.message, type: 'error' });
+      loadData();
+    }
+  };
+
+  const renderRankedStoryItem = ({ item: story, drag, isActive, getIndex }: RenderItemParams<any>) => {
+    const index = getIndex() ?? 0;
+    const userProg = userProgressMap[story._id];
+    const sColor = (userProg && StatusColors[userProg.status]) || colors.primary;
+
+    return (
+      <ScaleDecorator>
+        <View
+          style={[
+            styles.libListCard,
+            { borderColor: colors.border + '20' },
+            isActive && {
+              shadowColor: '#000',
+              shadowOpacity: 0.4,
+              shadowRadius: 10,
+              shadowOffset: { width: 0, height: 6 },
+              elevation: 8,
+            },
+          ]}
+        >
+          {/* Full-bleed cover background */}
+          {story.coverImage ? (
+            <Image
+              source={{ uri: api.resolveImageUrl(story.coverImage) }}
+              style={[StyleSheet.absoluteFillObject, { width: '100%', height: '100%' }]}
+              contentFit="cover"
+              blurRadius={1}
+            />
+          ) : (
+            <View style={[StyleSheet.absoluteFillObject, { backgroundColor: colors.surfaceElevated }]} />
+          )}
+
+          {/* Cinematic gradient */}
+          <LinearGradient
+            colors={['rgba(0,0,0,0.15)', 'rgba(0,0,0,0.55)', 'rgba(0,0,0,0.92)']}
+            start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }}
+            style={[StyleSheet.absoluteFillObject, { width: '100%', height: '100%' }]}
+          />
+
+          {/* Content overlay */}
+          <View style={styles.libListOverlay}>
+            {/* Rank Badge */}
+            <View style={[styles.rankBadge, { backgroundColor: colors.primary }]}>
+              <Text style={styles.rankBadgeText}>#{index + 1}</Text>
+            </View>
+
+            {/* Cover thumbnail */}
+            <View style={styles.libListLeft}>
+              {story.coverImage ? (
+                <Image source={{ uri: api.resolveImageUrl(story.coverImage) }} style={styles.libListThumb} contentFit="cover" />
+              ) : (
+                <View style={[styles.libListThumb, { backgroundColor: 'rgba(255,255,255,0.1)', justifyContent: 'center', alignItems: 'center' }]}>
+                  <IconSymbol name="book.fill" size={20} color="rgba(255,255,255,0.5)" />
+                </View>
+              )}
+              <View style={[styles.libListThumbAccent, { backgroundColor: sColor }]} />
+            </View>
+
+            {/* Text info */}
+            <TouchableOpacity
+              style={styles.libListInfo}
+              onPress={() => router.push(`/story/${story._id}` as any)}
+              activeOpacity={0.8}
+            >
+              <Text style={styles.libListTitle} numberOfLines={1}>{story.title}</Text>
+              <Text style={styles.libListAuthor} numberOfLines={1}>
+                {story.author || (story.type || 'Story')}
+              </Text>
+              <View style={styles.libListMeta}>
+                <View style={[styles.libListStatusPill, { backgroundColor: sColor + '50' }]}>
+                  <Text style={styles.libListStatusText}>{(userProg?.status || 'NOT IN LIBRARY').toUpperCase()}</Text>
+                </View>
+              </View>
+            </TouchableOpacity>
+
+            {/* Remove + Drag Handle */}
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+              {isOwner && (
+                <TouchableOpacity
+                  style={[styles.libListPlusBtn, { backgroundColor: 'rgba(239, 68, 68, 0.2)', borderColor: 'rgba(239, 68, 68, 0.4)', width: 30, height: 30 }]}
+                  onPress={() => handleRemoveFromCollection(story._id)}
+                >
+                  <IconSymbol name="minus" size={14} color="#EF4444" />
+                </TouchableOpacity>
+              )}
+
+              <TouchableOpacity
+                onLongPress={drag}
+                disabled={isActive}
+                delayLongPress={150}
+                style={{ paddingHorizontal: 8, paddingVertical: 12 }}
+              >
+                <IconSymbol name="line.3.horizontal" size={18} color={isActive ? '#FFF' : 'rgba(255,255,255,0.6)'} />
+              </TouchableOpacity>
+            </View>
+          </View>
+
+          {/* Badges */}
+          {userProg?.isFavorite && (
+            <View style={styles.libListFavBadge}>
+              <IconSymbol name="heart.fill" size={10} color="#EF4444" />
+            </View>
+          )}
+        </View>
+      </ScaleDecorator>
+    );
+  };
   const [isManageModalVisible, setIsManageModalVisible] = useState(false);
   const [libraryStories, setLibraryStories] = useState<any[]>([]);
   const [isLibraryLoading, setIsLibraryLoading] = useState(false);
@@ -96,18 +247,20 @@ export default function CollectionDetailScreen() {
       case 'za': return stories.sort((a, b) => b.title.localeCompare(a.title));
       case 'newest': return stories.reverse();
       case 'oldest': return stories;
+      case 'custom':
       default: return stories;
     }
   }, [collection?.stories, sortBy]);
 
   const toggleSort = () => {
-    const options: SortOption[] = ['newest', 'oldest', 'az', 'za'];
+    const options: SortOption[] = ['custom', 'newest', 'oldest', 'az', 'za'];
     const nextIndex = (options.indexOf(sortBy) + 1) % options.length;
     setSortBy(options[nextIndex]);
   };
 
   const getSortIcon = () => {
     switch (sortBy) {
+      case 'custom': return 'list.bullet';
       case 'az': return 'textformat.abc';
       case 'za': return 'textformat.abc';
       case 'newest': return 'arrow.down';
@@ -164,6 +317,7 @@ export default function CollectionDetailScreen() {
         showsVerticalScrollIndicator={false} 
         contentContainerStyle={styles.scrollContent}
         stickyHeaderIndices={[1]}
+        style={isRankedMode ? { flexGrow: 0 } : undefined}
       >
         {/* Cinematic Header Block */}
         <View style={styles.immersiveHeaderContainer}>
@@ -273,18 +427,37 @@ export default function CollectionDetailScreen() {
         {/* Sticky Toolbar Section */}
         <View style={[styles.stickyToolbar, { backgroundColor: colors.background + 'CC' }]}>
           <View style={styles.toolbarContent}>
-            <TouchableOpacity 
-              style={[styles.minimalControl, { borderColor: colors.border }]} 
-              onPress={toggleSort}
-              activeOpacity={0.7}
-            >
-              <IconSymbol name={getSortIcon() as any} size={16} color={colors.textSecondary} />
-              <Text style={[styles.minimalText, { color: colors.textSecondary }]}>
-                {sortBy.toUpperCase()}
-              </Text>
-            </TouchableOpacity>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+              <TouchableOpacity 
+                style={[styles.minimalControl, { borderColor: colors.border }, isRankedMode && { opacity: 0.4 }]} 
+                onPress={isRankedMode ? undefined : toggleSort}
+                activeOpacity={isRankedMode ? 1 : 0.7}
+              >
+                <IconSymbol name={getSortIcon() as any} size={16} color={colors.textSecondary} />
+                <Text style={[styles.minimalText, { color: colors.textSecondary }]}>
+                  {sortBy.toUpperCase()}
+                </Text>
+              </TouchableOpacity>
 
-            {isOwner && (
+              {isOwner && (
+                <TouchableOpacity
+                  style={[
+                    styles.rankedBtn,
+                    { borderColor: isRankedMode ? colors.primary : colors.border },
+                    isRankedMode && { backgroundColor: colors.primary + '20' },
+                  ]}
+                  onPress={() => setIsRankedMode(!isRankedMode)}
+                  activeOpacity={0.7}
+                >
+                  <IconSymbol name="list.number" size={14} color={isRankedMode ? colors.primary : colors.textSecondary} />
+                  <Text style={[styles.minimalText, { color: isRankedMode ? colors.primary : colors.textSecondary }]}>
+                    RANKED
+                  </Text>
+                </TouchableOpacity>
+              )}
+            </View>
+
+            {isOwner && !isRankedMode && (
               <TouchableOpacity
                 style={[styles.premiumAddBtn, { backgroundColor: colors.primary }]}
                 onPress={() => {
@@ -301,6 +474,7 @@ export default function CollectionDetailScreen() {
         </View>
 
         {/* Stories list follows header directly */}
+        {!isRankedMode && (
         <View style={{ paddingBottom: 40 }}>
           {sortedStories.length === 0 ? (
             <View style={styles.empty}>
@@ -409,7 +583,37 @@ export default function CollectionDetailScreen() {
           })
         )}
       </View>
+        )}
       </ScrollView>
+
+      {/* Ranked Mode: DraggableFlatList (rendered outside ScrollView) */}
+      {isRankedMode && (
+        <GestureHandlerRootView style={{ flex: 1 }}>
+          {(collection?.stories || []).length === 0 ? (
+            <View style={styles.empty}>
+              <View style={[styles.emptyIcon, { backgroundColor: colors.surfaceElevated }]}>
+                <IconSymbol name="folder.fill" size={40} color={colors.textSecondary} />
+              </View>
+              <Text style={[styles.emptyTitle, { color: colors.text }]}>Your collection is empty</Text>
+              <Text style={[styles.emptyText, { color: colors.textSecondary }]}>
+                Add stories first, then rank them here.
+              </Text>
+            </View>
+          ) : (
+            <DraggableFlatList
+              data={collection.stories}
+              keyExtractor={(item: any) => item._id}
+              renderItem={renderRankedStoryItem}
+              onDragEnd={handleRankedDragEnd}
+              activationDistance={0}
+              contentContainerStyle={{ paddingBottom: 40 }}
+              showsVerticalScrollIndicator={false}
+              autoscrollThreshold={150}
+              autoscrollSpeed={200}
+            />
+          )}
+        </GestureHandlerRootView>
+      )}
 
       {/* Add Stories Modal */}
       <Modal
@@ -673,4 +877,42 @@ const styles = StyleSheet.create({
   modalItemSub: { fontSize: 12, marginTop: 2 },
   modalEmpty: { flex: 1, justifyContent: 'center', alignItems: 'center' },
   modalEmptyText: { textAlign: 'center', fontSize: 14 },
+  wishlistControls: {
+    flexDirection: 'column',
+    justifyContent: 'center',
+    gap: 4,
+    marginLeft: 6,
+  },
+  controlBtn: {
+    width: 26,
+    height: 26,
+    borderRadius: 6,
+    backgroundColor: 'rgba(255,255,255,0.15)',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  controlBtnDisabled: {
+    opacity: 0.3,
+  },
+  rankedBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 8,
+    borderWidth: 1,
+  },
+  rankBadge: {
+    width: 36,
+    height: 36,
+    borderRadius: 10,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  rankBadgeText: {
+    color: '#FFF',
+    fontSize: 12,
+    fontWeight: '900',
+  },
 });
