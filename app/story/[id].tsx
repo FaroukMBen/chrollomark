@@ -44,9 +44,10 @@ const AnimatedTouchableOpacity = Animated.createAnimatedComponent(TouchableOpaci
 const isMangaDexId = (id: string) => id.includes('-');
 
 export default function StoryDetailScreen() {
-  const { id, source, syncWith, syncSrc, keepCover } = useLocalSearchParams<{
+  const { id, source, mediaType, syncWith, syncSrc, keepCover } = useLocalSearchParams<{
     id: string;
     source?: string;
+    mediaType?: string;
     syncWith?: string;
     syncSrc?: string;
     keepCover?: string;
@@ -66,6 +67,7 @@ export default function StoryDetailScreen() {
   const [isLoading, setIsLoading] = useState(true);
   const [isMangaDex, setIsMangaDex] = useState(false);
   const [isAniList, setIsAniList] = useState(false);
+  const [isTmdb, setIsTmdb] = useState(false);
 
   // Review form state
   const [showReviewForm, setShowReviewForm] = useState(false);
@@ -105,7 +107,7 @@ export default function StoryDetailScreen() {
     )
   }));
 
-  const unitLabel = story?.type === 'Anime' ? 'Episode' : 'Chapter';
+  const unitLabel = (story?.type === 'Anime' || story?.type === 'Series') ? 'Episode' : 'Chapter';
 
   // High performance progress scrub
   const [displayedChapter, setDisplayedChapter] = useState(0);
@@ -231,7 +233,55 @@ export default function StoryDetailScreen() {
       }
 
       // Priority 2: Standard Fusion or Direct Load
-      if (source === 'anilist' || (!isMangaDexId(id) && id.length < 24 && !isNaN(Number(id)))) {
+      if (source === 'tmdb') {
+        setIsTmdb(true);
+        setIsAniList(false);
+        setIsMangaDex(false);
+
+        const tmdbMediaType = mediaType === 'tv' ? 'tv' : 'movie';
+        const storyType = tmdbMediaType === 'tv' ? 'Series' : 'Movie';
+
+        const [tmdbData, localStory] = await Promise.all([
+          api.getTmdbDetail(tmdbMediaType, id),
+          api.findStoryByExternalId({ tmdbId: id, type: storyType }).catch(() => null),
+        ]);
+
+        if (tmdbData.media) {
+          const fusedStory = {
+            _id: localStory?._id || null,
+            title: tmdbData.media.title,
+            coverImage: tmdbData.media.coverUrl,
+            description: tmdbData.media.description,
+            type: tmdbData.media.type,
+            genres: tmdbData.media.genres,
+            author: tmdbData.media.author,
+            status: tmdbData.media.status,
+            totalChapters: tmdbData.media.totalChapters,
+            totalSeasons: tmdbData.media.totalSeasons,
+            averageRating: tmdbData.media.averageRating || 0,
+            year: tmdbData.media.year,
+            tmdbId: tmdbData.media.id,
+            views: localStory?.views || 0,
+            totalReaders: localStory?.totalReaders || 0,
+          };
+
+          if (localStory?._id) {
+            const localData = await api.getStory(localStory._id);
+            setStory({ ...fusedStory, ...localData.story, description: fusedStory.description || localData.story.description });
+            setProgress(localData.userProgress || null);
+            setFriendsProgress(localData.friendsProgress || []);
+            setReviews(localData.reviews || []);
+            setIsRecommended(localData.isRecommended || false);
+            setDisplayedChapter(localData.userProgress?.currentChapter || 0);
+            setEditChapter(String(localData.userProgress?.currentChapter || 0));
+            setDisplayedSeason(localData.userProgress?.currentSeason || 1);
+            setEditSeason(String(localData.userProgress?.currentSeason || 1));
+            setIsTmdb(false);
+          } else {
+            setStory(fusedStory);
+          }
+        }
+      } else if (source === 'anilist' || (!isMangaDexId(id) && id.length < 24 && !isNaN(Number(id)))) {
         // It's an AniList ID
         setIsAniList(true);
         setIsMangaDex(false);
@@ -396,6 +446,22 @@ export default function StoryDetailScreen() {
           contentRating: story.genres?.includes('Hentai') ? 'pornographic' : 'safe',
         });
         setIsAniList(false);
+      } else if (isTmdb) {
+        result = await api.cloneTmdb({
+          tmdbId: story.tmdbId || parseInt(id, 10),
+          title: story.title,
+          author: story.author,
+          description: story.description,
+          coverImage: story.coverImage,
+          type: story.type === 'Series' ? 'Series' : 'Movie',
+          genres: story.genres,
+          status: story.status,
+          totalChapters: story.totalChapters,
+          totalSeasons: story.totalSeasons,
+          year: story.year,
+          contentRating: story.contentRating || 'safe',
+        });
+        setIsTmdb(false);
       }
 
       if (result) {
@@ -417,7 +483,7 @@ export default function StoryDetailScreen() {
   };
 
   const handleAddToLibrary = async (forcePrivate: boolean = false) => {
-    if (isMangaDex || isAniList) {
+    if (isMangaDex || isAniList || isTmdb) {
       await handleCloneAndAdd(forcePrivate);
     } else {
       try {

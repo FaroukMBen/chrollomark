@@ -474,7 +474,7 @@ class ApiService {
         return this.request<any>(`/bookmarks/${id}`, { method: 'DELETE' });
     }
 
-    async findStoryByExternalId(params: { mangadexId?: string; anilistId?: string }) {
+    async findStoryByExternalId(params: { mangadexId?: string; anilistId?: string; tmdbId?: string; type?: string }) {
         const data = await this.getStories(params as any);
         return data.stories[0] || null;
     }
@@ -594,6 +594,35 @@ class ApiService {
         contentRating?: string;
     }) {
         return this.request<{ story: any; created: boolean; updated: boolean }>('/stories/clone-anilist', {
+            method: 'POST',
+            body: media,
+        });
+    }
+
+    // TMDB API (Movies & Series)
+    async getTmdbMedia(params?: { search?: string; page?: string; type?: 'movie' | 'tv'; includeAdult?: string }) {
+        return this.request<{ results: any[]; pageInfo: any; missingKey?: boolean; message?: string }>('/tmdb/search', { params });
+    }
+
+    async getTmdbDetail(mediaType: 'movie' | 'tv', id: string) {
+        return this.request<{ media: any }>(`/tmdb/media/${mediaType}/${id}`);
+    }
+
+    async cloneTmdb(media: {
+        tmdbId: number;
+        title: string;
+        description?: string;
+        coverImage?: string;
+        type?: 'Movie' | 'Series';
+        genres?: string[];
+        status?: string;
+        totalChapters?: number;
+        totalSeasons?: number;
+        year?: number;
+        author?: string;
+        contentRating?: string;
+    }) {
+        return this.request<{ story: any; created: boolean; updated: boolean }>('/stories/clone-tmdb', {
             method: 'POST',
             body: media,
         });

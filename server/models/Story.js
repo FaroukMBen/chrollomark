@@ -22,7 +22,7 @@ const storySchema = new mongoose.Schema(
         },
         type: {
             type: String,
-            enum: ['Manga', 'Webtoon', 'Anime', 'Manhwa', 'Manhua'],
+            enum: ['Manga', 'Webtoon', 'Anime', 'Manhwa', 'Manhua', 'Movie', 'Series'],
             default: 'Manga',
         },
         genres: [
@@ -42,6 +42,10 @@ const storySchema = new mongoose.Schema(
             default: 'Ongoing',
         },
         totalChapters: {
+            type: Number,
+            default: null,
+        },
+        totalSeasons: {
             type: Number,
             default: null,
         },
@@ -81,6 +85,16 @@ const storySchema = new mongoose.Schema(
         },
         anilistId: {
             type: Number,
+            default: null,
+            index: true,
+        },
+        tmdbId: {
+            type: Number,
+            default: null,
+            index: true,
+        },
+        wikidataId: {
+            type: String,
             default: null,
             index: true,
         },

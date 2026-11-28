@@ -90,6 +90,7 @@ router.get('/', auth, async (req, res) => {
         if (type) query.type = type;
         if (req.query.mangadexId) query.mangadexId = req.query.mangadexId;
         if (req.query.anilistId) query.anilistId = Number(req.query.anilistId);
+        if (req.query.tmdbId) query.tmdbId = Number(req.query.tmdbId);
         if (genre) {
             const genreArray = genre.split(',');
             query.genres = { $all: genreArray };
@@ -475,6 +476,89 @@ router.post('/clone-anilist', auth, async (req, res) => {
         res.status(201).json({ story, created: true, updated: false });
     } catch (error) {
         console.error('Clone AniList error:', error);
+        res.status(500).json({ message: 'Server error' });
+    }
+});
+
+// @route   POST /api/stories/clone-tmdb
+// @desc    Clone a Movie or Series from TMDB into local DB
+router.post('/clone-tmdb', auth, async (req, res) => {
+    try {
+        const {
+            tmdbId,
+            title,
+            author,
+            description,
+            coverImage,
+            type,
+            genres,
+            status,
+            totalChapters,
+            totalSeasons,
+            year,
+            contentRating,
+        } = req.body;
+
+        if (!tmdbId || !title) {
+            return res.status(400).json({ message: 'tmdbId and title are required' });
+        }
+
+        const storyType = type === 'Series' ? 'Series' : 'Movie';
+        let story = await Story.findOne({ tmdbId: parseInt(tmdbId, 10), type: storyType });
+
+        if (story) {
+            let updated = false;
+            if (totalChapters && totalChapters !== story.totalChapters) {
+                story.totalChapters = totalChapters;
+                updated = true;
+            }
+            if (totalSeasons && totalSeasons !== story.totalSeasons) {
+                story.totalSeasons = totalSeasons;
+                updated = true;
+            }
+            if (status && status !== story.status) {
+                story.status = status;
+                updated = true;
+            }
+            if (coverImage && coverImage.startsWith('http') && !story.coverImage.startsWith('/api/images/')) {
+                const imageId = await saveExternalImage(coverImage);
+                if (imageId) {
+                    story.coverImage = `/api/images/${imageId}`;
+                    updated = true;
+                }
+            }
+            if (updated) await story.save();
+            return res.json({ story, created: false, updated });
+        }
+
+        let localCover = coverImage;
+        if (coverImage && coverImage.startsWith('http')) {
+            const imageId = await saveExternalImage(coverImage);
+            if (imageId) {
+                localCover = `/api/images/${imageId}`;
+            }
+        }
+
+        story = new Story({
+            title,
+            coverImage: localCover || '',
+            description: description || '',
+            type: storyType,
+            genres: genres || [],
+            author: author || 'Unknown',
+            status: status || (storyType === 'Movie' ? 'Completed' : 'Ongoing'),
+            totalChapters: totalChapters ? Number.parseInt(totalChapters, 10) : null,
+            totalSeasons: totalSeasons ? Number.parseInt(totalSeasons, 10) : null,
+            addedBy: req.user._id,
+            tmdbId: parseInt(tmdbId, 10),
+            year: year || null,
+            contentRating: contentRating || 'safe',
+        });
+
+        await story.save();
+        res.status(201).json({ story, created: true, updated: false });
+    } catch (error) {
+        console.error('Clone TMDB error:', error);
         res.status(500).json({ message: 'Server error' });
     }
 });
