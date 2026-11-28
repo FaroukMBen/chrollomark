@@ -1,7 +1,8 @@
 import React from 'react';
 import { Modal, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 
-import { BorderRadius, Colors, Spacing } from '@/constants/theme';
+import { IconSymbol } from '@/components/ui/icon-symbol';
+import { Bento, MatureTones, Spacing } from '@/constants/theme';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 
 interface ConfirmModalProps {
@@ -26,22 +27,53 @@ export function ConfirmModal({
   isDestructive = true,
 }: ConfirmModalProps) {
   const colorScheme = useColorScheme();
-  const colors = Colors[colorScheme ?? 'dark'];
+  const isDark = (colorScheme ?? 'dark') === 'dark';
+  const surface = isDark ? Bento.dark : Bento.light;
+  const tone = isDestructive ? MatureTones.crimson : MatureTones.plum;
 
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onCancel}>
       <View style={styles.overlay}>
-        <View style={[styles.content, { backgroundColor: colors.surface }]}>
-          <Text style={[styles.title, { color: colors.text }]}>{title}</Text>
-          <Text style={[styles.message, { color: colors.textSecondary }]}>{message}</Text>
-          <View style={styles.actions}>
-            <TouchableOpacity style={styles.btn} onPress={onCancel}>
-              <Text style={[styles.btnText, { color: colors.textSecondary }]}>{cancelText}</Text>
+        <View
+          style={[
+            styles.card,
+            { backgroundColor: surface.block, borderColor: surface.border, shadowColor: surface.cardSlab },
+          ]}>
+          {/* Top Accent Strip */}
+          <View style={[styles.headerStrip, { backgroundColor: tone.base, borderBottomColor: surface.border }]}>
+            <IconSymbol
+              name={isDestructive ? 'exclamationmark.triangle' : 'sparkles'}
+              size={14}
+              color={tone.highlight}
+            />
+            <Text style={[styles.headerTag, { color: tone.text }]}>
+              {isDestructive ? 'CONFIRM ACTION' : 'CONFIRM'}
+            </Text>
+          </View>
+
+          {/* Body */}
+          <View style={styles.body}>
+            <Text style={[styles.title, { color: surface.ink }]}>{title}</Text>
+            <Text style={[styles.message, { color: surface.inkMuted }]}>{message}</Text>
+          </View>
+
+          {/* Flush 2-Cell Action Bar */}
+          <View style={[styles.actionsRow, { borderTopColor: surface.border }]}>
+            <TouchableOpacity
+              activeOpacity={0.8}
+              style={[
+                styles.actionCell,
+                styles.cancelCell,
+                { backgroundColor: surface.blockElevated, borderRightColor: surface.border },
+              ]}
+              onPress={onCancel}>
+              <Text style={[styles.cancelText, { color: surface.ink }]}>{cancelText}</Text>
             </TouchableOpacity>
-            <TouchableOpacity 
-               style={[styles.btn, isDestructive && { backgroundColor: colors.error }]} 
-               onPress={onConfirm}>
-              <Text style={[styles.btnText, isDestructive && styles.btnTextMain]}>{confirmText}</Text>
+            <TouchableOpacity
+              activeOpacity={0.85}
+              style={[styles.actionCell, { backgroundColor: tone.highlight }]}
+              onPress={onConfirm}>
+              <Text style={styles.confirmText}>{confirmText}</Text>
             </TouchableOpacity>
           </View>
         </View>
@@ -51,50 +83,71 @@ export function ConfirmModal({
 }
 
 const styles = StyleSheet.create({
-  overlay: { 
-    flex: 1, 
-    backgroundColor: 'rgba(0,0,0,0.5)', 
-    justifyContent: 'center', 
-    alignItems: 'center', 
-    padding: Spacing.xl 
+  overlay: {
+    flex: 1,
+    backgroundColor: 'rgba(13, 9, 16, 0.72)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: Spacing.lg,
   },
-  content: { 
-    width: '100%', 
-    borderRadius: BorderRadius.xl, 
-    padding: Spacing.xl,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.3,
-    shadowRadius: 12,
+  card: {
+    width: '100%',
+    maxWidth: 400,
+    borderRadius: 16,
+    borderWidth: 1.5,
+    overflow: 'hidden',
+    shadowOffset: { width: 3, height: 4 },
+    shadowOpacity: 1,
+    shadowRadius: 0,
     elevation: 10,
   },
-  title: { 
-    fontSize: 18, 
-    fontWeight: '800', 
-    marginBottom: Spacing.sm 
+  headerStrip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+    paddingHorizontal: 14,
+    height: 34,
+    borderBottomWidth: 1.5,
   },
-  message: { 
-    fontSize: 14, 
-    lineHeight: 20, 
-    marginBottom: Spacing.xl 
+  headerTag: {
+    fontSize: 10,
+    fontWeight: '900',
+    letterSpacing: 0.7,
   },
-  actions: { 
-    flexDirection: 'row', 
-    justifyContent: 'flex-end', 
-    gap: Spacing.md 
+  body: {
+    padding: 18,
+    gap: 8,
   },
-  btn: { 
-    paddingHorizontal: 16, 
-    paddingVertical: 10, 
-    borderRadius: BorderRadius.md 
+  title: {
+    fontSize: 18,
+    fontWeight: '900',
+    letterSpacing: -0.3,
   },
-  btnText: { 
-    fontSize: 14, 
-    fontWeight: '600' 
+  message: {
+    fontSize: 13.5,
+    fontWeight: '600',
+    lineHeight: 20,
   },
-  btnTextMain: { 
-    color: '#FFF', 
-    fontSize: 14, 
-    fontWeight: '700' 
+  actionsRow: {
+    flexDirection: 'row',
+    height: 46,
+    borderTopWidth: 1.5,
+  },
+  actionCell: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  cancelCell: {
+    borderRightWidth: 1.5,
+  },
+  cancelText: {
+    fontSize: 13,
+    fontWeight: '800',
+  },
+  confirmText: {
+    color: '#fff5ff',
+    fontSize: 13,
+    fontWeight: '900',
   },
 });

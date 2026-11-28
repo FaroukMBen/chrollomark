@@ -20,12 +20,14 @@ type Props = {
   leading?: React.ReactNode;
   /** Rendered at the top-right corner (e.g. favorite / lock). */
   badges?: React.ReactNode;
+  /** Optional flush right-edge Bento action column. */
+  rightRail?: React.ReactNode;
   /** Content of the lower facet (info + actions), laid out in a row. */
   children: React.ReactNode;
   style?: StyleProp<ViewStyle>;
 };
 
-export function FacetedMediaCard({ coverUri, tone, onPress, leading, badges, children, style }: Props) {
+export function FacetedMediaCard({ coverUri, tone, onPress, leading, badges, rightRail, children, style }: Props) {
   const Container: React.ElementType = onPress ? TouchableOpacity : View;
   const [imgError, setImgError] = useState(false);
 
@@ -34,6 +36,7 @@ export function FacetedMediaCard({ coverUri, tone, onPress, leading, badges, chi
   }, [coverUri]);
 
   const showCover = Boolean(coverUri) && !imgError;
+  const lowerFacetColor = showCover ? `${tone.base}B3` : tone.base;
 
   return (
     <Container
@@ -55,7 +58,23 @@ export function FacetedMediaCard({ coverUri, tone, onPress, leading, badges, chi
       <View style={[StyleSheet.absoluteFill, styles.coverTint]} />
 
       {/* The fold */}
-      <FacetLayer ridgeAt={FACET_RIDGE} angle={FACET_ANGLE} lowerColor={tone.base} crestColor={tone.crest} />
+      <FacetLayer
+        ridgeAt={FACET_RIDGE}
+        angle={FACET_ANGLE}
+        lowerColor={lowerFacetColor}
+        crestColor={tone.crest}
+        lowerBackground={
+          showCover ? (
+            <Image
+              source={{ uri: coverUri }}
+              style={styles.lowerBlurImage}
+              contentFit="cover"
+              blurRadius={24}
+              transition={180}
+            />
+          ) : null
+        }
+      />
 
       {/* Thumbnail on the raised side */}
       <View style={styles.thumbZone}>
@@ -76,7 +95,12 @@ export function FacetedMediaCard({ coverUri, tone, onPress, leading, badges, chi
       </View>
 
       {/* Lower side content */}
-      <View style={styles.content}>{children}</View>
+      <View style={[styles.content, rightRail ? styles.contentWithRail : null]}>
+        <View style={styles.contentInner}>{children}</View>
+        {rightRail ? (
+          <View style={[styles.rightRail, { borderLeftColor: tone.accent }]}>{rightRail}</View>
+        ) : null}
+      </View>
 
       {leading ? <View style={styles.leading}>{leading}</View> : null}
       {badges ? <View style={styles.badges}>{badges}</View> : null}
@@ -116,6 +140,14 @@ const styles = StyleSheet.create({
     marginBottom: Spacing.sm,
     ...Shadows.md,
   },
+  lowerBlurImage: {
+    position: 'absolute',
+    top: '20%',
+    height: '60%',
+    left: -FACET_RIDGE - 40,
+    width: '36%',
+    transform: [{ rotate: `-${FACET_ANGLE}deg` }],
+  },
   coverTint: { backgroundColor: 'rgba(8, 8, 12, 0.38)' },
   thumbZone: {
     position: 'absolute',
@@ -141,6 +173,22 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingRight: 10,
     gap: 8,
+  },
+  contentWithRail: {
+    paddingRight: 0,
+    gap: 0,
+  },
+  contentInner: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingRight: 10,
+  },
+  rightRail: {
+    width: 48,
+    height: '100%',
+    borderLeftWidth: 1.5,
   },
   leading: { position: 'absolute', top: 8, left: 8 },
   badges: { position: 'absolute', top: 8, right: 8, flexDirection: 'row', gap: 6 },

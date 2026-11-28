@@ -19,6 +19,8 @@ export type FacetLayerProps = {
   /** Soft light on the raised plane as it reaches the ridge. */
   rimLight?: string;
   rimWidth?: number;
+  /** Optional background rendered inside the lower facet beneath lowerColor. */
+  lowerBackground?: React.ReactNode;
 };
 
 /**
@@ -37,6 +39,7 @@ export function FacetLayer({
   shadowWidth = 26,
   rimLight = 'rgba(255,255,255,0.10)',
   rimWidth = 36,
+  lowerBackground,
 }: FacetLayerProps) {
   const rotate = `${angle}deg`;
 
@@ -60,7 +63,9 @@ export function FacetLayer({
 
       {/* Lower facet (pivots on the ridge) */}
       <View
-        style={[styles.lower, { left: ridgeAt, backgroundColor: lowerColor, transform: [{ rotate }] }]}>
+        style={[styles.lower, { left: ridgeAt, transform: [{ rotate }] }]}>
+        {lowerBackground}
+        <View style={[StyleSheet.absoluteFill, { backgroundColor: lowerColor }]} />
         <LinearGradient
           colors={[shadowColor, 'transparent']}
           start={{ x: 0, y: 0 }}
@@ -86,6 +91,7 @@ const styles = StyleSheet.create({
     top: '-150%',
     height: '400%',
     width: '400%',
+    overflow: 'hidden',
     transformOrigin: '0% 50%',
   },
   shadow: {
