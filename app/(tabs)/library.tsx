@@ -4,7 +4,9 @@ import { useRouter } from 'expo-router';
 import React, { useCallback, useState } from 'react';
 import {
   ActivityIndicator,
+  FlatList,
   Modal,
+  Platform,
   RefreshControl,
   ScrollView,
   StyleSheet,
@@ -14,13 +16,12 @@ import {
   useWindowDimensions,
   View,
 } from 'react-native';
-import DraggableFlatList, { RenderItemParams, ScaleDecorator } from 'react-native-draggable-flatlist';
-import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { AuthGateCard } from '@/components/ui/auth-gate-card';
+import { DraggableRankedList, RankedItemData } from '@/components/ui/draggable-ranked-list';
 import { FacetedMediaCard, facetStyles } from '@/components/ui/faceted-media-card';
 import { IconSymbol } from '@/components/ui/icon-symbol';
-import { RankedStoryRow } from '@/components/ui/ranked-story-row';
 import { Bento, getMatureTone, MatureTones, ReadingStatuses, Spacing } from '@/constants/theme';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import { api } from '@/services/api';
@@ -53,9 +54,19 @@ export default function LibraryScreen() {
   const [isRankModalVisible, setIsRankModalVisible] = useState(false);
   const [selectedProgressId, setSelectedProgressId] = useState<string | null>(null);
   const [rankInputText, setRankInputText] = useState('');
+  const [savingRankId, setSavingRankId] = useState<string | null>(null);
+
+  const numColumns =
+    viewMode === 'list' ? 1 : viewMode === 'grid' ? (isWide ? 4 : 2) : isWide ? 6 : 3;
+  const contentContainerWidth = Math.min(width, 1100) - Spacing.md * 2;
+  const cardWidth =
+    numColumns > 1 ? Math.floor((contentContainerWidth - 10 * (numColumns - 1)) / numColumns) : undefined;
 
   const loadData = useCallback(async () => {
-    if (!isAuthenticated) return;
+    if (!isAuthenticated) {
+      setIsLoading(false);
+      return;
+    }
     try {
       if (activeSection === 'Collections') {
         const collectionsData = await api.getMyCollections();
@@ -410,7 +421,7 @@ export default function LibraryScreen() {
           key={itemKey}
           style={[
             styles.brutalGridCard,
-            isWide && { width: '23.8%' },
+            cardWidth ? { width: cardWidth } : undefined,
             { backgroundColor: surface.block, borderColor: surface.border, shadowColor: surface.cardSlab },
           ]}>
           {/* Cell 1: Cover */}
@@ -491,7 +502,7 @@ export default function LibraryScreen() {
         onPress={() => router.push(`/story/${item.story?._id}` as any)}
         style={[
           styles.compactBrutalCard,
-          isWide && { width: '15.5%' },
+          cardWidth ? { width: cardWidth } : undefined,
           { backgroundColor: surface.block, borderColor: surface.border, shadowColor: surface.cardSlab },
         ]}>
         <View style={[styles.compactCoverCell, { backgroundColor: surface.blockRecessed, borderBottomColor: surface.border }]}>
@@ -516,45 +527,52 @@ export default function LibraryScreen() {
     );
   };
 
-  const renderRankedItem = ({ item, drag, isActive, getIndex }: RenderItemParams<any>) => {
-    const index = getIndex() ?? 0;
-    const tone = getMatureTone(item.status);
-    const isEpisodic = item.story?.type === 'Anime' || item.story?.type === 'Series';
-    const progressLabel = isEpisodic
-      ? `S${item.currentSeason || 1} E${item.currentChapter}`
-      : `Ch. ${item.currentChapter}`;
-    return (
-      <ScaleDecorator>
-        <RankedStoryRow
-          index={index}
-          total={progress.length}
-          title={item.story?.title || 'Untitled'}
-          subtitle={`${item.status} · ${progressLabel}`}
-          coverUri={item.story?.coverImage ? api.resolveImageUrl(item.story.coverImage) : undefined}
-          tone={tone}
-          isActive={isActive}
-          onPressStory={() => router.push(`/story/${item.story?._id}` as any)}
-          onPressRank={() => {
+  const handleReorderRanked = useCallback(
+    async (fromIndex: number, toIndex: number) => {
+      const next = [...progress];
+      const [moved] = next.splice(fromIndex, 1);
+      if (!moved) return;
+      next.splice(toIndex, 0, moved);
+      setProgress(next);
+      setSavingRankId(moved._id);
+      const minPulse = new Promise((resolve) => setTimeout(resolve, 650));
+      try {
+        await Promise.all([api.reorderProgress(next.map((p: any) => p._id)), minPulse]);
+      } catch (err) {
+        console.error('Failed to save progress order:', err);
+        loadData();
+      } finally {
+        setSavingRankId(null);
+      }
+    },
+    [progress, loadData]
+  );
+
+  const rankedItems: RankedItemData[] = React.useMemo(
+    () =>
+      progress.map((item, index) => {
+        const tone = getMatureTone(item.status);
+        const isEpisodic = item.story?.type === 'Anime' || item.story?.type === 'Series';
+        const progressLabel = isEpisodic
+          ? `S${item.currentSeason || 1} E${item.currentChapter}`
+          : `Ch. ${item.currentChapter}`;
+        return {
+          id: item._id,
+          title: item.story?.title || 'Untitled',
+          subtitle: `${item.status} · ${progressLabel}`,
+          coverUri: item.story?.coverImage ? api.resolveImageUrl(item.story.coverImage) : undefined,
+          tone,
+          onPressStory: () => router.push(`/story/${item.story?._id}` as any),
+          onPressRank: () => {
             setSelectedProgressId(item._id);
             setRankInputText((index + 1).toString());
             setIsRankModalVisible(true);
-          }}
-          onMove={(dir) => handleMoveProgress(item._id, dir)}
-          drag={drag}
-        />
-      </ScaleDecorator>
-    );
-  };
-
-  const handleRankedDragEnd = async ({ data }: { data: any[] }) => {
-    setProgress(data);
-    try {
-      await api.reorderProgress(data.map((p: any) => p._id));
-    } catch (err) {
-      console.error('Failed to save progress order:', err);
-      loadData();
-    }
-  };
+          },
+          onMove: (dir) => handleMoveProgress(item._id, dir),
+        };
+      }),
+    [progress]
+  );
 
   const renderEmptyState = (type: 'Stories' | 'Collections') => {
     const isSearch = librarySearchQuery.trim().length > 0;
@@ -566,12 +584,12 @@ export default function LibraryScreen() {
           ? 'No results found'
           : 'No collections yet'
         : isPrivateEmpty
-        ? 'No private media registered'
-        : isSearch
-        ? 'No results found'
-        : statusFilter === 'All'
-        ? 'Library is empty'
-        : `No titles in "${statusFilter}"`;
+          ? 'No private media registered'
+          : isSearch
+            ? 'No results found'
+            : statusFilter === 'All'
+              ? 'Library is empty'
+              : `No titles in "${statusFilter}"`;
 
     const subtitle =
       type === 'Collections'
@@ -579,12 +597,12 @@ export default function LibraryScreen() {
           ? `No collection matches "${librarySearchQuery}"`
           : 'Create collections to organize your stories'
         : isPrivateEmpty
-        ? 'Private mode hides selected titles from your public profile, friends’ activity feeds, and standard library views. Open any story and mark it as Private to keep it visible only to you here.'
-        : isSearch
-        ? `No stories match "${librarySearchQuery}"`
-        : statusFilter === 'All'
-        ? 'Start by exploring and adding stories'
-        : `You don't have any stories with "${statusFilter}" status`;
+          ? 'Private mode hides selected titles from your public profile, friends’ activity feeds, and standard library views. Open any story and mark it as Private to keep it visible only to you here.'
+          : isSearch
+            ? `No stories match "${librarySearchQuery}"`
+            : statusFilter === 'All'
+              ? 'Start by exploring and adding stories'
+              : `You don't have any stories with "${statusFilter}" status`;
 
     return (
       <View
@@ -617,8 +635,8 @@ export default function LibraryScreen() {
     activeSection === 'Collections'
       ? filteredCollections.length
       : activeSection === 'Ranked'
-      ? progress.length
-      : sortedProgress.length;
+        ? progress.length
+        : sortedProgress.length;
 
   return (
     <SafeAreaView edges={['top', 'left', 'right']} style={[styles.container, { backgroundColor: surface.canvas }]}>
@@ -675,7 +693,7 @@ export default function LibraryScreen() {
 
                 <TouchableOpacity
                   style={[styles.headerIconCell, { borderRightColor: surface.border }]}
-                  onPress={() => router.push('/user/stats')}>
+                  onPress={() => (isAuthenticated ? router.push('/user/stats') : router.push('/auth/login'))}>
                   <IconSymbol name="chart.bar.fill" size={18} color={MatureTones.plum.highlight} />
                 </TouchableOpacity>
 
@@ -799,126 +817,152 @@ export default function LibraryScreen() {
       </View>
 
       {/* ──── CONTENT ──── */}
-      {isLoading ? (
+      {!isAuthenticated ? (
+        <AuthGateCard
+          icon="books.vertical.fill"
+          eyebrow="PERSONAL LIBRARY"
+          title="Sign In to Access Your Library"
+          subtitle="Track your reading & watch progress, organize custom collections, and build your ranked list."
+          tone={MatureTones.slate}
+        />
+      ) : isLoading ? (
         <ActivityIndicator size="large" color={MatureTones.slate.highlight} style={{ marginTop: 40 }} />
       ) : activeSection === 'Ranked' ? (
         progress.length === 0 ? (
           <View style={styles.listWrapper}>{renderEmptyState('Stories')}</View>
         ) : (
-          <GestureHandlerRootView style={{ flex: 1 }}>
-            <View style={[styles.rankedHintBar, { backgroundColor: surface.block, borderColor: surface.border }]}>
-              <IconSymbol name="sparkles" size={12} color={MatureTones.umber.highlight} />
-              <Text style={[styles.rankedHintText, { color: surface.inkMuted }]}>
-                Tap <Text style={{ color: surface.ink, fontWeight: '900' }}>#</Text> to jump · Use arrows · Drag <Text style={{ color: surface.ink, fontWeight: '900' }}>≡</Text>
-              </Text>
+          <View style={{ flex: 1 }}>
+            <View
+              style={[
+                styles.rankedHintBar,
+                { backgroundColor: surface.block, borderColor: surface.border, shadowColor: surface.cardSlab },
+              ]}>
+              <View style={[styles.rankedHintCell, { borderRightColor: surface.border }]}>
+                <View style={[styles.rankedHintBadge, { backgroundColor: MatureTones.umber.base, borderColor: surface.border }]}>
+                  <Text style={[styles.rankedHintBadgeText, { color: MatureTones.umber.highlight }]}>#</Text>
+                </View>
+                <Text style={[styles.rankedHintText, { color: surface.inkMuted }]}>Jump</Text>
+              </View>
+              <View style={[styles.rankedHintCell, { borderRightColor: surface.border }]}>
+                <IconSymbol name="arrow.up" size={11} color={MatureTones.slate.highlight} />
+                <IconSymbol name="arrow.down" size={11} color={MatureTones.slate.highlight} />
+                <Text style={[styles.rankedHintText, { color: surface.inkMuted }]}>Step</Text>
+              </View>
+              <View style={[styles.rankedHintCell, { borderRightWidth: 0 }]}>
+                <IconSymbol name="line.3.horizontal" size={12} color={MatureTones.plum.highlight} />
+                <Text style={[styles.rankedHintText, { color: surface.inkMuted }]}>Hold Drag</Text>
+              </View>
             </View>
-            <DraggableFlatList
-              data={progress}
-              keyExtractor={(item: any) => item._id}
-              renderItem={renderRankedItem}
-              onDragEnd={handleRankedDragEnd}
-              activationDistance={0}
+            <DraggableRankedList
+              items={rankedItems}
+              onReorder={handleReorderRanked}
+              savingItemId={savingRankId}
               contentContainerStyle={styles.listContent}
-              showsVerticalScrollIndicator={false}
-              autoscrollThreshold={150}
-              autoscrollSpeed={200}
             />
-          </GestureHandlerRootView>
+          </View>
         )
-      ) : (
+      ) : activeSection === 'Collections' ? (
         <ScrollView
           showsVerticalScrollIndicator={false}
           refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={MatureTones.slate.highlight} />}
           contentContainerStyle={styles.listContent}>
-          {activeSection === 'Collections' ? (
-            <View style={{ gap: 12 }}>
-              <View style={styles.collectionHeader}>
-                <Text style={[styles.sectionTitle, { color: surface.ink }]}>My Collections</Text>
-                <TouchableOpacity
-                  style={[styles.newCollBtn, { backgroundColor: MatureTones.umber.highlight, borderColor: surface.border }]}
-                  onPress={() => router.push('/collection/create')}
-                  activeOpacity={0.85}>
-                  <IconSymbol name="plus" size={14} color="#141218" />
-                  <Text style={styles.newCollBtnText}>New Collection</Text>
-                </TouchableOpacity>
-              </View>
-              {filteredCollections.length === 0 ? (
-                renderEmptyState('Collections')
-              ) : (
-                <View style={styles.gridContainer}>{filteredCollections.map(renderCollectionCard)}</View>
-              )}
+          <View style={{ gap: 12 }}>
+            <View style={styles.collectionHeader}>
+              <Text style={[styles.sectionTitle, { color: surface.ink }]}>My Collections</Text>
+              <TouchableOpacity
+                style={[styles.newCollBtn, { backgroundColor: MatureTones.umber.highlight, borderColor: surface.border }]}
+                onPress={() => router.push('/collection/create')}
+                activeOpacity={0.85}>
+                <IconSymbol name="plus" size={14} color="#141218" />
+                <Text style={styles.newCollBtnText}>New Collection</Text>
+              </TouchableOpacity>
             </View>
-          ) : (
-            <>
-              {isFiltersExpanded && (
-                <View
-                  style={[
-                    styles.filterBrutalBox,
-                    { backgroundColor: surface.block, borderColor: surface.border, shadowColor: surface.cardSlab },
-                  ]}>
-                  {/* Media Type */}
-                  <Text style={[styles.filterLabel, { color: surface.inkMuted }]}>MEDIA TYPE</Text>
-                  <View style={styles.filterWrapRow}>
-                    {(['All', 'Manga', 'Anime', 'Movie', 'Series'] as const).map((type) => {
-                      const isActive = mediaTypeFilter === type;
-                      return (
-                        <TouchableOpacity
-                          key={type}
-                          style={[
-                            styles.filterChip,
-                            isActive
-                              ? { backgroundColor: MatureTones.slate.highlight, borderColor: surface.border }
-                              : { backgroundColor: surface.blockRecessed, borderColor: surface.border },
-                          ]}
-                          onPress={() => {
-                            setMediaTypeFilter(type);
-                            setIsLoading(true);
-                          }}>
-                          <Text style={[styles.filterChipText, { color: isActive ? '#fff5ff' : surface.ink }]}>
-                            {type}
-                          </Text>
-                        </TouchableOpacity>
-                      );
-                    })}
-                  </View>
-
-                  {/* Status */}
-                  <Text style={[styles.filterLabel, { color: surface.inkMuted, marginTop: 8 }]}>STATUS</Text>
-                  <View style={styles.filterWrapRow}>
-                    {['All', ...ReadingStatuses].map((filter) => {
-                      const isActive = statusFilter === filter;
-                      const fTone = getMatureTone(filter === 'All' ? null : filter);
-                      const count = getStatusCount(filter);
-                      return (
-                        <TouchableOpacity
-                          key={filter}
-                          style={[
-                            styles.filterChip,
-                            isActive
-                              ? { backgroundColor: fTone.highlight, borderColor: surface.border }
-                              : { backgroundColor: surface.blockRecessed, borderColor: surface.border },
-                          ]}
-                          onPress={() => handleStatusFilterToggle(filter)}>
-                          <Text style={[styles.filterChipText, { color: isActive ? '#fff5ff' : surface.ink }]}>
-                            {filter} {count > 0 ? `(${count})` : ''}
-                          </Text>
-                        </TouchableOpacity>
-                      );
-                    })}
-                  </View>
-                </View>
-              )}
-
-              {sortedProgress.length === 0 ? (
-                renderEmptyState('Stories')
-              ) : (
-                <View style={viewMode !== 'list' ? styles.gridContainer : undefined}>
-                  {sortedProgress.map(renderStoryItem)}
-                </View>
-              )}
-            </>
-          )}
+            {filteredCollections.length === 0 ? (
+              renderEmptyState('Collections')
+            ) : (
+              <View style={styles.gridContainer}>{filteredCollections.map(renderCollectionCard)}</View>
+            )}
+          </View>
         </ScrollView>
+      ) : (
+        <FlatList
+          key={`stories-${viewMode}-${numColumns}`}
+          data={sortedProgress}
+          keyExtractor={(item) => `${viewMode}-${item._id}`}
+          numColumns={numColumns}
+          columnWrapperStyle={numColumns > 1 ? styles.gridColumnRow : undefined}
+          renderItem={({ item }) => renderStoryItem(item)}
+          showsVerticalScrollIndicator={false}
+          contentContainerStyle={styles.listContent}
+          initialNumToRender={12}
+          maxToRenderPerBatch={10}
+          windowSize={5}
+          removeClippedSubviews={Platform.OS !== 'web'}
+          refreshControl={
+            <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={MatureTones.slate.highlight} />
+          }
+          ListHeaderComponent={
+            isFiltersExpanded ? (
+              <View
+                style={[
+                  styles.filterBrutalBox,
+                  { backgroundColor: surface.block, borderColor: surface.border, shadowColor: surface.cardSlab },
+                ]}>
+                {/* Media Type */}
+                <Text style={[styles.filterLabel, { color: surface.inkMuted }]}>MEDIA TYPE</Text>
+                <View style={styles.filterWrapRow}>
+                  {(['All', 'Manga', 'Anime', 'Movie', 'Series'] as const).map((type) => {
+                    const isActive = mediaTypeFilter === type;
+                    return (
+                      <TouchableOpacity
+                        key={type}
+                        style={[
+                          styles.filterChip,
+                          isActive
+                            ? { backgroundColor: MatureTones.slate.highlight, borderColor: surface.border }
+                            : { backgroundColor: surface.blockRecessed, borderColor: surface.border },
+                        ]}
+                        onPress={() => {
+                          setMediaTypeFilter(type);
+                          setIsLoading(true);
+                        }}>
+                        <Text style={[styles.filterChipText, { color: isActive ? '#fff5ff' : surface.ink }]}>
+                          {type}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+
+                {/* Status */}
+                <Text style={[styles.filterLabel, { color: surface.inkMuted, marginTop: 8 }]}>STATUS</Text>
+                <View style={styles.filterWrapRow}>
+                  {['All', ...ReadingStatuses].map((filter) => {
+                    const isActive = statusFilter === filter;
+                    const fTone = getMatureTone(filter === 'All' ? null : filter);
+                    const count = getStatusCount(filter);
+                    return (
+                      <TouchableOpacity
+                        key={filter}
+                        style={[
+                          styles.filterChip,
+                          isActive
+                            ? { backgroundColor: fTone.highlight, borderColor: surface.border }
+                            : { backgroundColor: surface.blockRecessed, borderColor: surface.border },
+                        ]}
+                        onPress={() => handleStatusFilterToggle(filter)}>
+                        <Text style={[styles.filterChipText, { color: isActive ? '#fff5ff' : surface.ink }]}>
+                          {filter} {count > 0 ? `(${count})` : ''}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+              </View>
+            ) : undefined
+          }
+          ListEmptyComponent={renderEmptyState('Stories')}
+        />
       )}
 
       {/* ──── SOFT-BRUTALIST RANK INPUT MODAL ──── */}
@@ -1155,6 +1199,10 @@ const styles = StyleSheet.create({
     flexWrap: 'wrap',
     gap: 10,
   },
+  gridColumnRow: {
+    gap: 10,
+    marginBottom: 10,
+  },
   brutalGridCard: {
     width: '48.5%',
     borderRadius: 16,
@@ -1163,7 +1211,7 @@ const styles = StyleSheet.create({
     shadowOffset: { width: 3, height: 4 },
     shadowOpacity: 1,
     shadowRadius: 0,
-    elevation: 5,
+    elevation: 2,
   },
   brutalGridCover: {
     width: '100%',
@@ -1347,19 +1395,35 @@ const styles = StyleSheet.create({
   // Ranked Controls
   rankedHintBar: {
     flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
+    alignItems: 'stretch',
+    height: 32,
     maxWidth: 1100,
     width: '92%',
     alignSelf: 'center',
-    paddingVertical: 7,
-    paddingHorizontal: 12,
     borderRadius: 10,
     borderWidth: 1.5,
+    overflow: 'hidden',
     marginBottom: 8,
+    shadowOffset: { width: 2, height: 3 },
+    shadowOpacity: 1,
+    shadowRadius: 0,
   },
-  rankedHintText: { fontSize: 11, fontWeight: '700' },
+  rankedHintCell: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 5,
+    borderRightWidth: 1.5,
+  },
+  rankedHintBadge: {
+    paddingHorizontal: 5,
+    paddingVertical: 1,
+    borderRadius: 4,
+    borderWidth: 1,
+  },
+  rankedHintBadgeText: { fontSize: 9.5, fontWeight: '900' },
+  rankedHintText: { fontSize: 10.5, fontWeight: '800' },
   wishlistControls: { flexDirection: 'column', gap: 4 },
   controlBtn: { width: 26, height: 26, borderRadius: 6, justifyContent: 'center', alignItems: 'center' },
   controlBtnDisabled: { opacity: 0.3 },
@@ -1389,6 +1453,67 @@ const styles = StyleSheet.create({
     borderWidth: 1.5,
   },
   emptyActionText: { fontSize: 12.5, fontWeight: '900' },
+
+  // Auth Gate
+  authGateWrapper: {
+    flex: 1,
+    justifyContent: 'center',
+    paddingHorizontal: Spacing.lg,
+    maxWidth: 440,
+    width: '100%',
+    alignSelf: 'center',
+  },
+  authGateCard: {
+    borderRadius: 16,
+    borderWidth: 1.5,
+    overflow: 'hidden',
+    shadowOffset: { width: 3, height: 4 },
+    shadowOpacity: 1,
+    shadowRadius: 0,
+    elevation: 6,
+  },
+  authGateTop: {
+    padding: 28,
+    alignItems: 'center',
+    borderBottomWidth: 1.5,
+    gap: 10,
+  },
+  authGateTitle: {
+    fontSize: 22,
+    fontWeight: '900',
+    letterSpacing: -0.4,
+    textAlign: 'center',
+  },
+  authGateSub: {
+    fontSize: 13.5,
+    textAlign: 'center',
+    lineHeight: 20,
+    fontWeight: '600',
+  },
+  authGateActions: {
+    flexDirection: 'row',
+    height: 48,
+  },
+  authGateBtnLeft: {
+    flex: 1,
+    borderRightWidth: 1.5,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  authGatePrimaryText: {
+    color: '#fff5ff',
+    fontSize: 13.5,
+    fontWeight: '900',
+  },
+  authGateBtnRight: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  authGateSecondaryText: {
+    fontSize: 13.5,
+    fontWeight: '900',
+  },
 
   // Rank Modal
   modalOverlay: {

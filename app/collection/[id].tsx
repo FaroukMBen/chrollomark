@@ -14,14 +14,12 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
-import DraggableFlatList, { RenderItemParams, ScaleDecorator } from 'react-native-draggable-flatlist';
-import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { ConfirmModal } from '@/components/ui/confirm-modal';
+import { DraggableRankedList, RankedItemData } from '@/components/ui/draggable-ranked-list';
 import { FacetedMediaCard, facetStyles } from '@/components/ui/faceted-media-card';
 import { IconSymbol } from '@/components/ui/icon-symbol';
-import { RankedStoryRow } from '@/components/ui/ranked-story-row';
 import { Bento, getMatureTone, MatureTones, Spacing } from '@/constants/theme';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import { api } from '@/services/api';
@@ -55,6 +53,7 @@ export default function CollectionDetailScreen() {
   const [isRankModalVisible, setIsRankModalVisible] = useState(false);
   const [selectedRankStoryId, setSelectedRankStoryId] = useState<string | null>(null);
   const [rankInputText, setRankInputText] = useState('');
+  const [savingRankId, setSavingRankId] = useState<string | null>(null);
   const [isConfirmVisible, setIsConfirmVisible] = useState(false);
   const [confirmConfig, setConfirmConfig] = useState<{ title: string; message: string; onConfirm: () => void } | null>(null);
 
@@ -100,16 +99,27 @@ export default function CollectionDetailScreen() {
     }
   };
 
-  const handleRankedDragEnd = async ({ data }: { data: any[] }) => {
-    setCollection((prev: any) => ({ ...prev, stories: data }));
-    try {
-      const storyIds = data.map((s: any) => s._id);
-      await api.updateCollection(id, { stories: storyIds });
-    } catch (err: any) {
-      showToast({ message: 'Failed to save order: ' + err.message, type: 'error' });
-      loadData();
-    }
-  };
+  const handleReorderCollectionStories = useCallback(
+    async (fromIndex: number, toIndex: number) => {
+      if (!collection?.stories) return;
+      const next = [...collection.stories];
+      const [moved] = next.splice(fromIndex, 1);
+      if (!moved) return;
+      next.splice(toIndex, 0, moved);
+      setCollection((prev: any) => ({ ...prev, stories: next }));
+      setSavingRankId(moved._id);
+      const minPulse = new Promise((resolve) => setTimeout(resolve, 650));
+      try {
+        await Promise.all([api.updateCollection(id, { stories: next.map((s: any) => s._id) }), minPulse]);
+      } catch (err: any) {
+        showToast({ message: 'Failed to save order: ' + err.message, type: 'error' });
+        loadData();
+      } finally {
+        setSavingRankId(null);
+      }
+    },
+    [collection?.stories, id, loadData, showToast]
+  );
 
   const handleMoveCollectionStory = async (storyId: string, direction: 'top' | 'up' | 'down') => {
     if (!collection?.stories) return;
@@ -295,36 +305,29 @@ export default function CollectionDetailScreen() {
   const accentColor = collection.color || MatureTones.umber.highlight;
   const storyCount = collection.stories?.length || 0;
 
-  const renderRankedStoryItem = ({ item: story, drag, isActive, getIndex }: RenderItemParams<any>) => {
-    const index = getIndex() ?? 0;
-    const userProg = userProgressMap[story._id];
-    const tone = getMatureTone(userProg?.status);
-
-    return (
-      <ScaleDecorator>
-        <View style={styles.rankedCardMargin}>
-          <RankedStoryRow
-            index={index}
-            total={storyCount}
-            title={story.title}
-            subtitle={userProg?.status || story.author || story.type || 'Story'}
-            coverUri={story.coverImage ? api.resolveImageUrl(story.coverImage) : undefined}
-            tone={tone}
-            isActive={isActive}
-            onPressStory={() => router.push(`/story/${story._id}` as any)}
-            onPressRank={() => {
-              setSelectedRankStoryId(story._id);
-              setRankInputText((index + 1).toString());
-              setIsRankModalVisible(true);
-            }}
-            onMove={(dir) => handleMoveCollectionStory(story._id, dir)}
-            onRemove={isOwner ? () => handleRemoveFromCollection(story._id) : undefined}
-            drag={drag}
-          />
-        </View>
-      </ScaleDecorator>
-    );
-  };
+  const rankedCollectionItems: RankedItemData[] = React.useMemo(
+    () =>
+      (collection?.stories || []).map((story: any, index: number) => {
+        const userProg = userProgressMap[story._id];
+        const tone = getMatureTone(userProg?.status);
+        return {
+          id: story._id,
+          title: story.title,
+          subtitle: userProg?.status || story.author || story.type || 'Story',
+          coverUri: story.coverImage ? api.resolveImageUrl(story.coverImage) : undefined,
+          tone,
+          onPressStory: () => router.push(`/story/${story._id}` as any),
+          onPressRank: () => {
+            setSelectedRankStoryId(story._id);
+            setRankInputText((index + 1).toString());
+            setIsRankModalVisible(true);
+          },
+          onMove: (dir: 'top' | 'up' | 'down') => handleMoveCollectionStory(story._id, dir),
+          onRemove: isOwner ? () => handleRemoveFromCollection(story._id) : undefined,
+        };
+      }),
+    [collection?.stories, userProgressMap, isOwner]
+  );
 
   return (
     <SafeAreaView edges={['top', 'left', 'right']} style={[styles.container, { backgroundColor: surface.canvas }]}>
@@ -631,9 +634,9 @@ export default function CollectionDetailScreen() {
         </View>
       </ScrollView>
 
-      {/* ─── RANKED MODE (DraggableFlatList outside ScrollView) ─── */}
+      {/* ─── RANKED MODE (outside ScrollView) ─── */}
       {isRankedMode && (
-        <GestureHandlerRootView style={{ flex: 1 }}>
+        <View style={{ flex: 1 }}>
           <View style={styles.rankedOuterWrap}>
             {storyCount === 0 ? (
               <View
@@ -649,27 +652,37 @@ export default function CollectionDetailScreen() {
               </View>
             ) : (
               <>
-                <View style={[styles.rankedHintBar, { backgroundColor: surface.block, borderColor: surface.border }]}>
-                  <IconSymbol name="sparkles" size={12} color={MatureTones.plum.highlight} />
-                  <Text style={[styles.rankedHintText, { color: surface.inkMuted }]}>
-                    Tap <Text style={{ color: surface.ink, fontWeight: '900' }}>#</Text> to jump · Use arrows · Drag <Text style={{ color: surface.ink, fontWeight: '900' }}>≡</Text>
-                  </Text>
+                <View
+                  style={[
+                    styles.rankedHintBar,
+                    { backgroundColor: surface.block, borderColor: surface.border, shadowColor: surface.cardSlab },
+                  ]}>
+                  <View style={[styles.rankedHintCell, { borderRightColor: surface.border }]}>
+                    <View style={[styles.rankedHintBadge, { backgroundColor: MatureTones.plum.base, borderColor: surface.border }]}>
+                      <Text style={[styles.rankedHintBadgeText, { color: MatureTones.plum.highlight }]}>#</Text>
+                    </View>
+                    <Text style={[styles.rankedHintText, { color: surface.inkMuted }]}>Jump</Text>
+                  </View>
+                  <View style={[styles.rankedHintCell, { borderRightColor: surface.border }]}>
+                    <IconSymbol name="arrow.up" size={11} color={MatureTones.slate.highlight} />
+                    <IconSymbol name="arrow.down" size={11} color={MatureTones.slate.highlight} />
+                    <Text style={[styles.rankedHintText, { color: surface.inkMuted }]}>Step</Text>
+                  </View>
+                  <View style={[styles.rankedHintCell, { borderRightWidth: 0 }]}>
+                    <IconSymbol name="line.3.horizontal" size={12} color={MatureTones.umber.highlight} />
+                    <Text style={[styles.rankedHintText, { color: surface.inkMuted }]}>Hold Drag</Text>
+                  </View>
                 </View>
-                <DraggableFlatList
-                  data={collection.stories}
-                  keyExtractor={(item: any) => item._id}
-                  renderItem={renderRankedStoryItem}
-                  onDragEnd={handleRankedDragEnd}
-                  activationDistance={0}
-                  contentContainerStyle={{ paddingBottom: 40, paddingTop: 4 }}
-                  showsVerticalScrollIndicator={false}
-                  autoscrollThreshold={150}
-                  autoscrollSpeed={200}
+                <DraggableRankedList
+                  items={rankedCollectionItems}
+                  onReorder={handleReorderCollectionStories}
+                  savingItemId={savingRankId}
+                  contentContainerStyle={{ paddingBottom: 40, paddingTop: 4, paddingHorizontal: Spacing.md }}
                 />
               </>
             )}
           </View>
-        </GestureHandlerRootView>
+        </View>
       )}
 
       {/* ─── ADD STORIES MODAL (Search + Filter + Multi-Select) ─── */}
@@ -857,8 +870,8 @@ export default function CollectionDetailScreen() {
                     {isAddingSelected
                       ? 'Adding...'
                       : selectedStoryIds.length === 0
-                      ? 'Select Stories'
-                      : `Add ${selectedStoryIds.length} ${selectedStoryIds.length === 1 ? 'Story' : 'Stories'}`}
+                        ? 'Select Stories'
+                        : `Add ${selectedStoryIds.length} ${selectedStoryIds.length === 1 ? 'Story' : 'Stories'}`}
                   </Text>
                 </TouchableOpacity>
               </View>
@@ -1088,17 +1101,33 @@ const styles = StyleSheet.create({
   },
   rankedHintBar: {
     flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
+    alignItems: 'stretch',
+    height: 32,
     marginHorizontal: Spacing.md,
-    paddingVertical: 7,
-    paddingHorizontal: 12,
     borderRadius: 10,
     borderWidth: 1.5,
+    overflow: 'hidden',
     marginBottom: 8,
+    shadowOffset: { width: 2, height: 3 },
+    shadowOpacity: 1,
+    shadowRadius: 0,
   },
-  rankedHintText: { fontSize: 11, fontWeight: '700' },
+  rankedHintCell: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 5,
+    borderRightWidth: 1.5,
+  },
+  rankedHintBadge: {
+    paddingHorizontal: 5,
+    paddingVertical: 1,
+    borderRadius: 4,
+    borderWidth: 1,
+  },
+  rankedHintBadgeText: { fontSize: 9.5, fontWeight: '900' },
+  rankedHintText: { fontSize: 10.5, fontWeight: '800' },
   rankedCardMargin: { marginHorizontal: Spacing.md },
   rankModalOverlay: {
     flex: 1,
