@@ -1,7 +1,5 @@
-import { Image } from 'expo-image';
-import { LinearGradient } from 'expo-linear-gradient';
 import { useRouter } from 'expo-router';
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Linking,
   ScrollView,
@@ -13,408 +11,366 @@ import {
 } from 'react-native';
 
 import { AppLogo } from '@/components/ui/app-logo';
+import { FacetedMediaCard, facetStyles } from '@/components/ui/faceted-media-card';
 import { IconSymbol } from '@/components/ui/icon-symbol';
-import { BorderRadius, Spacing } from '@/constants/theme';
+import { Bento, MatureTone, MatureTones, Spacing } from '@/constants/theme';
 import { api } from '@/services/api';
 import { useAuth } from '@/store/AuthContext';
 import { useUpdate } from '@/store/UpdateContext';
 
-/**
- * Mature, opaque editorial palette (No glassmorphism / no translucent milky overlays)
- */
-const MATURE = {
-  bg: '#0B0B10',
-  seam: '#0B0B10',
-  navbar: '#111118',
-  graphite: '#14141D',
-  graphiteElevated: '#1B1B26',
-  plum: '#1D1628',
-  plumAccent: '#2A1F3D',
-  plumHighlight: '#8E6CEF',
-  plumText: '#C8B6FF',
-  umber: '#211A16',
-  umberAccent: '#30241D',
-  umberHighlight: '#D49B54',
-  umberText: '#F0CFA0',
-  mineral: '#141F20',
-  mineralAccent: '#1C2D2E',
-  mineralHighlight: '#4FA38D',
-  mineralText: '#A3DFCF',
-  crimson: '#231519',
-  crimsonAccent: '#331D23',
-  crimsonHighlight: '#C85A6A',
-  crimsonText: '#F2B6BE',
-  slate: '#161922',
-  slateAccent: '#212634',
-  slateHighlight: '#5B86D6',
-  slateText: '#B6CCF5',
-  text: '#ECEEF4',
-  textMuted: '#8E92A4',
-  textDim: '#5E6275',
-  border: '#232331',
-};
-
-interface SampleStory {
+interface DemoMediaItem {
   _id: string;
   title: string;
   author: string;
-  type: 'Manga' | 'Manhwa' | 'Webtoon' | 'Anime';
+  type: 'Manga' | 'Manhwa' | 'Anime' | 'Movie' | 'Series';
   status: 'Reading' | 'Completed' | 'Plan to Read';
   currentChapter: number;
   totalChapters?: number;
   currentSeason?: number;
-  rank?: number;
+  rewatchCount?: number;
   isFavorite?: boolean;
   coverImage: string;
-  tone: 'plum' | 'umber' | 'mineral' | 'crimson';
+  toneKey: 'plum' | 'umber' | 'mineral' | 'terracotta' | 'crimson' | 'slate';
 }
 
-const FALLBACK_SAMPLES: SampleStory[] = [
+const CURATED_DEMO_ITEMS: DemoMediaItem[] = [
   {
-    _id: 'sample-1',
+    _id: 'sample-manga',
     title: 'Hunter × Hunter',
     author: 'Yoshihiro Togashi',
     type: 'Manga',
     status: 'Reading',
     currentChapter: 405,
     totalChapters: 410,
-    rank: 1,
     isFavorite: true,
     coverImage: 'https://images.unsplash.com/photo-1578632767115-351597cf2477?auto=format&fit=crop&w=600&q=80',
-    tone: 'plum',
+    toneKey: 'plum',
   },
   {
-    _id: 'sample-2',
-    title: 'Solo Leveling: Ragnarok',
-    author: 'Daul • REDICE Studio',
-    type: 'Manhwa',
-    status: 'Reading',
-    currentChapter: 48,
-    totalChapters: 120,
-    rank: 2,
-    isFavorite: true,
-    coverImage: 'https://images.unsplash.com/photo-1618336753974-aae8e04506aa?auto=format&fit=crop&w=600&q=80',
-    tone: 'umber',
-  },
-  {
-    _id: 'sample-3',
+    _id: 'sample-anime',
     title: 'Frieren: Beyond Journey’s End',
-    author: 'Kanehito Yamada',
+    author: 'Keiichiro Saito · Madhouse',
     type: 'Anime',
-    status: 'Completed',
+    status: 'Reading',
     currentSeason: 1,
-    currentChapter: 28,
+    currentChapter: 24,
     totalChapters: 28,
-    rank: 3,
-    isFavorite: false,
+    isFavorite: true,
     coverImage: 'https://images.unsplash.com/photo-1560972550-aba3456b5564?auto=format&fit=crop&w=600&q=80',
-    tone: 'mineral',
+    toneKey: 'mineral',
   },
   {
-    _id: 'sample-4',
-    title: 'Berserk',
-    author: 'Kentaro Miura',
-    type: 'Manga',
-    status: 'Reading',
-    currentChapter: 376,
-    totalChapters: 380,
-    rank: 4,
+    _id: 'sample-movie',
+    title: 'Dune: Part Two',
+    author: 'Denis Villeneuve',
+    type: 'Movie',
+    status: 'Completed',
+    currentChapter: 1,
+    rewatchCount: 2,
     isFavorite: true,
+    coverImage: 'https://images.unsplash.com/photo-1534447677768-be436bb09401?auto=format&fit=crop&w=600&q=80',
+    toneKey: 'umber',
+  },
+  {
+    _id: 'sample-series',
+    title: 'Severance',
+    author: 'Dan Erickson · Ben Stiller',
+    type: 'Series',
+    status: 'Reading',
+    currentSeason: 2,
+    currentChapter: 6,
+    totalChapters: 10,
+    isFavorite: false,
     coverImage: 'https://images.unsplash.com/photo-1518709268805-4e9042af9f23?auto=format&fit=crop&w=600&q=80',
-    tone: 'crimson',
+    toneKey: 'slate',
   },
 ];
 
-const TONE_MAP = {
-  plum: {
-    base: MATURE.plum,
-    accent: MATURE.plumAccent,
-    highlight: MATURE.plumHighlight,
-    text: MATURE.plumText,
-    gradient: ['rgba(29, 22, 40, 0.35)', 'rgba(29, 22, 40, 0.88)', '#1D1628'] as const,
-  },
-  umber: {
-    base: MATURE.umber,
-    accent: MATURE.umberAccent,
-    highlight: MATURE.umberHighlight,
-    text: MATURE.umberText,
-    gradient: ['rgba(33, 26, 22, 0.35)', 'rgba(33, 26, 22, 0.88)', '#211A16'] as const,
-  },
-  mineral: {
-    base: MATURE.mineral,
-    accent: MATURE.mineralAccent,
-    highlight: MATURE.mineralHighlight,
-    text: MATURE.mineralText,
-    gradient: ['rgba(20, 31, 32, 0.35)', 'rgba(20, 31, 32, 0.88)', '#141F20'] as const,
-  },
-  crimson: {
-    base: MATURE.crimson,
-    accent: MATURE.crimsonAccent,
-    highlight: MATURE.crimsonHighlight,
-    text: MATURE.crimsonText,
-    gradient: ['rgba(35, 21, 25, 0.35)', 'rgba(35, 21, 25, 0.88)', '#231519'] as const,
-  },
-};
-
-/**
- * 1-Line Media Card inspired by `libListCard` in `library.tsx`,
- * sliced into 3 distinct "sampling" pieces with mature opaque colors.
- */
-function SampledMediaCard({
-  item,
-  onPress,
-}: {
-  item: SampleStory;
-  onPress?: () => void;
-}) {
-  const palette = TONE_MAP[item.tone];
-  const progressText =
-    item.type === 'Anime'
-      ? `S${item.currentSeason || 1} E${item.currentChapter}`
-      : `Ch. ${item.currentChapter}${item.totalChapters ? ` / ${item.totalChapters}` : ''}`;
-
-  return (
-    <TouchableOpacity
-      activeOpacity={0.88}
-      onPress={onPress}
-      style={styles.sampledCardRow}>
-      {/* PIECE 1: Left Thumbnail Sample Slice */}
-      <View style={[styles.sampledPieceLeft, { backgroundColor: palette.base, borderColor: palette.accent }]}>
-        <Image
-          source={{ uri: item.coverImage }}
-          style={[StyleSheet.absoluteFill, { opacity: 0.22 }]}
-          contentFit="cover"
-        />
-        <View style={styles.sampledThumbWrap}>
-          <Image
-            source={{ uri: item.coverImage }}
-            style={[styles.sampledThumb, { borderColor: palette.highlight }]}
-            contentFit="cover"
-          />
-          <View style={[styles.sampledThumbBar, { backgroundColor: palette.highlight }]} />
-        </View>
-      </View>
-
-      {/* PIECE 2: Center Cinematic Banner Slice (Library 1-line card style) */}
-      <View style={[styles.sampledPieceCenter, { backgroundColor: palette.base, borderColor: palette.accent }]}>
-        <Image
-          source={{ uri: item.coverImage }}
-          style={StyleSheet.absoluteFill}
-          contentFit="cover"
-        />
-        <LinearGradient
-          colors={[palette.gradient[0], palette.gradient[1], palette.gradient[2]]}
-          start={{ x: 0, y: 0 }}
-          end={{ x: 0.9, y: 0 }}
-          style={StyleSheet.absoluteFill}
-        />
-
-        <View style={styles.sampledCenterContent}>
-          <View style={styles.sampledTitleRow}>
-            <Text style={styles.sampledTitle} numberOfLines={1}>
-              {item.title}
-            </Text>
-            {item.isFavorite && (
-              <View style={[styles.sampledFavDot, { backgroundColor: MATURE.crimsonAccent }]}>
-                <IconSymbol name="heart.fill" size={10} color={MATURE.crimsonHighlight} />
-              </View>
-            )}
-          </View>
-
-          <Text style={[styles.sampledAuthor, { color: MATURE.textMuted }]} numberOfLines={1}>
-            {item.author}
-          </Text>
-
-          <View style={styles.sampledMetaRow}>
-            <View style={[styles.sampledStatusPill, { backgroundColor: palette.accent }]}>
-              <View style={[styles.sampledStatusDot, { backgroundColor: palette.highlight }]} />
-              <Text style={[styles.sampledStatusText, { color: palette.text }]}>
-                {item.status.toUpperCase()}
-              </Text>
-            </View>
-
-            <View style={[styles.sampledTypePill, { backgroundColor: MATURE.graphite }]}>
-              <Text style={[styles.sampledTypeText, { color: MATURE.textMuted }]}>
-                {item.type.toUpperCase()}
-              </Text>
-            </View>
-          </View>
-        </View>
-      </View>
-
-      {/* PIECE 3: Right Chapter & Rank Sampling Slice */}
-      <View style={[styles.sampledPieceRight, { backgroundColor: palette.accent, borderColor: palette.base }]}>
-        {item.rank ? (
-          <View style={[styles.sampledRankBadge, { backgroundColor: palette.base }]}>
-            <Text style={[styles.sampledRankText, { color: palette.highlight }]}>#{item.rank}</Text>
-          </View>
-        ) : null}
-
-        <Text style={[styles.sampledChapterValue, { color: MATURE.text }]} numberOfLines={1}>
-          {progressText}
-        </Text>
-
-        <View style={[styles.sampledPlusCircle, { backgroundColor: palette.highlight }]}>
-          <IconSymbol name="plus" size={14} color="#0B0B10" />
-        </View>
-      </View>
-    </TouchableOpacity>
-  );
-}
-
-/**
- * Feature block sliced into 3 distinct pieces (Index/Title + Specs + Visual Sample)
- */
-const SAMPLED_FEATURES = [
+const FEATURE_MATRIX: Array<{
+  num: string;
+  eyebrow: string;
+  title: string;
+  description: string;
+  icon: any;
+  tone: MatureTone;
+  specs: [string, string, string];
+}> = [
   {
     num: '01',
-    tag: 'UNIFIED TRACKER',
-    title: 'Manga, Manhwa, Webtoon & Anime',
+    eyebrow: 'UNIFIED MEDIA ENGINE',
+    title: 'Manga, Anime, Movies & TV Series',
     description:
-      'Track chapters, seasons, and episodes with precision. Automatic metadata fusion combines AniList and MangaDex into a single clean library entry.',
-    pills: ['Chapter & Season Scrubbing', 'AniList + MangaDex Fusion', 'Offline Queue Sync'],
-    icon: 'book.fill' as const,
-    tone: 'plum' as const,
-    sampleIdx: 0,
+      'Tailored progress mechanics per format: chapter scrubbing for Manga & Webtoons, Season/Episode roll-over for Anime & Series, and Watch/Rewatch counters with optional pause timestamps for Movies.',
+    icon: 'books.vertical.fill',
+    tone: MatureTones.plum,
+    specs: ['Ch. & S# E# Tracking', 'Movie Rewatches (×N)', 'Optional Pause Minute'],
   },
   {
     num: '02',
-    tag: 'CURATION & TIERING',
-    title: 'Ranked Lists & Custom Collections',
+    eyebrow: 'CHROLLOMARK + 3 APIS',
+    title: 'Community Catalog & Instant Import',
     description:
-      'Organize your library in 1-line cinematic banners, 2-column grids, or ranked drag-and-drop tier lists. Share public collections or lock private lists.',
-    pills: ['1-Line Banner View', 'Drag & Drop Ranking', 'Public & Private Lists'],
-    icon: 'list.number' as const,
-    tone: 'umber' as const,
-    sampleIdx: 1,
+      'Search ChrolloMark’s community database first with threaded reviews and rating distributions—or jump to MangaDex, AniList, and TMDB to import any missing title in one tap without duplicates.',
+    icon: 'globe',
+    tone: MatureTones.terracotta,
+    specs: ['ChrolloMark Primary', 'MangaDex · AniList · TMDB', 'Smart Duplicate Guard'],
   },
   {
     num: '03',
-    tag: 'BUILT-IN READER',
-    title: 'Native Reader & Ad-Shield Browser',
+    eyebrow: 'CURATION & TIERING',
+    title: '3 Library Views & Drag-and-Drop Rank',
     description:
-      'Read chapters directly inside ChrolloMark with frame-synced zoom or browse external sources protected by our domain-blocking Safe Navigator.',
-    pills: ['Zero-Ad Reading', 'Pop-Up Domain Blocker', 'Speed Dial Bookmarks'],
-    icon: 'shield.fill' as const,
-    tone: 'mineral' as const,
-    sampleIdx: 2,
+      'Switch seamlessly between wide Faceted Illustration Cards (2-per-row on PC), Soft-Brutalist Poster Grids, Compact 3/6-col Tiles, and Drag-and-Drop Ranked lists. Build & clone custom Collections.',
+    icon: 'list.number',
+    tone: MatureTones.umber,
+    specs: ['Faceted · Grid · Compact', 'Drag & Drop Tiering', 'Clonable Collections'],
   },
   {
     num: '04',
-    tag: 'LIVE COMMUNITY',
-    title: 'Real-Time Friend Activity & Reviews',
+    eyebrow: 'SOCIAL, PRIVACY & SHIELD',
+    title: 'Live Friends, Threaded Reviews & Ad-Shield',
     description:
-      'Follow your friends’ reading milestones as they happen via Socket.io. Compare completion stats, write reviews, and send direct story recommendations.',
-    pills: ['Live Chapter Alerts', 'Friend Progress Comparison', 'Story Recommendations'],
-    icon: 'person.2.fill' as const,
-    tone: 'crimson' as const,
-    sampleIdx: 3,
+      'See friends’ chapter and watch updates live over Socket.io, debate in threaded review replies, lock private titles in Incognito mode, and read safely via the domain-blocking Ad-Shield Browser.',
+    icon: 'shield.fill',
+    tone: MatureTones.mineral,
+    specs: ['Socket.io Friend Feed', 'Incognito Per-Title Lock', 'Ad-Shield Navigator'],
+  },
+];
+
+const WORKFLOW_STEPS = [
+  {
+    step: 'STEP 01',
+    title: 'Search or Import in 1 Tap',
+    body: 'Browse the ChrolloMark catalog directly, or pull any Manga, Manhwa, Anime, Movie, or TV Series from MangaDex, AniList, and TMDB.',
+    tone: MatureTones.plum,
+    icon: 'magnifyingglass' as const,
+  },
+  {
+    step: 'STEP 02',
+    title: 'Log Chapters, Episodes & Watches',
+    body: 'Increment chapters or S# E# episodes with a single tap, mark movies watched, log rewatches, or save an optional mid-movie pause minute.',
+    tone: MatureTones.terracotta,
+    icon: 'play.circle.fill' as const,
+  },
+  {
+    step: 'STEP 03',
+    title: 'Rank, Review & Sync Everywhere',
+    body: 'Drag-rank your all-time favorites, post rated reviews with threaded replies, and stay synced across Web Desktop and Android.',
+    tone: MatureTones.mineral,
+    icon: 'arrow.triangle.2.circlepath' as const,
   },
 ];
 
 export function LandingPage() {
   const router = useRouter();
   const { isAuthenticated } = useAuth();
-  const { releaseInfo } = useUpdate();
+  const { releaseInfo, APP_VERSION } = useUpdate();
   const { width } = useWindowDimensions();
+  const surface = Bento.dark;
 
-  const isDesktop = width >= 960;
+  const isDesktop = width >= 980;
   const isTablet = width >= 680;
 
-  const [samples, setSamples] = useState<SampleStory[]>(FALLBACK_SAMPLES);
+  const [demoItems, setDemoItems] = useState<DemoMediaItem[]>(CURATED_DEMO_ITEMS);
+  const [demoFilter, setDemoFilter] = useState<'ALL' | 'READ' | 'WATCH'>('ALL');
 
   useEffect(() => {
     let mounted = true;
     api
-      .getStories({ sort: 'popularity', limit: '4' })
+      .getStories({ sort: 'popularity', limit: '6' })
       .then((res) => {
-        if (!mounted || !res?.stories || res.stories.length === 0) return;
-        const tones: Array<'plum' | 'umber' | 'mineral' | 'crimson'> = [
-          'plum',
-          'umber',
-          'mineral',
-          'crimson',
-        ];
-        const mapped: SampleStory[] = res.stories.slice(0, 4).map((s: any, idx: number) => ({
-          _id: s._id,
-          title: s.title || FALLBACK_SAMPLES[idx].title,
-          author: s.author || s.genres?.[0] || s.type || 'Story',
-          type: (s.type as any) || 'Manga',
-          status: idx === 2 ? 'Completed' : 'Reading',
-          currentChapter: s.totalChapters ? Math.max(1, Math.floor(s.totalChapters * 0.85)) : 42 + idx * 19,
-          totalChapters: s.totalChapters || undefined,
-          currentSeason: 1,
-          rank: idx + 1,
-          isFavorite: idx !== 2,
-          coverImage: s.coverImage ? api.resolveImageUrl(s.coverImage) : FALLBACK_SAMPLES[idx].coverImage,
-          tone: tones[idx % tones.length],
-        }));
-        while (mapped.length < 4) {
-          mapped.push(FALLBACK_SAMPLES[mapped.length]);
-        }
-        setSamples(mapped);
+        if (!mounted || !Array.isArray(res?.stories) || res.stories.length === 0) return;
+        const toneCycle: DemoMediaItem['toneKey'][] = ['plum', 'mineral', 'umber', 'terracotta'];
+        const liveMapped: DemoMediaItem[] = res.stories.slice(0, 4).map((s: any, idx: number) => {
+          const t: DemoMediaItem['type'] =
+            s.type === 'Movie' || s.type === 'Series' || s.type === 'Anime' || s.type === 'Manhwa'
+              ? s.type
+              : 'Manga';
+          const isMovie = t === 'Movie';
+          const isEp = t === 'Anime' || t === 'Series';
+          return {
+            _id: s._id,
+            title: s.title || CURATED_DEMO_ITEMS[idx]?.title || 'Untitled',
+            author:
+              s.author && s.author !== 'Unknown'
+                ? s.author
+                : s.genres?.[0] || t,
+            type: t,
+            status: isMovie ? 'Completed' : 'Reading',
+            currentChapter: isMovie
+              ? 1
+              : s.totalChapters
+                ? Math.max(1, Math.floor(s.totalChapters * 0.8))
+                : isEp
+                  ? 8 + idx * 3
+                  : 42 + idx * 24,
+            totalChapters: s.totalChapters || undefined,
+            currentSeason: isEp ? 1 : undefined,
+            rewatchCount: isMovie ? 1 : 0,
+            isFavorite: idx % 2 === 0,
+            coverImage: s.coverImage
+              ? api.resolveImageUrl(s.coverImage)
+              : CURATED_DEMO_ITEMS[idx % CURATED_DEMO_ITEMS.length].coverImage,
+            toneKey: toneCycle[idx % toneCycle.length],
+          };
+        });
+
+        // Ensure we also showcase a Movie & Series in the interactive demo if DB top 4 are all Manga
+        const hasCinema = liveMapped.some((i) => i.type === 'Movie' || i.type === 'Series');
+        const merged = hasCinema
+          ? liveMapped
+          : [liveMapped[0], liveMapped[1] || CURATED_DEMO_ITEMS[1], CURATED_DEMO_ITEMS[2], CURATED_DEMO_ITEMS[3]].filter(Boolean);
+
+        setDemoItems(merged);
       })
       .catch(() => {
-        // Keep curated fallback samples if offline
+        // Keep curated demo items when offline
       });
     return () => {
       mounted = false;
     };
   }, []);
 
+  const visibleDemoItems = useMemo(() => {
+    if (demoFilter === 'READ') {
+      const filtered = demoItems.filter((i) => i.type === 'Manga' || i.type === 'Manhwa');
+      return filtered.length > 0 ? filtered : CURATED_DEMO_ITEMS.slice(0, 2);
+    }
+    if (demoFilter === 'WATCH') {
+      const filtered = demoItems.filter(
+        (i) => i.type === 'Anime' || i.type === 'Movie' || i.type === 'Series'
+      );
+      return filtered.length > 0 ? filtered : CURATED_DEMO_ITEMS.slice(1, 4);
+    }
+    return demoItems.slice(0, 3);
+  }, [demoItems, demoFilter]);
+
+  const handleDemoIncrement = (id: string) => {
+    setDemoItems((prev) =>
+      prev.map((item) => {
+        if (item._id !== id) return item;
+        if (item.type === 'Movie') {
+          const nextWatches = (item.rewatchCount || 0) + 1;
+          return { ...item, rewatchCount: nextWatches, status: 'Completed' };
+        }
+        const nextCh = item.totalChapters
+          ? Math.min(item.totalChapters, item.currentChapter + 1)
+          : item.currentChapter + 1;
+        return { ...item, currentChapter: nextCh };
+      })
+    );
+  };
+
   const handleDownloadApk = () => {
     const url = releaseInfo?.downloadUrl || 'https://github.com/FaroukMBen/chrollomark/releases/latest';
     Linking.openURL(url);
   };
 
+  const displayVersion = releaseInfo?.version || APP_VERSION;
+
   return (
     <ScrollView
-      style={styles.container}
+      style={[styles.container, { backgroundColor: surface.canvas }]}
       contentContainerStyle={styles.scrollContent}
       showsVerticalScrollIndicator={false}>
-      {/* ─── TOP NAVBAR (Solid Mature Slate) ─── */}
-      <View style={styles.navbarWrapper}>
-        <View style={styles.navbar}>
-          <View style={styles.brandRow}>
-            <AppLogo size={36} />
-            <Text style={styles.brandName}>ChrolloMark</Text>
-            <View style={styles.versionPill}>
-              <Text style={styles.versionPillText}>v{releaseInfo.version}</Text>
+      {/* ─── 1. FLUSH SOFT-BRUTALIST TOP NAVIGATION DECK ─── */}
+      <View style={styles.outerSection}>
+        <View
+          style={[
+            styles.navSlab,
+            {
+              backgroundColor: surface.deckSurface,
+              borderColor: surface.borderStrong,
+              shadowColor: surface.cardSlab,
+            },
+          ]}>
+          <TouchableOpacity
+            activeOpacity={0.85}
+            onPress={() => router.push('/(tabs)' as any)}
+            style={[
+              styles.navBrandCell,
+              {
+                backgroundColor: MatureTones.plum.base,
+                borderRightColor: surface.borderStrong,
+              },
+            ]}>
+            <AppLogo size={26} />
+            <Text style={styles.navBrandText}>CHROLLOMARK</Text>
+            <View style={[styles.versionTag, { borderColor: MatureTones.plum.highlight }]}>
+              <Text style={[styles.versionTagText, { color: MatureTones.plum.text }]}>
+                v{displayVersion}
+              </Text>
             </View>
-          </View>
+          </TouchableOpacity>
 
-          <View style={styles.navActions}>
+          <View style={styles.navSpacer} />
+
+          <View style={[styles.navRightGroup, { borderLeftColor: surface.borderStrong }]}>
             {isTablet && (
               <TouchableOpacity
-                style={styles.navLinkBtn}
-                onPress={() => router.push('/(tabs)/explore')}>
-                <Text style={styles.navLinkText}>Catalog</Text>
+                activeOpacity={0.85}
+                onPress={() => router.push('/(tabs)/explore')}
+                style={[
+                  styles.navCellBtn,
+                  {
+                    backgroundColor: surface.blockElevated,
+                    borderRightWidth: 1.5,
+                    borderRightColor: surface.borderStrong,
+                  },
+                ]}>
+                <IconSymbol name="magnifyingglass" size={14} color={MatureTones.terracotta.highlight} />
+                <Text style={[styles.navCellText, { color: surface.ink }]}>CATALOG</Text>
               </TouchableOpacity>
             )}
 
-            <TouchableOpacity style={styles.navApkBtn} onPress={handleDownloadApk}>
-              <IconSymbol name="arrow.down.circle" size={15} color={MATURE.mineralHighlight} />
-              {isTablet && <Text style={styles.navApkBtnText}>Android APK</Text>}
+            <TouchableOpacity
+              activeOpacity={0.85}
+              onPress={handleDownloadApk}
+              style={[
+                styles.navCellBtn,
+                {
+                  backgroundColor: MatureTones.mineral.base,
+                  borderRightWidth: 1.5,
+                  borderRightColor: surface.borderStrong,
+                },
+              ]}>
+              <IconSymbol name="arrow.down.circle.fill" size={15} color={MatureTones.mineral.highlight} />
+              {isTablet && (
+                <Text style={[styles.navCellText, { color: MatureTones.mineral.text }]}>
+                  ANDROID APK
+                </Text>
+              )}
             </TouchableOpacity>
 
             {isAuthenticated ? (
               <TouchableOpacity
-                style={styles.navPrimaryBtn}
-                onPress={() => router.replace('/(tabs)')}>
-                <Text style={styles.navPrimaryBtnText}>Dashboard</Text>
+                activeOpacity={0.85}
+                onPress={() => router.replace('/(tabs)')}
+                style={[styles.navCellBtn, { backgroundColor: MatureTones.plum.highlight }]}>
+                <IconSymbol name="house.fill" size={14} color="#fff5ff" />
+                <Text style={[styles.navCellText, { color: '#fff5ff' }]}>OPEN APP</Text>
               </TouchableOpacity>
             ) : (
               <>
                 <TouchableOpacity
-                  style={styles.navSecondaryBtn}
-                  onPress={() => router.push('/auth/login')}>
-                  <Text style={styles.navSecondaryBtnText}>Sign In</Text>
+                  activeOpacity={0.85}
+                  onPress={() => router.push('/auth/login')}
+                  style={[
+                    styles.navCellBtn,
+                    {
+                      backgroundColor: surface.blockElevated,
+                      borderRightWidth: isTablet ? 1.5 : 0,
+                      borderRightColor: surface.borderStrong,
+                    },
+                  ]}>
+                  <Text style={[styles.navCellText, { color: surface.ink }]}>SIGN IN</Text>
                 </TouchableOpacity>
                 {isTablet && (
                   <TouchableOpacity
-                    style={styles.navPrimaryBtn}
-                    onPress={() => router.push('/auth/register')}>
-                    <Text style={styles.navPrimaryBtnText}>Create Account</Text>
+                    activeOpacity={0.85}
+                    onPress={() => router.push('/auth/register')}
+                    style={[styles.navCellBtn, { backgroundColor: MatureTones.plum.highlight }]}>
+                    <Text style={[styles.navCellText, { color: '#fff5ff' }]}>CREATE ACCOUNT</Text>
                   </TouchableOpacity>
                 )}
               </>
@@ -423,449 +379,654 @@ export function LandingPage() {
         </View>
       </View>
 
-      {/* ─── HERO COMPONENT: SLICED INTO 4 SAMPLING PIECES ─── */}
-      <View style={styles.sectionContainer}>
-        <View style={[styles.heroMosaicShell, isDesktop && styles.heroMosaicShellDesktop]}>
-          {/* LEFT COLUMN (Pieces 1 & 2) */}
-          <View style={[styles.heroColLeft, isDesktop && { flex: 1.08 }]}>
-            {/* PIECE 1: Main Editorial Pitch (Top-Left Slice) */}
+      {/* ─── 2. HERO MASTER SLAB (Soft-Brutalist Flush-Grid) ─── */}
+      <View style={styles.outerSection}>
+        <View
+          style={[
+            styles.brutalSlab,
+            {
+              backgroundColor: surface.block,
+              borderColor: surface.borderStrong,
+              shadowColor: surface.cardSlab,
+            },
+          ]}>
+          {/* Top Eyebrow Strip */}
+          <View
+            style={[
+              styles.heroEyebrowBand,
+              {
+                backgroundColor: surface.deckSurface,
+                borderBottomColor: surface.borderStrong,
+              },
+            ]}>
+            <View style={styles.eyebrowLeft}>
+              <View style={[styles.squareDot, { backgroundColor: MatureTones.plum.highlight }]} />
+              <Text style={[styles.eyebrowText, { color: surface.ink }]} numberOfLines={1}>
+                MANGA · WEBTOON · ANIME · MOVIES · TV SERIES
+              </Text>
+            </View>
+            {isTablet && (
+              <View
+                style={[
+                  styles.eyebrowRightCell,
+                  {
+                    backgroundColor: MatureTones.plum.base,
+                    borderLeftColor: surface.borderStrong,
+                  },
+                ]}>
+                <Text style={[styles.eyebrowRightText, { color: MatureTones.plum.text }]}>
+                  WEB DESKTOP + ANDROID
+                </Text>
+              </View>
+            )}
+          </View>
+
+          {/* Main 2-Column Hero Split */}
+          <View style={[styles.heroMainSplit, isDesktop && styles.heroMainSplitDesktop]}>
+            {/* Left Editorial Pitch */}
             <View
               style={[
-                styles.heroPieceMain,
-                isDesktop ? styles.cutTopLeft : styles.cutTopFull,
+                styles.heroLeftCol,
+                isDesktop
+                  ? { flex: 1.08, borderRightWidth: 1.5, borderRightColor: surface.borderStrong }
+                  : { borderBottomWidth: 1.5, borderBottomColor: surface.borderStrong },
               ]}>
-              <View style={styles.eyebrowRow}>
-                <View style={styles.eyebrowTag}>
-                  <View style={styles.eyebrowDot} />
-                  <Text style={styles.eyebrowTagText}>MANGA • WEBTOON • ANIME</Text>
-                </View>
-                <View style={styles.eyebrowPlatformTag}>
-                  <Text style={styles.eyebrowPlatformText}>WEB + ANDROID</Text>
+              <View style={styles.heroPitchBody}>
+                <Text style={[styles.heroHeadline, isDesktop && styles.heroHeadlineDesktop]}>
+                  Every Story You Read & Watch.{'\n'}
+                  <Text style={{ color: MatureTones.plum.highlight }}>Unified, Ranked & Synced.</Text>
+                </Text>
+
+                <Text style={[styles.heroLead, { color: surface.inkMuted }]}>
+                  ChrolloMark brings your entire media life under one roof—from weekly Manga & Manhwa chapters to Anime seasons, Movies, and TV Series. Built in crisp Soft-Brutalist segments with zero clutter, live friend milestones, and seamless Web + Android continuity.
+                </Text>
+
+                <View style={styles.formatTagsWrap}>
+                  {[
+                    { label: 'MANGA & MANHWA', tone: MatureTones.plum },
+                    { label: 'ANIME SERIES', tone: MatureTones.umber },
+                    { label: 'MOVIES (WATCH ×N)', tone: MatureTones.mineral },
+                    { label: 'TV SERIES (S# E#)', tone: MatureTones.slate },
+                  ].map((tag) => (
+                    <View
+                      key={tag.label}
+                      style={[
+                        styles.formatBadge,
+                        { backgroundColor: tag.tone.base, borderColor: tag.tone.accent },
+                      ]}>
+                      <View style={[styles.microDot, { backgroundColor: tag.tone.highlight }]} />
+                      <Text style={[styles.formatBadgeText, { color: tag.tone.text }]}>
+                        {tag.label}
+                      </Text>
+                    </View>
+                  ))}
                 </View>
               </View>
 
-              <Text style={[styles.heroHeadline, isDesktop && styles.heroHeadlineDesktop]}>
-                Your Reading Library,{'\n'}
-                <Text style={{ color: MATURE.plumHighlight }}>Sampled & Ranked.</Text>
-              </Text>
-
-              <Text style={styles.heroLead}>
-                A mature, distraction-free tracker built for manga, manhwa, and anime readers. Organize your library with cinematic 1-line media banners, rank your top series, and sync seamlessly between Web and Android.
-              </Text>
-
-              <View style={[styles.heroButtonsRow, !isTablet && { flexDirection: 'column' }]}>
+              {/* Flush 2-Cell Hero CTA Strip */}
+              <View
+                style={[
+                  styles.heroCtaBand,
+                  !isTablet && { flexDirection: 'column' },
+                  { borderTopColor: surface.borderStrong },
+                ]}>
                 <TouchableOpacity
-                  style={styles.ctaPrimary}
                   activeOpacity={0.85}
-                  onPress={() => router.push(isAuthenticated ? '/(tabs)/explore' : '/auth/register')}>
-                  <IconSymbol name="globe" size={18} color="#FFF" />
-                  <Text style={styles.ctaPrimaryText}>
-                    {isAuthenticated ? 'Open Web Catalog' : 'Start on Web — Free'}
-                  </Text>
-                </TouchableOpacity>
-
-                <TouchableOpacity
-                  style={styles.ctaApk}
-                  activeOpacity={0.85}
-                  onPress={handleDownloadApk}>
-                  <IconSymbol name="arrow.down.circle" size={18} color={MATURE.umberHighlight} />
+                  onPress={() =>
+                    router.push((isAuthenticated ? '/(tabs)' : '/auth/register') as any)
+                  }
+                  style={[
+                    styles.heroCtaCell,
+                    { backgroundColor: MatureTones.plum.highlight },
+                    isTablet
+                      ? { borderRightWidth: 1.5, borderRightColor: surface.borderStrong }
+                      : { borderBottomWidth: 1.5, borderBottomColor: surface.borderStrong },
+                  ]}>
+                  <IconSymbol name="sparkles" size={17} color="#fff5ff" />
                   <View>
-                    <Text style={styles.ctaApkTitle}>Download Android APK</Text>
-                    <Text style={styles.ctaApkSub}>Release v{releaseInfo.version} • Direct APK</Text>
+                    <Text style={styles.heroCtaPrimaryTitle}>
+                      {isAuthenticated ? 'LAUNCH WEB DASHBOARD' : 'START ON WEB — FREE'}
+                    </Text>
+                    <Text style={styles.heroCtaPrimarySub}>
+                      Instant access · Cloud library sync
+                    </Text>
+                  </View>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  activeOpacity={0.85}
+                  onPress={handleDownloadApk}
+                  style={[
+                    styles.heroCtaCell,
+                    { backgroundColor: MatureTones.mineral.base },
+                  ]}>
+                  <IconSymbol name="arrow.down.circle.fill" size={18} color={MatureTones.mineral.highlight} />
+                  <View>
+                    <Text style={[styles.heroCtaSecondaryTitle, { color: MatureTones.mineral.text }]}>
+                      DOWNLOAD ANDROID APK
+                    </Text>
+                    <Text style={[styles.heroCtaSecondarySub, { color: surface.inkMuted }]}>
+                      Release v{displayVersion} · Direct install
+                    </Text>
                   </View>
                 </TouchableOpacity>
               </View>
             </View>
 
-            {/* PIECE 2: 3-Segment Stats Strip (Bottom-Left Slice, itself cut into 3 solid blocks) */}
-            <View style={styles.heroStatsStrip}>
-              <View
-                style={[
-                  styles.heroStatSlice,
-                  { backgroundColor: MATURE.umber, borderColor: MATURE.umberAccent },
-                  isDesktop ? styles.cutBottomLeftCorner : { borderRadius: 6 },
-                ]}>
-                <Text style={[styles.heroStatValue, { color: MATURE.umberText }]}>1-LINE</Text>
-                <Text style={styles.heroStatLabel}>Cinematic Banner Cards</Text>
-              </View>
-
-              <View
-                style={[
-                  styles.heroStatSlice,
-                  { backgroundColor: MATURE.mineral, borderColor: MATURE.mineralAccent },
-                ]}>
-                <Text style={[styles.heroStatValue, { color: MATURE.mineralText }]}>2 SOURCES</Text>
-                <Text style={styles.heroStatLabel}>AniList + MangaDex Fusion</Text>
-              </View>
-
-              <View
-                style={[
-                  styles.heroStatSlice,
-                  { backgroundColor: MATURE.crimson, borderColor: MATURE.crimsonAccent },
-                ]}>
-                <Text style={[styles.heroStatValue, { color: MATURE.crimsonText }]}>AD-SHIELD</Text>
-                <Text style={styles.heroStatLabel}>Built-In Reader & Browser</Text>
-              </View>
-            </View>
-          </View>
-
-          {/* RIGHT COLUMN (Pieces 3 & 4: Library Media Card Sampling Showcase) */}
-          <View style={[styles.heroColRight, isDesktop && { flex: 0.98 }]}>
-            {/* PIECE 3: Top-Right Header Slice */}
+            {/* Right Interactive Live FacetedMediaCard Preview */}
             <View
               style={[
-                styles.heroShowcaseHeaderSlice,
-                isDesktop ? styles.cutTopRight : { borderRadius: 6 },
+                styles.heroRightCol,
+                isDesktop && { flex: 1 },
+                { backgroundColor: surface.blockRecessed },
               ]}>
-              <View style={styles.showcaseHeaderLeft}>
-                <View style={styles.showcaseIconBox}>
-                  <IconSymbol name="books.vertical.fill" size={16} color={MATURE.plumHighlight} />
-                </View>
-                <View>
-                  <Text style={styles.showcaseTitle}>LIBRARY MEDIA SAMPLING</Text>
-                  <Text style={styles.showcaseSubtitle}>
-                    1-Line Banner Style • Sliced 3-Part Architecture
+              {/* Interactive Demo Switcher Strip */}
+              <View
+                style={[
+                  styles.demoHeaderBand,
+                  {
+                    backgroundColor: surface.blockElevated,
+                    borderBottomColor: surface.borderStrong,
+                  },
+                ]}>
+                <View style={styles.demoHeaderTitleBox}>
+                  <IconSymbol name="play.circle.fill" size={14} color={MatureTones.terracotta.highlight} />
+                  <Text style={[styles.demoHeaderTitle, { color: surface.ink }]}>
+                    INTERACTIVE PREVIEW — TAP + / ✓
                   </Text>
                 </View>
-              </View>
-              <TouchableOpacity
-                style={styles.showcaseExploreBtn}
-                onPress={() => router.push('/(tabs)/explore')}>
-                <Text style={styles.showcaseExploreText}>EXPLORE</Text>
-                <IconSymbol name="arrow.up.right" size={12} color={MATURE.plumText} />
-              </TouchableOpacity>
-            </View>
 
-            {/* PIECE 4: Stack of Sampled 1-Line Media Cards + Bottom Status Slice */}
-            <View
-              style={[
-                styles.heroShowcaseBodySlice,
-                isDesktop ? styles.cutBottomRight : styles.cutBottomFull,
-              ]}>
-              <View style={styles.sampledCardsStack}>
-                {samples.slice(0, 3).map((item) => (
-                  <SampledMediaCard
-                    key={item._id}
-                    item={item}
-                    onPress={() =>
-                      item._id.startsWith('sample-')
-                        ? router.push('/(tabs)/explore')
-                        : router.push(`/story/${item._id}` as any)
-                    }
-                  />
-                ))}
-              </View>
-
-              {/* Bottom Solid Bar inside Piece 4 */}
-              <View style={styles.showcaseFooterBar}>
-                <View style={styles.showcaseFooterItem}>
-                  <View style={[styles.solidDot, { backgroundColor: MATURE.mineralHighlight }]} />
-                  <Text style={styles.showcaseFooterText}>Real-Time Socket.io Progress</Text>
-                </View>
-                <Text style={styles.showcaseFooterRight}>RANKED & SYNCED</Text>
-              </View>
-            </View>
-          </View>
-        </View>
-      </View>
-
-      {/* ─── PRESENTATION SECTION: EACH FEATURE CUT INTO 3 SAMPLING PIECES ─── */}
-      <View style={styles.sectionContainer}>
-        <View style={styles.sectionTitleBlock}>
-          <View style={styles.sectionIndexTag}>
-            <Text style={styles.sectionIndexText}>ARCHITECTURE & FEATURES</Text>
-          </View>
-          <Text style={styles.sectionMainTitle}>
-            Designed in Solid Segments, Built for Daily Tracking
-          </Text>
-          <Text style={styles.sectionMainSub}>
-            Every module in ChrolloMark is crafted for fast chapter updates, visual clarity, and cross-platform continuity.
-          </Text>
-        </View>
-
-        <View style={styles.featuresStack}>
-          {SAMPLED_FEATURES.map((feat) => {
-            const palette = TONE_MAP[feat.tone];
-            const sampleStory = samples[feat.sampleIdx] || FALLBACK_SAMPLES[feat.sampleIdx];
-
-            return (
-              <View
-                key={feat.num}
-                style={[styles.featureMosaicRow, isDesktop && styles.featureMosaicRowDesktop]}>
-                {/* PIECE A: Left Identity & Number Slice */}
-                <View
-                  style={[
-                    styles.featureSliceA,
-                    { backgroundColor: palette.base, borderColor: palette.accent },
-                    isDesktop ? styles.rowCutLeft : styles.colCutTop,
-                  ]}>
-                  <View style={styles.featureSliceATop}>
-                    <View style={[styles.featureNumBox, { backgroundColor: palette.accent }]}>
-                      <Text style={[styles.featureNumText, { color: palette.highlight }]}>
-                        {feat.num}
-                      </Text>
-                    </View>
-                    <View style={[styles.featureTagBox, { backgroundColor: MATURE.bg }]}>
-                      <Text style={[styles.featureTagText, { color: palette.text }]}>
-                        {feat.tag}
-                      </Text>
-                    </View>
-                  </View>
-
-                  <View style={styles.featureSliceABottom}>
-                    <IconSymbol name={feat.icon} size={22} color={palette.highlight} />
-                    <Text style={styles.featureSliceTitle}>{feat.title}</Text>
-                  </View>
-                </View>
-
-                {/* PIECE B: Center Explanation & Solid Spec Pills Slice */}
-                <View style={styles.featureSliceB}>
-                  <Text style={styles.featureSliceDesc}>{feat.description}</Text>
-                  <View style={styles.featurePillsRow}>
-                    {feat.pills.map((pill) => (
-                      <View
-                        key={pill}
+                <View style={[styles.demoFilterGroup, { borderLeftColor: surface.borderStrong }]}>
+                  {(['ALL', 'READ', 'WATCH'] as const).map((tab, idx) => {
+                    const active = demoFilter === tab;
+                    return (
+                      <TouchableOpacity
+                        key={tab}
+                        activeOpacity={0.85}
+                        onPress={() => setDemoFilter(tab)}
                         style={[
-                          styles.featureSolidPill,
-                          { backgroundColor: palette.base, borderColor: palette.accent },
+                          styles.demoFilterCell,
+                          idx < 2 && { borderRightWidth: 1.5, borderRightColor: surface.borderStrong },
+                          active
+                            ? { backgroundColor: MatureTones.terracotta.highlight }
+                            : { backgroundColor: surface.deckSurface },
                         ]}>
-                        <View
-                          style={[styles.featurePillSquare, { backgroundColor: palette.highlight }]}
-                        />
-                        <Text style={[styles.featurePillText, { color: palette.text }]}>
-                          {pill}
+                        <Text
+                          style={[
+                            styles.demoFilterText,
+                            { color: active ? '#fff5ff' : surface.inkMuted },
+                          ]}>
+                          {tab}
                         </Text>
-                      </View>
-                    ))}
-                  </View>
-                </View>
-
-                {/* PIECE C: Right Live Media Card Sample Slice */}
-                <View
-                  style={[
-                    styles.featureSliceC,
-                    { backgroundColor: MATURE.graphiteElevated, borderColor: MATURE.border },
-                    isDesktop ? styles.rowCutRight : styles.colCutBottom,
-                  ]}>
-                  <Text style={styles.featureSampleLabel}>LIVE COMPONENT SAMPLE</Text>
-                  <SampledMediaCard
-                    item={sampleStory}
-                    onPress={() =>
-                      sampleStory._id.startsWith('sample-')
-                        ? router.push('/(tabs)/explore')
-                        : router.push(`/story/${sampleStory._id}` as any)
-                    }
-                  />
+                      </TouchableOpacity>
+                    );
+                  })}
                 </View>
               </View>
-            );
-          })}
+
+              {/* Real FacetedMediaCard Stack */}
+              <View style={styles.demoCardsBody}>
+                {visibleDemoItems.map((item) => {
+                  const tone = MatureTones[item.toneKey];
+                  const isMovie = item.type === 'Movie';
+                  const isMovieWatched = isMovie && (item.rewatchCount || 0) > 0;
+                  const isEpisodic = item.type === 'Anime' || item.type === 'Series';
+                  const progressLabel = isMovie
+                    ? isMovieWatched
+                      ? `Watched ×${item.rewatchCount}`
+                      : 'Unwatched'
+                    : isEpisodic
+                      ? `S${item.currentSeason || 1} E${item.currentChapter}${item.totalChapters ? ` / ${item.totalChapters}` : ''}`
+                      : `Ch. ${item.currentChapter}${item.totalChapters ? ` / ${item.totalChapters}` : ''}`;
+
+                  return (
+                    <FacetedMediaCard
+                      key={item._id}
+                      coverUri={item.coverImage}
+                      tone={tone}
+                      onPress={() =>
+                        item._id.startsWith('sample-')
+                          ? router.push('/(tabs)/explore')
+                          : router.push(`/story/${item._id}` as any)
+                      }
+                      rightRail={
+                        <TouchableOpacity
+                          activeOpacity={0.85}
+                          onPress={(e) => {
+                            e.stopPropagation();
+                            handleDemoIncrement(item._id);
+                          }}
+                          style={[
+                            styles.demoRailBtn,
+                            {
+                              backgroundColor: isMovie
+                                ? isMovieWatched
+                                  ? MatureTones.mineral.highlight
+                                  : MatureTones.plum.highlight
+                                : tone.highlight,
+                            },
+                          ]}>
+                          <IconSymbol
+                            name={
+                              isMovie
+                                ? isMovieWatched
+                                  ? 'checkmark.circle.fill'
+                                  : 'play.fill'
+                                : 'plus'
+                            }
+                            size={18}
+                            color="#fff5ff"
+                          />
+                        </TouchableOpacity>
+                      }>
+                      <View style={facetStyles.info}>
+                        <Text style={facetStyles.title} numberOfLines={1}>
+                          {item.title}
+                        </Text>
+                        <Text style={facetStyles.author} numberOfLines={1}>
+                          {item.author} · {item.type}
+                        </Text>
+                        <View style={facetStyles.meta}>
+                          <View style={[facetStyles.statusPill, { backgroundColor: tone.accent }]}>
+                            <View style={[facetStyles.statusDot, { backgroundColor: tone.highlight }]} />
+                            <Text style={[facetStyles.statusText, { color: tone.text }]}>
+                              {(isMovie && isMovieWatched ? 'WATCHED' : item.status).toUpperCase()}
+                            </Text>
+                          </View>
+                          <Text style={facetStyles.chapter} numberOfLines={1}>
+                            {progressLabel}
+                          </Text>
+                        </View>
+                      </View>
+                    </FacetedMediaCard>
+                  );
+                })}
+              </View>
+            </View>
+          </View>
+
+          {/* Bottom 4-Cell Telemetry Strip */}
+          <View
+            style={[
+              styles.telemetryBand,
+              !isTablet && { flexWrap: 'wrap' },
+              { borderTopColor: surface.borderStrong },
+            ]}>
+            {[
+              { val: '6 FORMATS', lbl: 'Manga · Webtoon · Anime · Film · TV', tone: MatureTones.plum },
+              { val: 'CHROLLO + 3 APIS', lbl: 'Native DB + MangaDex · AniList · TMDB', tone: MatureTones.terracotta },
+              { val: '3 VIEWS + RANK', lbl: 'Faceted · Grid · Compact · Drag Tier', tone: MatureTones.umber },
+              { val: 'ZERO ADS', lbl: 'Ad-Shield Browser & Incognito Lock', tone: MatureTones.mineral },
+            ].map((cell, idx) => (
+              <View
+                key={cell.val}
+                style={[
+                  styles.telemetryCell,
+                  !isTablet && { width: '50%', flex: undefined },
+                  isTablet && idx < 3 && { borderRightWidth: 1.5, borderRightColor: surface.borderStrong },
+                  !isTablet && idx % 2 === 0 && { borderRightWidth: 1.5, borderRightColor: surface.borderStrong },
+                  !isTablet && idx < 2 && { borderBottomWidth: 1.5, borderBottomColor: surface.borderStrong },
+                  { backgroundColor: cell.tone.base },
+                ]}>
+                <Text style={[styles.telemetryVal, { color: cell.tone.highlight }]}>{cell.val}</Text>
+                <Text style={[styles.telemetryLbl, { color: cell.tone.text }]} numberOfLines={1}>
+                  {cell.lbl}
+                </Text>
+              </View>
+            ))}
+          </View>
         </View>
       </View>
 
-      {/* ─── ANDROID APK DOWNLOAD COMPONENT: SLICED INTO 4 MATURE PIECES ─── */}
-      <View style={styles.sectionContainer}>
-        <View style={styles.sectionTitleBlock}>
-          <View style={[styles.sectionIndexTag, { backgroundColor: MATURE.mineral, borderColor: MATURE.mineralAccent }]}>
-            <Text style={[styles.sectionIndexText, { color: MATURE.mineralText }]}>
-              ANDROID RELEASE • V{releaseInfo.version}
+      {/* ─── 3. CORE ARCHITECTURE: 2×2 FLUSH FEATURE MATRIX ─── */}
+      <View style={styles.outerSection}>
+        <View style={styles.sectionHeaderRow}>
+          <View style={[styles.sectionAccentBar, { backgroundColor: MatureTones.plum.highlight }]} />
+          <View>
+            <Text style={[styles.sectionEyebrow, { color: MatureTones.plum.highlight }]}>
+              PLATFORM CAPABILITIES
+            </Text>
+            <Text style={[styles.sectionTitle, { color: surface.ink }]}>
+              Built in Solid Segments for Serious Collectors
             </Text>
           </View>
-          <Text style={styles.sectionMainTitle}>Native Android APK Distribution</Text>
         </View>
 
-        <View style={styles.apkMosaicContainer}>
-          {/* TOP ROW OF APK COMPONENT (Pieces 1 & 2) */}
-          <View style={[styles.apkTopRow, isDesktop && styles.apkTopRowDesktop]}>
-            {/* PIECE 1: Main APK Pitch & Download Action (Top-Left) */}
+        <View style={[styles.featureGrid, isDesktop && styles.featureGridDesktop]}>
+          {FEATURE_MATRIX.map((feat) => (
             <View
+              key={feat.num}
               style={[
-                styles.apkPieceMain,
-                isDesktop ? styles.cutTopLeft : styles.cutTopFull,
+                styles.brutalSlab,
+                isDesktop && styles.featureCardHalf,
+                {
+                  backgroundColor: surface.block,
+                  borderColor: surface.borderStrong,
+                  shadowColor: surface.cardSlab,
+                },
               ]}>
-              <View style={styles.apkBadgeRow}>
-                <View style={styles.apkSolidBadge}>
-                  <IconSymbol name="checkmark.shield.fill" size={14} color={MATURE.mineralHighlight} />
-                  <Text style={styles.apkSolidBadgeText}>VERIFIED APK BUILD</Text>
+              {/* Flush Feature Header */}
+              <View
+                style={[
+                  styles.featHeaderBand,
+                  {
+                    backgroundColor: feat.tone.base,
+                    borderBottomColor: surface.borderStrong,
+                  },
+                ]}>
+                <View
+                  style={[
+                    styles.featNumCell,
+                    {
+                      backgroundColor: feat.tone.accent,
+                      borderRightColor: surface.borderStrong,
+                    },
+                  ]}>
+                  <Text style={[styles.featNumText, { color: feat.tone.highlight }]}>{feat.num}</Text>
                 </View>
-                <View style={styles.apkSolidVersion}>
-                  <Text style={styles.apkSolidVersionText}>v{releaseInfo.version}</Text>
+                <View style={styles.featEyebrowCell}>
+                  <IconSymbol name={feat.icon} size={15} color={feat.tone.highlight} />
+                  <Text style={[styles.featEyebrowText, { color: feat.tone.text }]}>
+                    {feat.eyebrow}
+                  </Text>
                 </View>
               </View>
 
-              <Text style={styles.apkHeadline}>
-                Install ChrolloMark on Android
-              </Text>
-              <Text style={styles.apkSubtext}>
-                Get the complete mobile experience with offline progress queueing, native gesture manga reader, Ad-Shield browser, and built-in OTA + APK auto-updater.
-              </Text>
+              {/* Feature Body */}
+              <View style={styles.featBody}>
+                <Text style={[styles.featTitle, { color: surface.ink }]}>{feat.title}</Text>
+                <Text style={[styles.featDesc, { color: surface.inkMuted }]}>{feat.description}</Text>
+              </View>
 
-              <View style={[styles.apkButtonGroup, !isTablet && { flexDirection: 'column' }]}>
-                <TouchableOpacity
-                  style={styles.apkPrimaryDownloadBtn}
-                  activeOpacity={0.85}
-                  onPress={handleDownloadApk}>
-                  <IconSymbol name="arrow.down.circle" size={22} color="#0B0B10" />
-                  <View>
-                    <Text style={styles.apkPrimaryDownloadTitle}>
-                      Download Android APK (v{releaseInfo.version})
-                    </Text>
-                    <Text style={styles.apkPrimaryDownloadSub}>
-                      Direct Download from GitHub Releases
+              {/* Flush 3-Cell Spec Strip */}
+              <View
+                style={[
+                  styles.featSpecBand,
+                  {
+                    backgroundColor: surface.blockElevated,
+                    borderTopColor: surface.borderStrong,
+                  },
+                ]}>
+                {feat.specs.map((spec, idx) => (
+                  <View
+                    key={spec}
+                    style={[
+                      styles.featSpecCell,
+                      idx < 2 && { borderRightWidth: 1.5, borderRightColor: surface.borderStrong },
+                    ]}>
+                    <Text style={[styles.featSpecText, { color: surface.ink }]} numberOfLines={1}>
+                      {spec}
                     </Text>
                   </View>
-                </TouchableOpacity>
-
-                <TouchableOpacity
-                  style={styles.apkSecondaryBtn}
-                  activeOpacity={0.85}
-                  onPress={handleDownloadApk}>
-                  <IconSymbol name="arrow.up.right" size={16} color={MATURE.text} />
-                  <Text style={styles.apkSecondaryBtnText}>GitHub Release Page</Text>
-                </TouchableOpacity>
+                ))}
               </View>
             </View>
+          ))}
+        </View>
+      </View>
 
-            {/* PIECE 2: Technical Specs & Build Telemetry (Top-Right) */}
-            <View
-              style={[
-                styles.apkPieceSpecs,
-                isDesktop ? styles.cutTopRight : { borderRadius: 6 },
-              ]}>
-              <Text style={styles.apkSpecsTitle}>BUILD TELEMETRY</Text>
+      {/* ─── 4. HOW IT WORKS: 3-COLUMN FLUSH WORKFLOW SLAB ─── */}
+      <View style={styles.outerSection}>
+        <View
+          style={[
+            styles.brutalSlab,
+            {
+              backgroundColor: surface.block,
+              borderColor: surface.borderStrong,
+              shadowColor: surface.cardSlab,
+            },
+          ]}>
+          <View
+            style={[
+              styles.workflowHeaderBand,
+              {
+                backgroundColor: surface.deckSurface,
+                borderBottomColor: surface.borderStrong,
+              },
+            ]}>
+            <IconSymbol name="sparkles" size={15} color={MatureTones.umber.highlight} />
+            <Text style={[styles.workflowHeaderText, { color: surface.ink }]}>
+              HOW CHROLLOMARK WORKS — ZERO FRICTION FROM DISCOVERY TO TIER LIST
+            </Text>
+          </View>
 
-              <View style={styles.apkSpecRow}>
-                <Text style={styles.apkSpecKey}>VERSION</Text>
-                <Text style={[styles.apkSpecVal, { color: MATURE.umberText }]}>
-                  v{releaseInfo.version}
-                </Text>
+          <View style={[styles.workflowRow, !isDesktop && { flexDirection: 'column' }]}>
+            {WORKFLOW_STEPS.map((w, idx) => (
+              <View
+                key={w.step}
+                style={[
+                  styles.workflowCell,
+                  isDesktop && idx < 2 && { borderRightWidth: 1.5, borderRightColor: surface.borderStrong },
+                  !isDesktop && idx < 2 && { borderBottomWidth: 1.5, borderBottomColor: surface.borderStrong },
+                ]}>
+                <View style={styles.workflowStepTop}>
+                  <View style={[styles.workflowBadge, { backgroundColor: w.tone.base, borderColor: w.tone.accent }]}>
+                    <Text style={[styles.workflowBadgeText, { color: w.tone.highlight }]}>{w.step}</Text>
+                  </View>
+                  <IconSymbol name={w.icon} size={18} color={w.tone.highlight} />
+                </View>
+                <Text style={[styles.workflowTitle, { color: surface.ink }]}>{w.title}</Text>
+                <Text style={[styles.workflowBody, { color: surface.inkMuted }]}>{w.body}</Text>
               </View>
-              <View style={styles.apkSpecDivider} />
+            ))}
+          </View>
+        </View>
+      </View>
 
-              <View style={styles.apkSpecRow}>
-                <Text style={styles.apkSpecKey}>PLATFORM</Text>
-                <Text style={styles.apkSpecVal}>Android 8.0+ (ARM64)</Text>
-              </View>
-              <View style={styles.apkSpecDivider} />
+      {/* ─── 5. ANDROID APK DISTRIBUTION & LIVE PATCH NOTES HUB ─── */}
+      <View style={styles.outerSection}>
+        <View style={styles.sectionHeaderRow}>
+          <View style={[styles.sectionAccentBar, { backgroundColor: MatureTones.mineral.highlight }]} />
+          <View>
+            <Text style={[styles.sectionEyebrow, { color: MatureTones.mineral.highlight }]}>
+              NATIVE ANDROID BUILD · V{displayVersion}
+            </Text>
+            <Text style={[styles.sectionTitle, { color: surface.ink }]}>
+              Direct APK Download & Live Release Notes
+            </Text>
+          </View>
+        </View>
 
-              <View style={styles.apkSpecRow}>
-                <Text style={styles.apkSpecKey}>UPDATER</Text>
-                <Text style={[styles.apkSpecVal, { color: MATURE.mineralText }]}>
-                  OTA + In-App APK
-                </Text>
-              </View>
-              <View style={styles.apkSpecDivider} />
-
-              <View style={styles.apkSpecRow}>
-                <Text style={styles.apkSpecKey}>SOURCE</Text>
-                <Text style={[styles.apkSpecVal, { color: MATURE.plumText }]}>
-                  version.json Sync
-                </Text>
-              </View>
+        <View
+          style={[
+            styles.brutalSlab,
+            {
+              backgroundColor: surface.block,
+              borderColor: surface.borderStrong,
+              shadowColor: surface.cardSlab,
+            },
+          ]}>
+          {/* Top Release Strip */}
+          <View
+            style={[
+              styles.apkTopBand,
+              {
+                backgroundColor: MatureTones.mineral.base,
+                borderBottomColor: surface.borderStrong,
+              },
+            ]}>
+            <View style={styles.eyebrowLeft}>
+              <IconSymbol name="checkmark.shield.fill" size={16} color={MatureTones.mineral.highlight} />
+              <Text style={[styles.eyebrowText, { color: MatureTones.mineral.text }]}>
+                VERIFIED ANDROID APK · OTA + IN-APP AUTO-UPDATER
+              </Text>
+            </View>
+            <View style={[styles.versionTag, { borderColor: MatureTones.mineral.highlight }]}>
+              <Text style={[styles.versionTagText, { color: MatureTones.mineral.text }]}>
+                v{displayVersion}
+              </Text>
             </View>
           </View>
 
-          {/* BOTTOM ROW OF APK COMPONENT (Pieces 3 & 4) */}
-          <View style={[styles.apkBottomRow, isDesktop && styles.apkBottomRowDesktop]}>
-            {/* PIECE 3: Live Changelog from version.json (Bottom-Left) */}
+          <View style={[styles.apkMainSplit, isDesktop && styles.heroMainSplitDesktop]}>
+            {/* Left: APK Download + Specs */}
             <View
               style={[
-                styles.apkPieceChangelog,
-                isDesktop ? styles.cutBottomLeft : { borderRadius: 6 },
+                styles.apkLeftCol,
+                isDesktop
+                  ? { flex: 1, borderRightWidth: 1.5, borderRightColor: surface.borderStrong }
+                  : { borderBottomWidth: 1.5, borderBottomColor: surface.borderStrong },
               ]}>
-              <View style={styles.changelogHeaderRow}>
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                  <IconSymbol name="terminal.fill" size={16} color={MATURE.plumHighlight} />
-                  <Text style={styles.changelogHeaderTitle}>
-                    PATCH NOTES • V{releaseInfo.version}
-                  </Text>
-                </View>
-                <View style={styles.changelogSourceTag}>
-                  <Text style={styles.changelogSourceText}>LIVE FROM GITHUB</Text>
+              <View style={styles.apkPitchBody}>
+                <Text style={[styles.apkHeadline, { color: surface.ink }]}>
+                  Take ChrolloMark Everywhere on Android
+                </Text>
+                <Text style={[styles.featDesc, { color: surface.inkMuted }]}>
+                  Install the native Android build for offline progress queueing, gesture-enabled chapter reading, Ad-Shield mobile browsing, and built-in OTA + APK self-updates directly from GitHub Releases.
+                </Text>
+
+                <View style={styles.apkButtonsCol}>
+                  <TouchableOpacity
+                    activeOpacity={0.85}
+                    onPress={handleDownloadApk}
+                    style={[
+                      styles.apkDownloadBtn,
+                      {
+                        backgroundColor: MatureTones.mineral.highlight,
+                        borderColor: surface.borderStrong,
+                      },
+                    ]}>
+                    <IconSymbol name="arrow.down.circle.fill" size={22} color="#0B0B10" />
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.apkDownloadBtnTitle}>
+                        DOWNLOAD ANDROID APK (v{displayVersion})
+                      </Text>
+                      <Text style={styles.apkDownloadBtnSub}>
+                        Signed release binary · GitHub Releases
+                      </Text>
+                    </View>
+                    <IconSymbol name="arrow.up.right" size={16} color="#0B0B10" />
+                  </TouchableOpacity>
                 </View>
               </View>
 
-              <View style={styles.changelogList}>
-                {(releaseInfo.changelog || []).map((line, index) => (
-                  <View key={index} style={styles.changelogItemRow}>
-                    <View style={styles.changelogIndexBox}>
-                      <Text style={styles.changelogIndexText}>0{index + 1}</Text>
-                    </View>
-                    <Text style={styles.changelogItemText}>{line}</Text>
+              {/* Flush 4-Cell Build Telemetry */}
+              <View
+                style={[
+                  styles.apkSpecsStrip,
+                  {
+                    backgroundColor: surface.blockElevated,
+                    borderTopColor: surface.borderStrong,
+                  },
+                ]}>
+                {[
+                  { k: 'TARGET', v: 'Android 8.0+' },
+                  { k: 'ARCH', v: 'ARM64 / Universal' },
+                  { k: 'UPDATES', v: 'OTA + APK' },
+                  { k: 'SYNC', v: 'Offline + Cloud' },
+                ].map((spec, idx) => (
+                  <View
+                    key={spec.k}
+                    style={[
+                      styles.apkSpecCell,
+                      idx < 3 && { borderRightWidth: 1.5, borderRightColor: surface.borderStrong },
+                    ]}>
+                    <Text style={[styles.apkSpecKey, { color: surface.inkDim }]}>{spec.k}</Text>
+                    <Text style={[styles.apkSpecVal, { color: surface.ink }]} numberOfLines={1}>
+                      {spec.v}
+                    </Text>
                   </View>
                 ))}
               </View>
             </View>
 
-            {/* PIECE 4: 3-Piece Installation Sampling (Bottom-Right) */}
-            <View
-              style={[
-                styles.apkPieceInstall,
-                isDesktop ? styles.cutBottomRight : styles.cutBottomFull,
-              ]}>
-              <Text style={styles.installHeaderTitle}>INSTALLATION FLOW</Text>
-
-              <View style={styles.installSlicesCol}>
-                <View style={[styles.installMiniSlice, { backgroundColor: MATURE.plum, borderColor: MATURE.plumAccent }]}>
-                  <Text style={[styles.installStepBadge, { color: MATURE.plumHighlight }]}>STEP 01</Text>
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.installStepTitle}>Download the APK File</Text>
-                    <Text style={styles.installStepDesc}>
-                      Fetch the latest signed build from GitHub Releases.
-                    </Text>
-                  </View>
+            {/* Right: Live Changelog Rows */}
+            <View style={[styles.apkRightCol, isDesktop && { flex: 1 }]}>
+              <View
+                style={[
+                  styles.changelogTitleBand,
+                  {
+                    backgroundColor: surface.blockElevated,
+                    borderBottomColor: surface.borderStrong,
+                  },
+                ]}>
+                <View style={styles.eyebrowLeft}>
+                  <IconSymbol name="terminal.fill" size={14} color={MatureTones.plum.highlight} />
+                  <Text style={[styles.demoHeaderTitle, { color: surface.ink }]}>
+                    WHAT&apos;S NEW IN V{displayVersion}
+                  </Text>
                 </View>
+                <TouchableOpacity
+                  activeOpacity={0.8}
+                  onPress={() => router.push('/profile/dev-log' as any)}>
+                  <Text style={[styles.devLogLink, { color: MatureTones.plum.highlight }]}>
+                    DEV LOGS →
+                  </Text>
+                </TouchableOpacity>
+              </View>
 
-                <View style={[styles.installMiniSlice, { backgroundColor: MATURE.umber, borderColor: MATURE.umberAccent }]}>
-                  <Text style={[styles.installStepBadge, { color: MATURE.umberHighlight }]}>STEP 02</Text>
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.installStepTitle}>Allow Browser Install</Text>
-                    <Text style={styles.installStepDesc}>
-                      Open the APK and confirm installation on your Android device.
-                    </Text>
+              <View>
+                {(releaseInfo?.changelog || []).map((line, idx, arr) => (
+                  <View
+                    key={idx}
+                    style={[
+                      styles.changelogRow,
+                      idx < arr.length - 1 && {
+                        borderBottomWidth: 1.5,
+                        borderBottomColor: surface.border,
+                      },
+                    ]}>
+                    <View
+                      style={[
+                        styles.changelogIdxBox,
+                        {
+                          backgroundColor: MatureTones.plum.base,
+                          borderColor: MatureTones.plum.accent,
+                        },
+                      ]}>
+                      <Text style={[styles.changelogIdxText, { color: MatureTones.plum.highlight }]}>
+                        0{idx + 1}
+                      </Text>
+                    </View>
+                    <Text style={[styles.changelogLineText, { color: surface.ink }]}>{line}</Text>
                   </View>
-                </View>
-
-                <View style={[styles.installMiniSlice, { backgroundColor: MATURE.mineral, borderColor: MATURE.mineralAccent }]}>
-                  <Text style={[styles.installStepBadge, { color: MATURE.mineralHighlight }]}>STEP 03</Text>
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.installStepTitle}>Sign In & Auto-Sync</Text>
-                    <Text style={styles.installStepDesc}>
-                      Your Web library, collections, and updates sync immediately.
-                    </Text>
-                  </View>
-                </View>
+                ))}
               </View>
             </View>
           </View>
         </View>
       </View>
 
-      {/* ─── FOOTER ─── */}
-      <View style={styles.footer}>
-        <View style={styles.footerInner}>
-          <View style={styles.brandRow}>
-            <AppLogo size={26} />
-            <Text style={styles.footerBrand}>ChrolloMark</Text>
-            <Text style={styles.footerMeta}>• Web & Android v{releaseInfo.version}</Text>
+      {/* ─── 6. FLUSH FOOTER SLAB ─── */}
+      <View style={styles.outerSection}>
+        <View
+          style={[
+            styles.footerSlab,
+            !isTablet && { flexDirection: 'column', alignItems: 'flex-start', gap: 12 },
+            {
+              backgroundColor: surface.deckSurface,
+              borderColor: surface.borderStrong,
+            },
+          ]}>
+          <View style={styles.eyebrowLeft}>
+            <AppLogo size={22} />
+            <Text style={[styles.footerBrandText, { color: surface.ink }]}>CHROLLOMARK</Text>
+            <Text style={[styles.footerSubText, { color: surface.inkMuted }]}>
+              · Web & Android Media Tracker · v{displayVersion}
+            </Text>
           </View>
 
-          <View style={styles.footerLinks}>
+          <View style={styles.footerLinksRow}>
             <TouchableOpacity onPress={() => router.push('/(tabs)/explore')}>
-              <Text style={styles.footerLinkText}>Explore</Text>
+              <Text style={[styles.footerLink, { color: surface.inkMuted }]}>Catalog</Text>
+            </TouchableOpacity>
+            <TouchableOpacity onPress={() => router.push('/profile/dev-log' as any)}>
+              <Text style={[styles.footerLink, { color: surface.inkMuted }]}>Dev Logs</Text>
             </TouchableOpacity>
             {!isAuthenticated && (
               <>
                 <TouchableOpacity onPress={() => router.push('/auth/login')}>
-                  <Text style={styles.footerLinkText}>Sign In</Text>
+                  <Text style={[styles.footerLink, { color: surface.inkMuted }]}>Sign In</Text>
                 </TouchableOpacity>
                 <TouchableOpacity onPress={() => router.push('/auth/register')}>
-                  <Text style={styles.footerLinkText}>Register</Text>
+                  <Text style={[styles.footerLink, { color: MatureTones.plum.highlight }]}>
+                    Create Account
+                  </Text>
                 </TouchableOpacity>
               </>
             )}
             <TouchableOpacity onPress={handleDownloadApk}>
-              <Text style={[styles.footerLinkText, { color: MATURE.umberHighlight }]}>
+              <Text style={[styles.footerLink, { color: MatureTones.mineral.highlight }]}>
                 Android APK
               </Text>
             </TouchableOpacity>
@@ -876,1007 +1037,571 @@ export function LandingPage() {
   );
 }
 
-const OUTER_RADIUS = 24;
-const INNER_CUT = 5;
-const SEAM_GAP = 6;
-
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: MATURE.bg,
   },
   scrollContent: {
-    paddingBottom: 48,
-    backgroundColor: MATURE.bg,
+    paddingVertical: 12,
+    paddingBottom: 56,
+    gap: 24,
   },
-
-  // ─── Outer vs Inner Cut Radii (gives the "1 component sliced into 3-4 pieces" look) ───
-  cutTopLeft: {
-    borderTopLeftRadius: OUTER_RADIUS,
-    borderTopRightRadius: INNER_CUT,
-    borderBottomLeftRadius: INNER_CUT,
-    borderBottomRightRadius: INNER_CUT,
-  },
-  cutTopRight: {
-    borderTopLeftRadius: INNER_CUT,
-    borderTopRightRadius: OUTER_RADIUS,
-    borderBottomLeftRadius: INNER_CUT,
-    borderBottomRightRadius: INNER_CUT,
-  },
-  cutBottomLeft: {
-    borderTopLeftRadius: INNER_CUT,
-    borderTopRightRadius: INNER_CUT,
-    borderBottomLeftRadius: OUTER_RADIUS,
-    borderBottomRightRadius: INNER_CUT,
-  },
-  cutBottomLeftCorner: {
-    borderTopLeftRadius: INNER_CUT,
-    borderTopRightRadius: INNER_CUT,
-    borderBottomLeftRadius: OUTER_RADIUS,
-    borderBottomRightRadius: INNER_CUT,
-  },
-  cutBottomRight: {
-    borderTopLeftRadius: INNER_CUT,
-    borderTopRightRadius: INNER_CUT,
-    borderBottomLeftRadius: INNER_CUT,
-    borderBottomRightRadius: OUTER_RADIUS,
-  },
-  cutTopFull: {
-    borderTopLeftRadius: OUTER_RADIUS,
-    borderTopRightRadius: OUTER_RADIUS,
-    borderBottomLeftRadius: INNER_CUT,
-    borderBottomRightRadius: INNER_CUT,
-  },
-  cutBottomFull: {
-    borderTopLeftRadius: INNER_CUT,
-    borderTopRightRadius: INNER_CUT,
-    borderBottomLeftRadius: OUTER_RADIUS,
-    borderBottomRightRadius: OUTER_RADIUS,
-  },
-  rowCutLeft: {
-    borderTopLeftRadius: OUTER_RADIUS,
-    borderBottomLeftRadius: OUTER_RADIUS,
-    borderTopRightRadius: INNER_CUT,
-    borderBottomRightRadius: INNER_CUT,
-  },
-  rowCutRight: {
-    borderTopLeftRadius: INNER_CUT,
-    borderBottomLeftRadius: INNER_CUT,
-    borderTopRightRadius: OUTER_RADIUS,
-    borderBottomRightRadius: OUTER_RADIUS,
-  },
-  colCutTop: {
-    borderTopLeftRadius: OUTER_RADIUS,
-    borderTopRightRadius: OUTER_RADIUS,
-    borderBottomLeftRadius: INNER_CUT,
-    borderBottomRightRadius: INNER_CUT,
-  },
-  colCutBottom: {
-    borderTopLeftRadius: INNER_CUT,
-    borderTopRightRadius: INNER_CUT,
-    borderBottomLeftRadius: OUTER_RADIUS,
-    borderBottomRightRadius: OUTER_RADIUS,
-  },
-
-  // ─── Navbar ───
-  navbarWrapper: {
-    backgroundColor: MATURE.navbar,
-    borderBottomWidth: 1,
-    borderBottomColor: MATURE.border,
-    paddingHorizontal: Spacing.lg,
-    paddingVertical: 14,
-  },
-  navbar: {
+  outerSection: {
     maxWidth: 1220,
     width: '100%',
     alignSelf: 'center',
+    paddingHorizontal: Spacing.md,
+    gap: 12,
+  },
+  brutalSlab: {
+    borderRadius: 16,
+    borderWidth: 1.5,
+    overflow: 'hidden',
+    shadowOffset: { width: 4, height: 5 },
+    shadowOpacity: 1,
+    shadowRadius: 0,
+    elevation: 5,
+  },
+
+  // ─── Top Navbar ───
+  navSlab: {
+    flexDirection: 'row',
+    alignItems: 'stretch',
+    height: 54,
+    borderRadius: 14,
+    borderWidth: 1.5,
+    overflow: 'hidden',
+    shadowOffset: { width: 3, height: 4 },
+    shadowOpacity: 1,
+    shadowRadius: 0,
+    elevation: 4,
+  },
+  navBrandCell: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
+    gap: 9,
+    paddingHorizontal: 16,
+    borderRightWidth: 1.5,
   },
-  brandRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-  },
-  brandName: {
-    color: MATURE.text,
-    fontSize: 19,
+  navBrandText: {
+    color: '#fff5ff',
+    fontSize: 13.5,
     fontWeight: '900',
-    letterSpacing: -0.5,
+    letterSpacing: 0.7,
   },
-  versionPill: {
-    backgroundColor: MATURE.plum,
-    borderColor: MATURE.plumAccent,
+  versionTag: {
     borderWidth: 1,
-    paddingHorizontal: 8,
+    borderRadius: 5,
+    paddingHorizontal: 6,
     paddingVertical: 2,
-    borderRadius: 6,
   },
-  versionPillText: {
-    color: MATURE.plumText,
-    fontSize: 11,
-    fontWeight: '800',
+  versionTagText: {
+    fontSize: 10,
+    fontWeight: '900',
   },
-  navActions: {
+  navSpacer: {
+    flex: 1,
+  },
+  navRightGroup: {
+    flexDirection: 'row',
+    alignItems: 'stretch',
+    borderLeftWidth: 1.5,
+  },
+  navCellBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 7,
+    paddingHorizontal: 16,
+  },
+  navCellText: {
+    fontSize: 11.5,
+    fontWeight: '900',
+    letterSpacing: 0.5,
+  },
+
+  // ─── Hero Slab ───
+  heroEyebrowBand: {
+    flexDirection: 'row',
+    alignItems: 'stretch',
+    justifyContent: 'space-between',
+    minHeight: 40,
+    borderBottomWidth: 1.5,
+  },
+  eyebrowLeft: {
+    flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-  },
-  navLinkBtn: {
-    paddingHorizontal: 12,
+    paddingHorizontal: 16,
     paddingVertical: 8,
   },
-  navLinkText: {
-    color: MATURE.textMuted,
-    fontSize: 13,
-    fontWeight: '700',
+  squareDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 2,
   },
-  navApkBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    backgroundColor: MATURE.mineral,
-    borderColor: MATURE.mineralAccent,
-    borderWidth: 1,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderRadius: 8,
-  },
-  navApkBtnText: {
-    color: MATURE.mineralText,
-    fontSize: 12,
-    fontWeight: '800',
-  },
-  navSecondaryBtn: {
-    backgroundColor: MATURE.graphiteElevated,
-    borderColor: MATURE.border,
-    borderWidth: 1,
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-    borderRadius: 8,
-  },
-  navSecondaryBtnText: {
-    color: MATURE.text,
-    fontSize: 12,
-    fontWeight: '800',
-  },
-  navPrimaryBtn: {
-    backgroundColor: MATURE.plumHighlight,
-    paddingHorizontal: 15,
-    paddingVertical: 9,
-    borderRadius: 8,
-  },
-  navPrimaryBtnText: {
-    color: '#0B0B10',
-    fontSize: 12,
+  eyebrowText: {
+    fontSize: 11,
     fontWeight: '900',
+    letterSpacing: 0.8,
+    flexShrink: 1,
   },
-
-  // ─── Section Container ───
-  sectionContainer: {
-    maxWidth: 1220,
-    width: '100%',
-    alignSelf: 'center',
-    paddingHorizontal: Spacing.lg,
-    marginTop: 36,
+  eyebrowRightCell: {
+    justifyContent: 'center',
+    paddingHorizontal: 16,
+    borderLeftWidth: 1.5,
   },
-
-  // ─── HERO 4-PIECE SLICED COMPONENT ───
-  heroMosaicShell: {
-    gap: SEAM_GAP,
+  eyebrowRightText: {
+    fontSize: 10.5,
+    fontWeight: '900',
+    letterSpacing: 0.7,
   },
-  heroMosaicShellDesktop: {
+  heroMainSplit: {
+    flexDirection: 'column',
+  },
+  heroMainSplitDesktop: {
     flexDirection: 'row',
     alignItems: 'stretch',
   },
-  heroColLeft: {
-    gap: SEAM_GAP,
-  },
-  heroColRight: {
-    gap: SEAM_GAP,
-  },
-  heroPieceMain: {
-    flex: 1,
-    backgroundColor: MATURE.graphite,
-    borderWidth: 1,
-    borderColor: MATURE.border,
-    padding: 28,
+  heroLeftCol: {
     justifyContent: 'space-between',
-    gap: 20,
   },
-  eyebrowRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    flexWrap: 'wrap',
-    gap: 6,
-  },
-  eyebrowTag: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 7,
-    backgroundColor: MATURE.plum,
-    borderColor: MATURE.plumAccent,
-    borderWidth: 1,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: 6,
-  },
-  eyebrowDot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-    backgroundColor: MATURE.plumHighlight,
-  },
-  eyebrowTagText: {
-    color: MATURE.plumText,
-    fontSize: 10,
-    fontWeight: '900',
-    letterSpacing: 0.8,
-  },
-  eyebrowPlatformTag: {
-    backgroundColor: MATURE.umber,
-    borderColor: MATURE.umberAccent,
-    borderWidth: 1,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: 6,
-  },
-  eyebrowPlatformText: {
-    color: MATURE.umberText,
-    fontSize: 10,
-    fontWeight: '900',
-    letterSpacing: 0.8,
+  heroPitchBody: {
+    padding: 24,
+    gap: 16,
   },
   heroHeadline: {
-    color: MATURE.text,
-    fontSize: 34,
+    color: '#F1F5F9',
+    fontSize: 30,
+    lineHeight: 36,
     fontWeight: '900',
-    letterSpacing: -1,
-    lineHeight: 40,
+    letterSpacing: -0.8,
   },
   heroHeadlineDesktop: {
-    fontSize: 46,
-    lineHeight: 52,
+    fontSize: 40,
+    lineHeight: 46,
   },
   heroLead: {
-    color: MATURE.textMuted,
-    fontSize: 15,
-    lineHeight: 23,
+    fontSize: 14.5,
+    lineHeight: 22,
+    fontWeight: '600',
   },
-  heroButtonsRow: {
+  formatTagsWrap: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: 10,
+    gap: 8,
     marginTop: 4,
   },
-  ctaPrimary: {
+  formatBadge: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
-    gap: 10,
-    backgroundColor: MATURE.plumHighlight,
-    paddingHorizontal: 22,
-    paddingVertical: 15,
-    borderRadius: 10,
-  },
-  ctaPrimaryText: {
-    color: '#0B0B10',
-    fontSize: 14,
-    fontWeight: '900',
-  },
-  ctaApk: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 10,
-    backgroundColor: MATURE.umber,
-    borderColor: MATURE.umberAccent,
-    borderWidth: 1,
-    paddingHorizontal: 18,
-    paddingVertical: 12,
-    borderRadius: 10,
-  },
-  ctaApkTitle: {
-    color: MATURE.umberText,
-    fontSize: 13,
-    fontWeight: '900',
-  },
-  ctaApkSub: {
-    color: MATURE.textMuted,
-    fontSize: 10,
-    fontWeight: '700',
-  },
-
-  // Piece 2: 3-Segment Stats Strip
-  heroStatsStrip: {
-    flexDirection: 'row',
-    gap: SEAM_GAP,
-  },
-  heroStatSlice: {
-    flex: 1,
-    paddingVertical: 14,
-    paddingHorizontal: 14,
-    borderRadius: INNER_CUT,
-    borderWidth: 1,
-    gap: 3,
-  },
-  heroStatValue: {
-    fontSize: 13,
-    fontWeight: '900',
-    letterSpacing: 0.4,
-  },
-  heroStatLabel: {
-    color: MATURE.textMuted,
-    fontSize: 11,
-    fontWeight: '600',
-    lineHeight: 15,
-  },
-
-  // Piece 3 & 4: Right Column Showcase
-  heroShowcaseHeaderSlice: {
-    backgroundColor: MATURE.plum,
-    borderColor: MATURE.plumAccent,
-    borderWidth: 1,
-    paddingHorizontal: 18,
-    paddingVertical: 14,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  showcaseHeaderLeft: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-  },
-  showcaseIconBox: {
-    width: 34,
-    height: 34,
-    borderRadius: 8,
-    backgroundColor: MATURE.plumAccent,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  showcaseTitle: {
-    color: MATURE.text,
-    fontSize: 12,
-    fontWeight: '900',
-    letterSpacing: 0.8,
-  },
-  showcaseSubtitle: {
-    color: MATURE.plumText,
-    fontSize: 11,
-    fontWeight: '600',
-    marginTop: 1,
-  },
-  showcaseExploreBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    backgroundColor: MATURE.plumAccent,
+    gap: 6,
     paddingHorizontal: 10,
     paddingVertical: 6,
-    borderRadius: 6,
-  },
-  showcaseExploreText: {
-    color: MATURE.plumText,
-    fontSize: 10,
-    fontWeight: '900',
-    letterSpacing: 0.6,
-  },
-
-  heroShowcaseBodySlice: {
-    flex: 1,
-    backgroundColor: MATURE.graphite,
-    borderColor: MATURE.border,
-    borderWidth: 1,
-    padding: 14,
-    justifyContent: 'space-between',
-    gap: 12,
-  },
-  sampledCardsStack: {
-    gap: 10,
-  },
-  showcaseFooterBar: {
-    backgroundColor: MATURE.graphiteElevated,
-    borderRadius: 8,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  showcaseFooterItem: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  solidDot: {
-    width: 7,
-    height: 7,
-    borderRadius: 3.5,
-  },
-  showcaseFooterText: {
-    color: MATURE.textMuted,
-    fontSize: 11,
-    fontWeight: '700',
-  },
-  showcaseFooterRight: {
-    color: MATURE.mineralText,
-    fontSize: 10,
-    fontWeight: '900',
-    letterSpacing: 0.8,
-  },
-
-  // ─── SAMPLED 1-LINE MEDIA CARD (3-Piece Library Card Architecture) ───
-  sampledCardRow: {
-    flexDirection: 'row',
-    height: 104,
-    gap: 5,
-  },
-  sampledPieceLeft: {
-    width: 78,
-    borderTopLeftRadius: 16,
-    borderBottomLeftRadius: 16,
-    borderTopRightRadius: 4,
-    borderBottomRightRadius: 4,
-    borderWidth: 1,
-    overflow: 'hidden',
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  sampledThumbWrap: {
-    alignItems: 'center',
-    gap: 5,
-  },
-  sampledThumb: {
-    width: 52,
-    height: 70,
     borderRadius: 8,
     borderWidth: 1.5,
   },
-  sampledThumbBar: {
-    width: 26,
-    height: 3.5,
-    borderRadius: 2,
+  microDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 1.5,
   },
-  sampledPieceCenter: {
+  formatBadgeText: {
+    fontSize: 10.5,
+    fontWeight: '900',
+    letterSpacing: 0.5,
+  },
+  heroCtaBand: {
+    flexDirection: 'row',
+    borderTopWidth: 1.5,
+  },
+  heroCtaCell: {
     flex: 1,
-    borderRadius: 4,
-    borderWidth: 1,
-    overflow: 'hidden',
-    justifyContent: 'center',
-  },
-  sampledCenterContent: {
-    paddingHorizontal: 14,
-    gap: 3,
-  },
-  sampledTitleRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 8,
+    gap: 12,
+    paddingHorizontal: 18,
+    paddingVertical: 16,
   },
-  sampledTitle: {
-    flex: 1,
-    color: '#FFFFFF',
-    fontSize: 15,
+  heroCtaPrimaryTitle: {
+    color: '#fff5ff',
+    fontSize: 13,
     fontWeight: '900',
-    letterSpacing: -0.3,
+    letterSpacing: 0.5,
   },
-  sampledFavDot: {
-    width: 20,
-    height: 20,
-    borderRadius: 6,
+  heroCtaPrimarySub: {
+    color: 'rgba(255,245,255,0.82)',
+    fontSize: 11,
+    fontWeight: '700',
+    marginTop: 1,
+  },
+  heroCtaSecondaryTitle: {
+    fontSize: 13,
+    fontWeight: '900',
+    letterSpacing: 0.5,
+  },
+  heroCtaSecondarySub: {
+    fontSize: 11,
+    fontWeight: '700',
+    marginTop: 1,
+  },
+
+  // ─── Right Demo Column ───
+  heroRightCol: {
+    justifyContent: 'space-between',
+  },
+  demoHeaderBand: {
+    flexDirection: 'row',
+    alignItems: 'stretch',
+    justifyContent: 'space-between',
+    height: 40,
+    borderBottomWidth: 1.5,
+  },
+  demoHeaderTitleBox: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+    paddingHorizontal: 14,
+  },
+  demoHeaderTitle: {
+    fontSize: 10.5,
+    fontWeight: '900',
+    letterSpacing: 0.7,
+  },
+  demoFilterGroup: {
+    flexDirection: 'row',
+    borderLeftWidth: 1.5,
+  },
+  demoFilterCell: {
+    paddingHorizontal: 11,
     justifyContent: 'center',
     alignItems: 'center',
   },
-  sampledAuthor: {
+  demoFilterText: {
+    fontSize: 10,
+    fontWeight: '900',
+    letterSpacing: 0.5,
+  },
+  demoCardsBody: {
+    padding: 14,
+    gap: 4,
+    justifyContent: 'center',
+    flex: 1,
+  },
+  demoRailBtn: {
+    flex: 1,
+    width: '100%',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+
+  // ─── Telemetry Strip ───
+  telemetryBand: {
+    flexDirection: 'row',
+    borderTopWidth: 1.5,
+  },
+  telemetryCell: {
+    flex: 1,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    gap: 2,
+  },
+  telemetryVal: {
+    fontSize: 13,
+    fontWeight: '900',
+    letterSpacing: 0.5,
+  },
+  telemetryLbl: {
     fontSize: 11,
     fontWeight: '700',
   },
-  sampledMetaRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    marginTop: 6,
-  },
-  sampledStatusPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 4,
-  },
-  sampledStatusDot: {
-    width: 5,
-    height: 5,
-    borderRadius: 2.5,
-  },
-  sampledStatusText: {
-    fontSize: 9,
-    fontWeight: '900',
-    letterSpacing: 0.5,
-  },
-  sampledTypePill: {
-    paddingHorizontal: 7,
-    paddingVertical: 3,
-    borderRadius: 4,
-  },
-  sampledTypeText: {
-    fontSize: 9,
-    fontWeight: '800',
-    letterSpacing: 0.5,
-  },
-  sampledPieceRight: {
-    width: 82,
-    borderTopLeftRadius: 4,
-    borderBottomLeftRadius: 4,
-    borderTopRightRadius: 16,
-    borderBottomRightRadius: 16,
-    borderWidth: 1,
-    paddingVertical: 10,
-    paddingHorizontal: 6,
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  sampledRankBadge: {
-    paddingHorizontal: 7,
-    paddingVertical: 2,
-    borderRadius: 4,
-  },
-  sampledRankText: {
-    fontSize: 10,
-    fontWeight: '900',
-  },
-  sampledChapterValue: {
-    fontSize: 11,
-    fontWeight: '900',
-    textAlign: 'center',
-  },
-  sampledPlusCircle: {
-    width: 26,
-    height: 26,
-    borderRadius: 8,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
 
-  // ─── FEATURES: 3-PIECE SLICED COMPONENTS ───
-  sectionTitleBlock: {
-    marginBottom: 20,
-    gap: 8,
+  // ─── Section Headers ───
+  sectionHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    marginBottom: 2,
   },
-  sectionIndexTag: {
-    alignSelf: 'flex-start',
-    backgroundColor: MATURE.plum,
-    borderColor: MATURE.plumAccent,
-    borderWidth: 1,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 6,
+  sectionAccentBar: {
+    width: 6,
+    height: 36,
+    borderRadius: 3,
   },
-  sectionIndexText: {
-    color: MATURE.plumText,
-    fontSize: 10,
+  sectionEyebrow: {
+    fontSize: 10.5,
     fontWeight: '900',
     letterSpacing: 1,
   },
-  sectionMainTitle: {
-    color: MATURE.text,
-    fontSize: 26,
+  sectionTitle: {
+    fontSize: 22,
     fontWeight: '900',
-    letterSpacing: -0.6,
+    letterSpacing: -0.4,
   },
-  sectionMainSub: {
-    color: MATURE.textMuted,
-    fontSize: 14,
-    lineHeight: 21,
-    maxWidth: 640,
-  },
-  featuresStack: {
+
+  // ─── 2x2 Feature Matrix ───
+  featureGrid: {
     gap: 14,
   },
-  featureMosaicRow: {
-    gap: SEAM_GAP,
+  featureGridDesktop: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'space-between',
   },
-  featureMosaicRowDesktop: {
+  featureCardHalf: {
+    width: '49.1%',
+    justifyContent: 'space-between',
+  },
+  featHeaderBand: {
     flexDirection: 'row',
     alignItems: 'stretch',
+    height: 42,
+    borderBottomWidth: 1.5,
   },
-  featureSliceA: {
-    flex: 0.75,
-    padding: 20,
-    borderWidth: 1,
-    justifyContent: 'space-between',
-    gap: 16,
+  featNumCell: {
+    width: 48,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRightWidth: 1.5,
   },
-  featureSliceATop: {
+  featNumText: {
+    fontSize: 13,
+    fontWeight: '900',
+  },
+  featEyebrowCell: {
+    flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
+    gap: 8,
+    paddingHorizontal: 14,
   },
-  featureNumBox: {
-    paddingHorizontal: 9,
-    paddingVertical: 4,
-    borderRadius: 6,
-  },
-  featureNumText: {
-    fontSize: 12,
-    fontWeight: '900',
-    letterSpacing: 0.5,
-  },
-  featureTagBox: {
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: 5,
-  },
-  featureTagText: {
-    fontSize: 9,
+  featEyebrowText: {
+    fontSize: 11,
     fontWeight: '900',
     letterSpacing: 0.8,
   },
-  featureSliceABottom: {
+  featBody: {
+    padding: 18,
     gap: 8,
+    flex: 1,
   },
-  featureSliceTitle: {
-    color: MATURE.text,
+  featTitle: {
     fontSize: 18,
     fontWeight: '900',
-    letterSpacing: -0.4,
-    lineHeight: 23,
+    letterSpacing: -0.3,
   },
-  featureSliceB: {
-    flex: 1.05,
-    backgroundColor: MATURE.graphite,
-    borderColor: MATURE.border,
-    borderWidth: 1,
-    borderRadius: INNER_CUT,
-    padding: 20,
-    justifyContent: 'space-between',
-    gap: 14,
-  },
-  featureSliceDesc: {
-    color: MATURE.textMuted,
+  featDesc: {
     fontSize: 13.5,
-    lineHeight: 21,
+    lineHeight: 20.5,
+    fontWeight: '600',
   },
-  featurePillsRow: {
+  featSpecBand: {
     flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 6,
+    borderTopWidth: 1.5,
+    minHeight: 36,
   },
-  featureSolidPill: {
-    flexDirection: 'row',
+  featSpecCell: {
+    flex: 1,
     alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: 9,
-    paddingVertical: 5,
-    borderRadius: 5,
-    borderWidth: 1,
+    justifyContent: 'center',
+    paddingHorizontal: 8,
+    paddingVertical: 8,
   },
-  featurePillSquare: {
-    width: 5,
-    height: 5,
-    borderRadius: 1.5,
-  },
-  featurePillText: {
+  featSpecText: {
     fontSize: 10.5,
     fontWeight: '800',
   },
-  featureSliceC: {
-    flex: 1.2,
-    padding: 14,
-    borderWidth: 1,
-    justifyContent: 'center',
-    gap: 8,
-  },
-  featureSampleLabel: {
-    color: MATURE.textDim,
-    fontSize: 9,
-    fontWeight: '900',
-    letterSpacing: 1,
-  },
 
-  // ─── ANDROID APK 4-PIECE SLICED COMPONENT ───
-  apkMosaicContainer: {
-    gap: SEAM_GAP,
-  },
-  apkTopRow: {
-    gap: SEAM_GAP,
-  },
-  apkTopRowDesktop: {
-    flexDirection: 'row',
-    alignItems: 'stretch',
-  },
-  apkBottomRow: {
-    gap: SEAM_GAP,
-  },
-  apkBottomRowDesktop: {
-    flexDirection: 'row',
-    alignItems: 'stretch',
-  },
-  apkPieceMain: {
-    flex: 1.35,
-    backgroundColor: MATURE.graphite,
-    borderColor: MATURE.border,
-    borderWidth: 1,
-    padding: 26,
-    justifyContent: 'space-between',
-    gap: 16,
-  },
-  apkBadgeRow: {
+  // ─── 3-Step Workflow Slab ───
+  workflowHeaderBand: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
+    paddingHorizontal: 16,
+    paddingVertical: 11,
+    borderBottomWidth: 1.5,
   },
-  apkSolidBadge: {
+  workflowHeaderText: {
+    fontSize: 11,
+    fontWeight: '900',
+    letterSpacing: 0.7,
+    flexShrink: 1,
+  },
+  workflowRow: {
+    flexDirection: 'row',
+  },
+  workflowCell: {
+    flex: 1,
+    padding: 18,
+    gap: 8,
+  },
+  workflowStepTop: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
-    backgroundColor: MATURE.mineral,
-    borderColor: MATURE.mineralAccent,
-    borderWidth: 1,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: 6,
+    justifyContent: 'space-between',
+    marginBottom: 2,
   },
-  apkSolidBadgeText: {
-    color: MATURE.mineralText,
+  workflowBadge: {
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 6,
+    borderWidth: 1.5,
+  },
+  workflowBadgeText: {
     fontSize: 10,
     fontWeight: '900',
     letterSpacing: 0.7,
   },
-  apkSolidVersion: {
-    backgroundColor: MATURE.umber,
-    borderColor: MATURE.umberAccent,
-    borderWidth: 1,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: 6,
-  },
-  apkSolidVersionText: {
-    color: MATURE.umberText,
-    fontSize: 10,
+  workflowTitle: {
+    fontSize: 16,
     fontWeight: '900',
+    letterSpacing: -0.2,
+  },
+  workflowBody: {
+    fontSize: 13,
+    lineHeight: 19.5,
+    fontWeight: '600',
+  },
+
+  // ─── Android APK Hub ───
+  apkTopBand: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingRight: 16,
+    minHeight: 42,
+    borderBottomWidth: 1.5,
+  },
+  apkMainSplit: {
+    flexDirection: 'column',
+  },
+  apkLeftCol: {
+    justifyContent: 'space-between',
+  },
+  apkPitchBody: {
+    padding: 20,
+    gap: 12,
   },
   apkHeadline: {
-    color: MATURE.text,
-    fontSize: 28,
+    fontSize: 22,
     fontWeight: '900',
-    letterSpacing: -0.6,
+    letterSpacing: -0.4,
   },
-  apkSubtext: {
-    color: MATURE.textMuted,
-    fontSize: 14,
-    lineHeight: 22,
+  apkButtonsCol: {
+    marginTop: 6,
   },
-  apkButtonGroup: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 10,
-    marginTop: 4,
-  },
-  apkPrimaryDownloadBtn: {
+  apkDownloadBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
     gap: 12,
-    backgroundColor: MATURE.mineralHighlight,
-    paddingHorizontal: 22,
+    paddingHorizontal: 16,
     paddingVertical: 14,
-    borderRadius: 10,
+    borderRadius: 12,
+    borderWidth: 1.5,
   },
-  apkPrimaryDownloadTitle: {
+  apkDownloadBtnTitle: {
     color: '#0B0B10',
-    fontSize: 14,
+    fontSize: 13.5,
     fontWeight: '900',
+    letterSpacing: 0.4,
   },
-  apkPrimaryDownloadSub: {
-    color: '#0B0B10',
-    fontSize: 10.5,
-    fontWeight: '700',
-    opacity: 0.8,
-  },
-  apkSecondaryBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-    backgroundColor: MATURE.graphiteElevated,
-    borderColor: MATURE.border,
-    borderWidth: 1,
-    paddingHorizontal: 18,
-    paddingVertical: 14,
-    borderRadius: 10,
-  },
-  apkSecondaryBtnText: {
-    color: MATURE.text,
-    fontSize: 13,
+  apkDownloadBtnSub: {
+    color: 'rgba(11,11,16,0.75)',
+    fontSize: 11,
     fontWeight: '800',
+    marginTop: 1,
   },
-
-  apkPieceSpecs: {
-    flex: 0.65,
-    backgroundColor: MATURE.umber,
-    borderColor: MATURE.umberAccent,
-    borderWidth: 1,
-    padding: 24,
-    justifyContent: 'space-between',
-    gap: 10,
-  },
-  apkSpecsTitle: {
-    color: MATURE.umberHighlight,
-    fontSize: 10,
-    fontWeight: '900',
-    letterSpacing: 1,
-    marginBottom: 4,
-  },
-  apkSpecRow: {
+  apkSpecsStrip: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
+    borderTopWidth: 1.5,
+  },
+  apkSpecCell: {
+    flex: 1,
+    paddingHorizontal: 10,
+    paddingVertical: 10,
     alignItems: 'center',
+    gap: 2,
   },
   apkSpecKey: {
-    color: MATURE.textMuted,
-    fontSize: 11,
-    fontWeight: '800',
+    fontSize: 9.5,
+    fontWeight: '900',
+    letterSpacing: 0.7,
   },
   apkSpecVal: {
-    color: MATURE.text,
-    fontSize: 12,
+    fontSize: 11.5,
     fontWeight: '900',
   },
-  apkSpecDivider: {
-    height: 1,
-    backgroundColor: MATURE.umberAccent,
+  apkRightCol: {
+    justifyContent: 'flex-start',
   },
-
-  apkPieceChangelog: {
-    flex: 1.1,
-    backgroundColor: MATURE.graphite,
-    borderColor: MATURE.border,
-    borderWidth: 1,
-    padding: 24,
-    gap: 16,
-  },
-  changelogHeaderRow: {
+  changelogTitleBand: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    flexWrap: 'wrap',
-    gap: 8,
+    paddingRight: 16,
+    height: 40,
+    borderBottomWidth: 1.5,
   },
-  changelogHeaderTitle: {
-    color: MATURE.text,
-    fontSize: 12,
-    fontWeight: '900',
-    letterSpacing: 0.8,
-  },
-  changelogSourceTag: {
-    backgroundColor: MATURE.plum,
-    borderColor: MATURE.plumAccent,
-    borderWidth: 1,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 4,
-  },
-  changelogSourceText: {
-    color: MATURE.plumText,
-    fontSize: 9,
-    fontWeight: '900',
-    letterSpacing: 0.6,
-  },
-  changelogList: {
-    gap: 8,
-  },
-  changelogItemRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    backgroundColor: MATURE.graphiteElevated,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    borderRadius: 6,
-  },
-  changelogIndexBox: {
-    backgroundColor: MATURE.plum,
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    borderRadius: 4,
-  },
-  changelogIndexText: {
-    color: MATURE.plumHighlight,
-    fontSize: 10,
-    fontWeight: '900',
-  },
-  changelogItemText: {
-    flex: 1,
-    color: MATURE.text,
-    fontSize: 12.5,
-    fontWeight: '600',
-    lineHeight: 18,
-  },
-
-  apkPieceInstall: {
-    flex: 0.9,
-    backgroundColor: MATURE.graphite,
-    borderColor: MATURE.border,
-    borderWidth: 1,
-    padding: 24,
-    gap: 14,
-  },
-  installHeaderTitle: {
-    color: MATURE.textMuted,
+  devLogLink: {
     fontSize: 11,
     fontWeight: '900',
-    letterSpacing: 1,
+    letterSpacing: 0.5,
   },
-  installSlicesCol: {
-    gap: 8,
-  },
-  installMiniSlice: {
+  changelogRow: {
     flexDirection: 'row',
-    alignItems: 'flex-start',
+    alignItems: 'center',
     gap: 12,
-    padding: 12,
-    borderRadius: 8,
-    borderWidth: 1,
+    paddingHorizontal: 16,
+    paddingVertical: 13,
   },
-  installStepBadge: {
-    fontSize: 10,
+  changelogIdxBox: {
+    width: 30,
+    height: 26,
+    borderRadius: 6,
+    borderWidth: 1.5,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  changelogIdxText: {
+    fontSize: 10.5,
     fontWeight: '900',
-    letterSpacing: 0.6,
-    marginTop: 2,
   },
-  installStepTitle: {
-    color: MATURE.text,
+  changelogLineText: {
+    flex: 1,
     fontSize: 13,
-    fontWeight: '900',
-    marginBottom: 2,
-  },
-  installStepDesc: {
-    color: MATURE.textMuted,
-    fontSize: 11.5,
-    lineHeight: 16,
+    lineHeight: 18.5,
+    fontWeight: '700',
   },
 
   // ─── Footer ───
-  footer: {
-    marginTop: 56,
-    borderTopWidth: 1,
-    borderTopColor: MATURE.border,
-    paddingHorizontal: Spacing.lg,
-    paddingTop: 24,
-  },
-  footerInner: {
-    maxWidth: 1220,
-    width: '100%',
-    alignSelf: 'center',
+  footerSlab: {
     flexDirection: 'row',
-    flexWrap: 'wrap',
-    justifyContent: 'space-between',
     alignItems: 'center',
-    gap: 16,
+    justifyContent: 'space-between',
+    paddingHorizontal: 16,
+    paddingVertical: 14,
+    borderRadius: 14,
+    borderWidth: 1.5,
   },
-  footerBrand: {
-    color: MATURE.text,
-    fontSize: 15,
+  footerBrandText: {
+    fontSize: 13,
     fontWeight: '900',
+    letterSpacing: 0.6,
   },
-  footerMeta: {
-    color: MATURE.textDim,
+  footerSubText: {
     fontSize: 12,
     fontWeight: '700',
   },
-  footerLinks: {
+  footerLinksRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
     gap: 18,
+    paddingHorizontal: 16,
   },
-  footerLinkText: {
-    color: MATURE.textMuted,
+  footerLink: {
     fontSize: 12.5,
     fontWeight: '800',
   },
