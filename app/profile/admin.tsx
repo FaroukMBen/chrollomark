@@ -16,9 +16,10 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { Image } from 'expo-image';
 import { IconSymbol } from '@/components/ui/icon-symbol';
 import { ConfirmModal } from '@/components/ui/confirm-modal';
-import { BorderRadius, Colors, Spacing, Shadows } from '@/constants/theme';
+import { Bento, MatureTones, MatureTone, Spacing } from '@/constants/theme';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import { api } from '@/services/api';
 import { useToast } from '@/store/ToastContext';
@@ -31,9 +32,10 @@ const FEEDBACK_CATEGORIES = ['All', 'General', 'Feature Request', 'UI/UX', 'Perf
 
 export default function AdminDashboard() {
   const colorScheme = useColorScheme();
-  const colors = Colors[colorScheme ?? 'dark'];
+  const surface = Bento[colorScheme ?? 'dark'];
   const router = useRouter();
   const { showToast } = useToast();
+  const [previewImage, setPreviewImage] = useState<string | null>(null);
 
   const [activeTab, setActiveTab] = useState<Tab>('feedback');
   const [feedback, setFeedback] = useState<any[]>([]);
@@ -163,15 +165,15 @@ export default function AdminDashboard() {
     }
   };
 
-  const getStatusColor = (status: string) => {
+  const getStatusTone = (status: string): MatureTone => {
     switch (status) {
-      case 'pending': return colors.warning;
+      case 'pending': return MatureTones.umber;
       case 'reviewed':
-      case 'reproduced': return colors.primary;
+      case 'reproduced': return MatureTones.slate;
       case 'implemented':
-      case 'fixed': return colors.success;
-      case 'closed': return colors.textSecondary;
-      default: return colors.primary;
+      case 'fixed': return MatureTones.mineral;
+      case 'closed': return MatureTones.plum;
+      default: return MatureTones.slate;
     }
   };
 
@@ -181,221 +183,370 @@ export default function AdminDashboard() {
     setCategoryFilter('All');
   };
 
-  const renderFeedbackItem = ({ item }: { item: any }) => (
-    <View style={[styles.reportCard, { backgroundColor: colors.surface, borderColor: colors.cardBorder }]}>
-      <View style={styles.cardHeader}>
-        <View style={styles.userRow}>
-          <View style={[styles.avatar, { backgroundColor: colors.primary + '15' }]}>
-            <Text style={[styles.avatarText, { color: colors.primary }]}>{item.user?.username?.[0]?.toUpperCase()}</Text>
-          </View>
-          <View>
-            <Text style={[styles.username, { color: colors.text }]}>{item.user?.username}</Text>
-            <Text style={[styles.date, { color: colors.textSecondary }]}>{new Date(item.createdAt).toLocaleDateString()}</Text>
-          </View>
-        </View>
-        <TouchableOpacity onPress={() => openManagement(item)} style={styles.moreBtn}>
-          <IconSymbol name="ellipsis" size={20} color={colors.textSecondary} />
-        </TouchableOpacity>
-      </View>
-
-      <View style={styles.tagRow}>
-        <View style={[styles.pill, { backgroundColor: colors.primary + '10' }]}>
-          <Text style={[styles.pillText, { color: colors.primary }]}>{item.category || 'General'}</Text>
-        </View>
-        <View style={[styles.pill, { backgroundColor: getStatusColor(item.status) + '10' }]}>
-          <View style={[styles.statusDot, { backgroundColor: getStatusColor(item.status) }]} />
-          <Text style={[styles.pillText, { color: getStatusColor(item.status) }]}>{item.status || 'pending'}</Text>
-        </View>
-      </View>
-
-      <Text style={[styles.content, { color: colors.text }]}>{item.content}</Text>
-
-      {item.adminNotes ? (
-        <View style={[styles.noteContainer, { backgroundColor: colors.surfaceElevated, borderLeftColor: colors.primary }]}>
-          <View style={styles.noteHeader}>
-            <IconSymbol name="pencil" size={10} color={colors.primary} />
-            <Text style={[styles.noteLabel, { color: colors.primary }]}>Admin Note</Text>
-          </View>
-          <Text style={[styles.noteText, { color: colors.textSecondary }]}>{item.adminNotes}</Text>
-        </View>
-      ) : null}
-    </View>
-  );
-
-  const renderBugItem = ({ item }: { item: any }) => (
-    <View style={[styles.reportCard, { backgroundColor: colors.surface, borderColor: colors.cardBorder }]}>
-      <View style={styles.cardHeader}>
-        <View style={styles.userRow}>
-          <View style={[styles.avatar, { backgroundColor: colors.error + '15' }]}>
-            <Text style={[styles.avatarText, { color: colors.error }]}>{item.user?.username?.[0]?.toUpperCase()}</Text>
-          </View>
-          <View>
-            <Text style={[styles.username, { color: colors.text }]}>{item.user?.username}</Text>
-            <Text style={[styles.date, { color: colors.textSecondary }]}>{new Date(item.createdAt).toLocaleDateString()}</Text>
-          </View>
-        </View>
-        <TouchableOpacity onPress={() => openManagement(item)} style={styles.moreBtn}>
-          <IconSymbol name="ellipsis" size={20} color={colors.textSecondary} />
-        </TouchableOpacity>
-      </View>
-
-      <View style={[styles.pill, { backgroundColor: getStatusColor(item.status) + '10', alignSelf: 'flex-start', marginBottom: Spacing.sm, flexDirection: 'row', alignItems: 'center', gap: 6 }]}>
-        <View style={[styles.statusDot, { backgroundColor: getStatusColor(item.status) }]} />
-        <Text style={[styles.pillText, { color: getStatusColor(item.status) }]}>{item.status}</Text>
-      </View>
-
-      <Text style={[styles.bugTitle, { color: colors.text }]}>{item.title}</Text>
-      <Text style={[styles.content, { color: colors.textSecondary }]}>{item.description}</Text>
-      
-      {item.deviceInfo && (
-        <View style={[styles.deviceInfo, { backgroundColor: colors.surfaceElevated }]}>
-          <IconSymbol name="desktopcomputer" size={12} color={colors.textSecondary} />
-          <Text style={[styles.deviceText, { color: colors.textSecondary }]} numberOfLines={1}>{item.deviceInfo}</Text>
-        </View>
-      )}
-
-      {item.adminNotes ? (
-        <View style={[styles.noteContainer, { backgroundColor: colors.surfaceElevated, borderLeftColor: colors.primary }]}>
-          <View style={styles.noteHeader}>
-            <IconSymbol name="pencil" size={10} color={colors.primary} />
-            <Text style={[styles.noteLabel, { color: colors.primary }]}>Admin Note</Text>
-          </View>
-          <Text style={[styles.noteText, { color: colors.textSecondary }]}>{item.adminNotes}</Text>
-        </View>
-      ) : null}
-    </View>
-  );
-
-  return (
-    <SafeAreaView edges={['top', 'left', 'right']} style={[styles.container, { backgroundColor: colors.background }]}>
-      <View style={styles.header}>
-        <TouchableOpacity onPress={() => router.back()} style={styles.backButton}>
-          <IconSymbol name="chevron.left" size={24} color={colors.text} />
-        </TouchableOpacity>
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-          <IconSymbol name="shield.fill" size={18} color={colors.error} />
-          <Text style={[styles.headerTitle, { color: colors.text }]}>Admin Dashboard</Text>
-        </View>
-        <TouchableOpacity onPress={onRefresh} style={styles.refreshBtn}>
-          <IconSymbol name="arrow.clockwise" size={20} color={colors.text} />
-        </TouchableOpacity>
-      </View>
-
-      <View style={styles.tabsContainer}>
-        <TouchableOpacity
-          style={[styles.tab, activeTab === 'feedback' && { borderBottomColor: colors.primary }]}
-          onPress={() => { setActiveTab('feedback'); clearFilters(); }}>
-          <Text style={[styles.tabText, { color: activeTab === 'feedback' ? colors.primary : colors.textSecondary }]}>Feedback</Text>
-        </TouchableOpacity>
-        <TouchableOpacity
-          style={[styles.tab, activeTab === 'bugs' && { borderBottomColor: colors.primary }]}
-          onPress={() => { setActiveTab('bugs'); clearFilters(); }}>
-          <Text style={[styles.tabText, { color: activeTab === 'bugs' ? colors.primary : colors.textSecondary }]}>Bug Reports</Text>
-        </TouchableOpacity>
-      </View>
-
-      <View style={styles.statsOverview}>
-        <View style={[styles.statItem, { backgroundColor: colors.surfaceElevated }]}>
-          <Text style={[styles.statValue, { color: colors.text }]}>{stats.total}</Text>
-          <Text style={[styles.statLabel, { color: colors.textSecondary }]}>Total</Text>
-        </View>
-        <View style={[styles.statItem, { backgroundColor: colors.warning + '10' }]}>
-          <Text style={[styles.statValue, { color: colors.warning }]}>{stats.pending}</Text>
-          <Text style={[styles.statLabel, { color: colors.textSecondary }]}>Pending</Text>
-        </View>
-        <View style={[styles.statItem, { backgroundColor: colors.success + '10' }]}>
-          <Text style={[styles.statValue, { color: colors.success }]}>{stats.completed}</Text>
-          <Text style={[styles.statLabel, { color: colors.textSecondary }]}>Done</Text>
-        </View>
-      </View>
-
-      <View style={styles.searchContainer}>
-        <View style={styles.searchRow}>
-          <View style={[styles.searchBox, { backgroundColor: colors.surfaceElevated, borderColor: colors.border, flex: 1 }]}>
-            <IconSymbol name="magnifyingglass" size={16} color={colors.textSecondary} />
-            <TextInput
-              style={[styles.searchInput, { color: colors.text }]}
-              placeholder={`Search reports...`}
-              placeholderTextColor={colors.textSecondary}
-              value={searchQuery}
-              onChangeText={setSearchQuery}
-            />
-            {!!searchQuery && (
-              <TouchableOpacity onPress={() => setSearchQuery('')}>
-                <Text style={[styles.clearText, { color: colors.primary }]}>Clear</Text>
-              </TouchableOpacity>
+  const renderFeedbackItem = ({ item }: { item: any }) => {
+    const sTone = getStatusTone(item.status || 'pending');
+    return (
+      <View
+        style={[
+          styles.reportCard,
+          {
+            backgroundColor: surface.block,
+            borderColor: surface.borderStrong,
+            shadowColor: surface.cardSlab,
+          },
+        ]}>
+        <View style={[styles.cardHeader, { borderBottomColor: surface.borderStrong }]}>
+          <View style={styles.userRow}>
+            {item.user?.avatar ? (
+              <Image
+                source={{ uri: api.resolveImageUrl(item.user.avatar) }}
+                style={[styles.avatarImg, { borderColor: surface.borderStrong }]}
+                contentFit="cover"
+              />
+            ) : (
+              <View style={[styles.avatar, { backgroundColor: MatureTones.mineral.base, borderColor: surface.borderStrong }]}>
+                <Text style={[styles.avatarText, { color: MatureTones.mineral.text }]}>
+                  {item.user?.username?.[0]?.toUpperCase() || '?'}
+                </Text>
+              </View>
             )}
+            <View style={{ flex: 1 }}>
+              <Text style={[styles.username, { color: surface.ink }]} numberOfLines={1}>
+                {item.user?.username || 'User'}
+              </Text>
+              <Text style={[styles.date, { color: surface.inkMuted }]}>
+                {new Date(item.createdAt).toLocaleDateString()}
+              </Text>
+            </View>
           </View>
-          <TouchableOpacity 
-            style={[styles.filterToggle, { backgroundColor: showFilters ? colors.primary : colors.surfaceElevated, borderColor: colors.border }]}
-            onPress={() => setShowFilters(!showFilters)}>
-            <IconSymbol name="line.3.horizontal.decrease" size={18} color={showFilters ? "#FFF" : colors.textSecondary} />
+          <TouchableOpacity
+            onPress={() => openManagement(item)}
+            style={[styles.moreCell, { borderLeftColor: surface.borderStrong, backgroundColor: surface.blockRecessed }]}>
+            <IconSymbol name="ellipsis" size={18} color={surface.ink} />
           </TouchableOpacity>
         </View>
-      </View>
 
-      {/* Collapsible Filters */}
-      {showFilters && (
-        <View style={[styles.collapsibleFilters, { backgroundColor: colors.surfaceElevated }]}>
-          <View style={styles.filterHeader}>
-            <Text style={[styles.filterTitle, { color: colors.text }]}>Active Filters</Text>
-            <TouchableOpacity onPress={clearFilters}>
-              <Text style={[styles.resetText, { color: colors.primary }]}>Reset All</Text>
-            </TouchableOpacity>
+        <View style={styles.cardBody}>
+          <View style={styles.inlineMetaRow}>
+            <View style={[styles.statusDot, { backgroundColor: sTone.highlight }]} />
+            <Text style={[styles.inlineStatusText, { color: sTone.highlight }]}>
+              {(item.status || 'pending').toUpperCase()}
+            </Text>
+            <Text style={[styles.inlineCategoryText, { color: surface.inkMuted }]}>
+              · {(item.category || 'General').toUpperCase()}
+            </Text>
           </View>
-          
-          <View style={styles.filterGroup}>
-            <Text style={[styles.filterGroupLabel, { color: colors.textSecondary }]}>Status</Text>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filtersScrollContent}>
-              <TouchableOpacity 
-                onPress={() => setStatusFilter('All')}
-                style={[styles.filterChip, statusFilter === 'All' && { backgroundColor: colors.primary, borderColor: colors.primary }]}>
-                <Text style={[styles.filterChipText, { color: statusFilter === 'All' ? '#FFF' : colors.textSecondary }]}>All</Text>
-              </TouchableOpacity>
-              {(activeTab === 'feedback' ? FEEDBACK_STATUSES : BUG_STATUSES).map((status) => {
-                const label = status.charAt(0).toUpperCase() + status.slice(1);
-                const isActive = statusFilter === label;
+
+          <Text style={[styles.content, { color: surface.ink }]}>{item.content}</Text>
+
+          {item.adminNotes ? (
+            <View style={[styles.noteContainer, { backgroundColor: surface.blockRecessed, borderLeftColor: MatureTones.mineral.highlight }]}>
+              <Text style={[styles.noteLabel, { color: MatureTones.mineral.highlight }]}>ADMIN NOTE</Text>
+              <Text style={[styles.noteText, { color: surface.inkMuted }]}>{item.adminNotes}</Text>
+            </View>
+          ) : null}
+        </View>
+      </View>
+    );
+  };
+
+  const renderBugItem = ({ item }: { item: any }) => {
+    const sTone = getStatusTone(item.status || 'pending');
+    return (
+      <View
+        style={[
+          styles.reportCard,
+          {
+            backgroundColor: surface.block,
+            borderColor: surface.borderStrong,
+            shadowColor: surface.cardSlab,
+          },
+        ]}>
+        <View style={[styles.cardHeader, { borderBottomColor: surface.borderStrong }]}>
+          <View style={styles.userRow}>
+            {item.user?.avatar ? (
+              <Image
+                source={{ uri: api.resolveImageUrl(item.user.avatar) }}
+                style={[styles.avatarImg, { borderColor: surface.borderStrong }]}
+                contentFit="cover"
+              />
+            ) : (
+              <View style={[styles.avatar, { backgroundColor: MatureTones.crimson.base, borderColor: surface.borderStrong }]}>
+                <Text style={[styles.avatarText, { color: MatureTones.crimson.text }]}>
+                  {item.user?.username?.[0]?.toUpperCase() || '?'}
+                </Text>
+              </View>
+            )}
+            <View style={{ flex: 1 }}>
+              <Text style={[styles.username, { color: surface.ink }]} numberOfLines={1}>
+                {item.user?.username || 'User'}
+              </Text>
+              <Text style={[styles.date, { color: surface.inkMuted }]}>
+                {new Date(item.createdAt).toLocaleDateString()}
+              </Text>
+            </View>
+          </View>
+          <TouchableOpacity
+            onPress={() => openManagement(item)}
+            style={[styles.moreCell, { borderLeftColor: surface.borderStrong, backgroundColor: surface.blockRecessed }]}>
+            <IconSymbol name="ellipsis" size={18} color={surface.ink} />
+          </TouchableOpacity>
+        </View>
+
+        <View style={styles.cardBody}>
+          <View style={styles.inlineMetaRow}>
+            <View style={[styles.statusDot, { backgroundColor: sTone.highlight }]} />
+            <Text style={[styles.inlineStatusText, { color: sTone.highlight }]}>
+              {(item.status || 'pending').toUpperCase()}
+            </Text>
+          </View>
+
+          <Text style={[styles.bugTitle, { color: surface.ink }]}>{item.title}</Text>
+          <Text style={[styles.content, { color: surface.inkMuted }]}>{item.description}</Text>
+
+          {Array.isArray(item.images) && item.images.length > 0 && (
+            <View style={styles.bugImagesRow}>
+              {item.images.map((imgPath: string, idx: number) => {
+                const resolved = api.resolveImageUrl(imgPath);
                 return (
                   <TouchableOpacity
-                    key={status}
-                    onPress={() => setStatusFilter(label)}
-                    style={[
-                      styles.filterChip, 
-                      isActive && { backgroundColor: getStatusColor(status), borderColor: getStatusColor(status) }
-                    ]}>
-                    <Text style={[styles.filterChipText, { color: isActive ? '#FFF' : colors.textSecondary }]}>{label}</Text>
+                    key={`${item._id}-img-${idx}`}
+                    activeOpacity={0.9}
+                    onPress={() => setPreviewImage(resolved)}
+                    style={[styles.bugImageThumbWrap, { borderColor: surface.borderStrong, backgroundColor: surface.blockRecessed }]}>
+                    <Image source={{ uri: resolved }} style={StyleSheet.absoluteFill} contentFit="cover" />
                   </TouchableOpacity>
                 );
               })}
-            </ScrollView>
-          </View>
-
-          {activeTab === 'feedback' && (
-            <View style={[styles.filterGroup, { marginTop: 12 }]}>
-              <Text style={[styles.filterGroupLabel, { color: colors.textSecondary }]}>Categories</Text>
-              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filtersScrollContent}>
-                <TouchableOpacity 
-                  onPress={() => setCategoryFilter('All')}
-                  style={[styles.filterChip, categoryFilter === 'All' && { backgroundColor: colors.primary, borderColor: colors.primary }]}>
-                  <Text style={[styles.filterChipText, { color: categoryFilter === 'All' ? '#FFF' : colors.textSecondary }]}>All</Text>
-                </TouchableOpacity>
-                {FEEDBACK_CATEGORIES.map((cat) => (
-                  <TouchableOpacity
-                    key={cat}
-                    onPress={() => setCategoryFilter(cat)}
-                    style={[styles.filterChip, categoryFilter === cat && { backgroundColor: colors.primary, borderColor: colors.primary }]}>
-                    <Text style={[styles.filterChipText, { color: categoryFilter === cat ? '#FFF' : colors.textSecondary }]}>{cat}</Text>
-                  </TouchableOpacity>
-                ))}
-              </ScrollView>
             </View>
           )}
+
+          {item.deviceInfo && (
+            <View style={styles.deviceInlineRow}>
+              <IconSymbol name="desktopcomputer" size={12} color={surface.inkDim} />
+              <Text style={[styles.deviceText, { color: surface.inkDim }]} numberOfLines={1}>
+                {item.deviceInfo}
+              </Text>
+            </View>
+          )}
+
+          {item.adminNotes ? (
+            <View style={[styles.noteContainer, { backgroundColor: surface.blockRecessed, borderLeftColor: MatureTones.mineral.highlight }]}>
+              <Text style={[styles.noteLabel, { color: MatureTones.mineral.highlight }]}>ADMIN NOTE</Text>
+              <Text style={[styles.noteText, { color: surface.inkMuted }]}>{item.adminNotes}</Text>
+            </View>
+          ) : null}
         </View>
-      )}
+      </View>
+    );
+  };
+
+  return (
+    <SafeAreaView edges={['top', 'left', 'right']} style={[styles.container, { backgroundColor: surface.canvas }]}>
+      {/* ─── Soft-Brutalist Flush Control Deck ─── */}
+      <View style={styles.deckWrap}>
+        <View
+          style={[
+            styles.brutalHeaderBox,
+            {
+              backgroundColor: surface.deckBlock,
+              borderColor: surface.borderStrong,
+              shadowColor: surface.cardSlab,
+            },
+          ]}>
+          {/* Band 1: Back | Title | Refresh */}
+          <View style={styles.brutalTopBand}>
+            <TouchableOpacity
+              onPress={() => router.back()}
+              style={[styles.topIconCell, { borderRightColor: surface.borderStrong }]}>
+              <IconSymbol name="arrow.left" size={18} color={surface.ink} />
+            </TouchableOpacity>
+            <View style={styles.topTitleCenter}>
+              <IconSymbol name="shield.fill" size={16} color={MatureTones.crimson.highlight} />
+              <Text style={[styles.headerTitle, { color: surface.ink }]}>Admin Dashboard</Text>
+            </View>
+            <TouchableOpacity
+              onPress={onRefresh}
+              style={[styles.topIconCellRight, { borderLeftColor: surface.borderStrong }]}>
+              <IconSymbol name="arrow.clockwise" size={17} color={surface.ink} />
+            </TouchableOpacity>
+          </View>
+
+          {/* Band 2: Flush 2-Tab Switcher */}
+          <View style={[styles.tabsBand, { borderTopColor: surface.borderStrong }]}>
+            <TouchableOpacity
+              activeOpacity={0.85}
+              style={[
+                styles.tabCell,
+                { borderRightWidth: 1.5, borderRightColor: surface.borderStrong },
+                activeTab === 'feedback'
+                  ? { backgroundColor: MatureTones.mineral.accent }
+                  : { backgroundColor: surface.deckBlockRecessed },
+              ]}
+              onPress={() => { setActiveTab('feedback'); clearFilters(); }}>
+              <Text style={[styles.tabText, { color: activeTab === 'feedback' ? MatureTones.mineral.text : surface.inkMuted }]}>
+                Feedback ({feedback.length})
+              </Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              activeOpacity={0.85}
+              style={[
+                styles.tabCell,
+                activeTab === 'bugs'
+                  ? { backgroundColor: MatureTones.crimson.accent }
+                  : { backgroundColor: surface.deckBlockRecessed },
+              ]}
+              onPress={() => { setActiveTab('bugs'); clearFilters(); }}>
+              <Text style={[styles.tabText, { color: activeTab === 'bugs' ? MatureTones.crimson.text : surface.inkMuted }]}>
+                Bug Reports ({bugs.length})
+              </Text>
+            </TouchableOpacity>
+          </View>
+
+          {/* Band 3: Flush 3-Cell Stats Strip */}
+          <View style={[styles.statsBand, { borderTopColor: surface.borderStrong }]}>
+            <View style={[styles.statCell, { borderRightWidth: 1.5, borderRightColor: surface.borderStrong }]}>
+              <Text style={[styles.statValue, { color: surface.ink }]}>{stats.total}</Text>
+              <Text style={[styles.statLabel, { color: surface.inkMuted }]}>TOTAL</Text>
+            </View>
+            <View style={[styles.statCell, { borderRightWidth: 1.5, borderRightColor: surface.borderStrong }]}>
+              <Text style={[styles.statValue, { color: MatureTones.umber.highlight }]}>{stats.pending}</Text>
+              <Text style={[styles.statLabel, { color: surface.inkMuted }]}>PENDING</Text>
+            </View>
+            <View style={styles.statCell}>
+              <Text style={[styles.statValue, { color: MatureTones.mineral.highlight }]}>{stats.completed}</Text>
+              <Text style={[styles.statLabel, { color: surface.inkMuted }]}>DONE</Text>
+            </View>
+          </View>
+
+          {/* Band 4: Flush Search + Filter Toggle */}
+          <View style={[styles.searchBand, { borderTopColor: surface.borderStrong }]}>
+            <View style={[styles.searchCell, { backgroundColor: surface.deckBlockRecessed }]}>
+              <IconSymbol name="magnifyingglass" size={15} color={surface.inkMuted} />
+              <TextInput
+                style={[styles.searchInput, { color: surface.ink }]}
+                placeholder="Search reports..."
+                placeholderTextColor={surface.inkDim}
+                value={searchQuery}
+                onChangeText={setSearchQuery}
+              />
+              {!!searchQuery && (
+                <TouchableOpacity onPress={() => setSearchQuery('')} hitSlop={8}>
+                  <IconSymbol name="xmark.circle.fill" size={16} color={surface.inkMuted} />
+                </TouchableOpacity>
+              )}
+            </View>
+            <TouchableOpacity
+              activeOpacity={0.85}
+              style={[
+                styles.filterToggleCell,
+                { borderLeftColor: surface.borderStrong },
+                showFilters || statusFilter !== 'All' || categoryFilter !== 'All'
+                  ? { backgroundColor: MatureTones.mineral.base }
+                  : { backgroundColor: surface.deckBlock },
+              ]}
+              onPress={() => setShowFilters(!showFilters)}>
+              <IconSymbol
+                name="line.3.horizontal.decrease"
+                size={16}
+                color={showFilters || statusFilter !== 'All' || categoryFilter !== 'All' ? MatureTones.mineral.highlight : surface.ink}
+              />
+            </TouchableOpacity>
+          </View>
+        </View>
+
+        {/* Collapsible Filter Drawer */}
+        {showFilters && (
+          <View
+            style={[
+              styles.brutalFilterBox,
+              {
+                backgroundColor: surface.block,
+                borderColor: surface.borderStrong,
+                shadowColor: surface.cardSlab,
+              },
+            ]}>
+            <View style={[styles.filterHeader, { borderBottomColor: surface.borderStrong }]}>
+              <Text style={[styles.filterTitle, { color: surface.ink }]}>Filters</Text>
+              <TouchableOpacity onPress={clearFilters} hitSlop={6}>
+                <Text style={[styles.resetText, { color: MatureTones.crimson.highlight }]}>Reset all</Text>
+              </TouchableOpacity>
+            </View>
+
+            <View style={[styles.filterSection, activeTab === 'feedback' && { borderBottomWidth: 1.5, borderBottomColor: surface.border }]}>
+              <Text style={[styles.filterGroupLabel, { color: surface.inkMuted }]}>STATUS</Text>
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filtersScrollContent}>
+                <TouchableOpacity
+                  onPress={() => setStatusFilter('All')}
+                  style={[
+                    styles.filterChip,
+                    statusFilter === 'All'
+                      ? { backgroundColor: MatureTones.mineral.accent, borderColor: MatureTones.mineral.highlight }
+                      : { backgroundColor: surface.blockRecessed, borderColor: surface.border },
+                  ]}>
+                  <Text style={[styles.filterChipText, { color: statusFilter === 'All' ? MatureTones.mineral.text : surface.inkMuted }]}>All</Text>
+                </TouchableOpacity>
+                {(activeTab === 'feedback' ? FEEDBACK_STATUSES : BUG_STATUSES).map((status) => {
+                  const label = status.charAt(0).toUpperCase() + status.slice(1);
+                  const isActive = statusFilter === label;
+                  const tone = getStatusTone(status);
+                  return (
+                    <TouchableOpacity
+                      key={status}
+                      onPress={() => setStatusFilter(label)}
+                      style={[
+                        styles.filterChip,
+                        isActive
+                          ? { backgroundColor: tone.accent, borderColor: tone.highlight }
+                          : { backgroundColor: surface.blockRecessed, borderColor: surface.border },
+                      ]}>
+                      <Text style={[styles.filterChipText, { color: isActive ? tone.text : surface.inkMuted }]}>{label}</Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </ScrollView>
+            </View>
+
+            {activeTab === 'feedback' && (
+              <View style={styles.filterSection}>
+                <Text style={[styles.filterGroupLabel, { color: surface.inkMuted }]}>CATEGORY</Text>
+                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filtersScrollContent}>
+                  <TouchableOpacity
+                    onPress={() => setCategoryFilter('All')}
+                    style={[
+                      styles.filterChip,
+                      categoryFilter === 'All'
+                        ? { backgroundColor: MatureTones.mineral.accent, borderColor: MatureTones.mineral.highlight }
+                        : { backgroundColor: surface.blockRecessed, borderColor: surface.border },
+                    ]}>
+                    <Text style={[styles.filterChipText, { color: categoryFilter === 'All' ? MatureTones.mineral.text : surface.inkMuted }]}>All</Text>
+                  </TouchableOpacity>
+                  {FEEDBACK_CATEGORIES.filter(c => c !== 'All').map((cat) => {
+                    const isActive = categoryFilter === cat;
+                    return (
+                      <TouchableOpacity
+                        key={cat}
+                        onPress={() => setCategoryFilter(cat)}
+                        style={[
+                          styles.filterChip,
+                          isActive
+                            ? { backgroundColor: MatureTones.mineral.accent, borderColor: MatureTones.mineral.highlight }
+                            : { backgroundColor: surface.blockRecessed, borderColor: surface.border },
+                        ]}>
+                        <Text style={[styles.filterChipText, { color: isActive ? MatureTones.mineral.text : surface.inkMuted }]}>{cat}</Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </ScrollView>
+              </View>
+            )}
+          </View>
+        )}
+      </View>
 
       {isLoading ? (
         <View style={styles.center}>
-          <ActivityIndicator size="large" color={colors.primary} />
+          <ActivityIndicator size="large" color={MatureTones.mineral.highlight} />
         </View>
       ) : (
         <FlatList
@@ -404,23 +555,23 @@ export default function AdminDashboard() {
           keyExtractor={(item) => item._id}
           contentContainerStyle={styles.listContent}
           refreshControl={
-            <RefreshControl refreshing={refreshing} onRefresh={onRefresh} colors={[colors.primary]} />
+            <RefreshControl refreshing={refreshing} onRefresh={onRefresh} colors={[MatureTones.mineral.highlight]} />
           }
           ListEmptyComponent={
-            <View style={styles.emptyContainer}>
-              <IconSymbol 
-                name={activeTab === 'feedback' ? 'bubble.left.fill' : 'ant.fill'} 
-                size={48} 
-                color={colors.textSecondary + '20'} 
+            <View style={[styles.emptyCard, { backgroundColor: surface.block, borderColor: surface.borderStrong }]}>
+              <IconSymbol
+                name={activeTab === 'feedback' ? 'bubble.left.fill' : 'exclamationmark.shield.fill'}
+                size={36}
+                color={surface.inkDim}
               />
-              <Text style={[styles.emptyText, { color: colors.textSecondary }]}>
+              <Text style={[styles.emptyText, { color: surface.inkMuted }]}>
                 {statusFilter !== 'All' || categoryFilter !== 'All' || !!searchQuery
-                  ? 'No matches found for active filters.' 
+                  ? 'No matches found for active filters.'
                   : `No ${activeTab === 'feedback' ? 'feedback' : 'bug reports'} found.`}
               </Text>
               {!!searchQuery && (
                 <TouchableOpacity onPress={clearFilters} style={styles.clearSearchBtn}>
-                  <Text style={{ color: colors.primary, fontWeight: '700' }}>Clear Search</Text>
+                  <Text style={{ color: MatureTones.mineral.highlight, fontWeight: '800' }}>Clear Search</Text>
                 </TouchableOpacity>
               )}
             </View>
@@ -428,73 +579,98 @@ export default function AdminDashboard() {
         />
       )}
 
+      {/* Manage Report Sheet */}
       <Modal
         visible={managementModalVisible}
         animationType="slide"
         transparent={true}
         onRequestClose={() => setManagementModalVisible(false)}>
         <View style={styles.modalOverlay}>
-          <KeyboardAvoidingView 
+          <KeyboardAvoidingView
             behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-            style={[styles.modalContent, { backgroundColor: colors.surface }]}>
-            <View style={styles.modalHeader}>
-              <Text style={[styles.modalTitle, { color: colors.text }]}>Manage Report</Text>
-              <TouchableOpacity onPress={() => setManagementModalVisible(false)} style={styles.modalCloseBtn}>
-                <IconSymbol name="xmark" size={20} color={colors.textSecondary} />
+            style={[styles.modalContent, { backgroundColor: surface.canvas, borderColor: surface.borderStrong }]}>
+            <View style={[styles.modalHeader, { borderBottomColor: surface.borderStrong, backgroundColor: surface.deckBlock }]}>
+              <Text style={[styles.modalTitle, { color: surface.ink }]}>Manage Report</Text>
+              <TouchableOpacity
+                onPress={() => setManagementModalVisible(false)}
+                style={[styles.modalCloseCell, { borderLeftColor: surface.borderStrong }]}>
+                <IconSymbol name="xmark" size={18} color={surface.ink} />
               </TouchableOpacity>
             </View>
 
-            <ScrollView showsVerticalScrollIndicator={false}>
-              <Text style={[styles.label, { color: colors.textSecondary }]}>Status Update</Text>
+            <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.modalBody}>
+              <Text style={[styles.label, { color: surface.inkMuted }]}>STATUS</Text>
               <View style={styles.statusOptions}>
-                {(activeTab === 'feedback' ? FEEDBACK_STATUSES : BUG_STATUSES).map((status) => (
-                  <TouchableOpacity
-                    key={status}
-                    style={[
-                      styles.statusOption,
-                      { borderColor: colors.border },
-                      newStatus === status && { backgroundColor: getStatusColor(status) + '15', borderColor: getStatusColor(status) }
-                    ]}
-                    onPress={() => setNewStatus(status)}>
-                    <Text style={[
-                      styles.statusOptionText,
-                      { color: colors.textSecondary },
-                      newStatus === status && { color: getStatusColor(status), fontWeight: '800' }
-                    ]}>
-                      {status.toUpperCase()}
-                    </Text>
-                  </TouchableOpacity>
-                ))}
+                {(activeTab === 'feedback' ? FEEDBACK_STATUSES : BUG_STATUSES).map((status) => {
+                  const tone = getStatusTone(status);
+                  const active = newStatus === status;
+                  return (
+                    <TouchableOpacity
+                      key={status}
+                      style={[
+                        styles.statusOption,
+                        active
+                          ? { backgroundColor: tone.accent, borderColor: tone.highlight }
+                          : { backgroundColor: surface.block, borderColor: surface.borderStrong },
+                      ]}
+                      onPress={() => setNewStatus(status)}>
+                      <Text style={[styles.statusOptionText, { color: active ? tone.text : surface.inkMuted }]}>
+                        {status.toUpperCase()}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
               </View>
 
-              <Text style={[styles.label, { color: colors.textSecondary, marginTop: Spacing.xl }]}>Admin Notes</Text>
+              <Text style={[styles.label, { color: surface.inkMuted, marginTop: 18 }]}>ADMIN NOTES</Text>
               <TextInput
-                style={[styles.notesInput, { backgroundColor: colors.surfaceElevated, borderColor: colors.border, color: colors.text }]}
+                style={[
+                  styles.notesInput,
+                  { backgroundColor: surface.block, borderColor: surface.borderStrong, color: surface.ink },
+                ]}
                 value={adminNotes}
                 onChangeText={setAdminNotes}
                 placeholder="Developer comments..."
-                placeholderTextColor={colors.textSecondary}
+                placeholderTextColor={surface.inkDim}
                 multiline
                 numberOfLines={5}
               />
-
-              <View style={styles.modalActions}>
-                <TouchableOpacity
-                  style={[styles.deleteBtn, { borderColor: colors.error + '40' }]}
-                  onPress={() => { setManagementModalVisible(false); handleDelete(selectedReport._id); }}>
-                  <IconSymbol name="trash" size={16} color={colors.error} />
-                  <Text style={[styles.deleteBtnText, { color: colors.error }]}>Delete</Text>
-                </TouchableOpacity>
-
-                <TouchableOpacity
-                  style={[styles.saveBtn, { backgroundColor: colors.primary }]}
-                  disabled={isUpdating}
-                  onPress={handleUpdate}>
-                  {isUpdating ? <ActivityIndicator size="small" color="#FFF" /> : <Text style={styles.saveBtnText}>Update Report</Text>}
-                </TouchableOpacity>
-              </View>
             </ScrollView>
+
+            <View style={[styles.modalFooterBand, { borderTopColor: surface.borderStrong }]}>
+              <TouchableOpacity
+                style={[styles.modalFooterBtn, { borderRightWidth: 1.5, borderRightColor: surface.borderStrong, backgroundColor: MatureTones.crimson.base }]}
+                onPress={() => { setManagementModalVisible(false); handleDelete(selectedReport._id); }}>
+                <IconSymbol name="trash" size={16} color={MatureTones.crimson.highlight} />
+                <Text style={[styles.deleteBtnText, { color: MatureTones.crimson.text }]}>Delete</Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={[styles.modalFooterBtn, { flex: 1.6, backgroundColor: MatureTones.mineral.accent }]}
+                disabled={isUpdating}
+                onPress={handleUpdate}>
+                {isUpdating ? (
+                  <ActivityIndicator size="small" color={MatureTones.mineral.text} />
+                ) : (
+                  <Text style={[styles.saveBtnText, { color: MatureTones.mineral.text }]}>Update Report</Text>
+                )}
+              </TouchableOpacity>
+            </View>
           </KeyboardAvoidingView>
+        </View>
+      </Modal>
+
+      {/* Bug Screenshot Lightbox */}
+      <Modal visible={!!previewImage} transparent animationType="fade" onRequestClose={() => setPreviewImage(null)}>
+        <View style={styles.lightboxOverlay}>
+          <TouchableOpacity
+            style={[styles.lightboxCloseBtn, { backgroundColor: surface.block, borderColor: surface.borderStrong }]}
+            onPress={() => setPreviewImage(null)}>
+            <IconSymbol name="xmark" size={18} color={surface.ink} />
+          </TouchableOpacity>
+          {previewImage && (
+            <Image source={{ uri: previewImage }} style={styles.lightboxImage} contentFit="contain" />
+          )}
         </View>
       </Modal>
 
@@ -512,182 +688,274 @@ export default function AdminDashboard() {
 
 const styles = StyleSheet.create({
   container: { flex: 1 },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: Spacing.lg,
-    height: 60,
+  deckWrap: {
+    paddingHorizontal: Spacing.md,
+    paddingTop: 6,
+    paddingBottom: 8,
   },
-  headerTitle: { fontSize: 20, fontWeight: '800', letterSpacing: -0.5 },
-  backButton: { width: 40, height: 40, borderRadius: 20, justifyContent: 'center', alignItems: 'center' },
-  refreshBtn: { width: 40, height: 40, borderRadius: 20, justifyContent: 'center', alignItems: 'center' },
-  
-  tabsContainer: {
-    flexDirection: 'row',
-    paddingHorizontal: Spacing.lg,
-    marginTop: Spacing.xs,
-  },
-  tab: {
-    marginRight: Spacing.xl,
-    paddingVertical: 12,
-    borderBottomWidth: 3,
-    borderBottomColor: 'transparent',
-  },
-  tabText: { fontSize: 16, fontWeight: '800' },
-
-  statsOverview: {
-    flexDirection: 'row',
-    paddingHorizontal: Spacing.lg,
-    marginTop: Spacing.lg,
-    gap: 12,
-  },
-  statItem: {
-    flex: 1,
-    padding: 14,
-    borderRadius: BorderRadius.lg,
-    alignItems: 'center',
-    ...Shadows.sm,
-  },
-  statValue: { fontSize: 18, fontWeight: '900' },
-  statLabel: { fontSize: 10, fontWeight: '800', textTransform: 'uppercase', marginTop: 2, opacity: 0.7 },
-  
-  searchContainer: { paddingHorizontal: Spacing.lg, marginTop: Spacing.md, marginBottom: Spacing.xs },
-  searchRow: { flexDirection: 'row', gap: 10, alignItems: 'center' },
-  searchBox: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 14,
-    height: 48,
-    borderRadius: BorderRadius.xl,
-    borderWidth: 1,
-    gap: 12,
-  },
-  searchInput: { flex: 1, fontSize: 14, height: '100%', fontWeight: '500' },
-  clearText: { fontSize: 13, fontWeight: '700' },
-  filterToggle: {
-    width: 48,
-    height: 48,
-    borderRadius: BorderRadius.xl,
-    borderWidth: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-
-  collapsibleFilters: {
-    marginHorizontal: Spacing.lg,
-    marginTop: 8,
-    marginBottom: 20,
-    padding: 16,
-    borderRadius: BorderRadius.xl,
+  brutalHeaderBox: {
+    borderRadius: 16,
     borderWidth: 1.5,
-    borderColor: 'rgba(128,128,128,0.1)',
+    overflow: 'hidden',
+    shadowOffset: { width: 3, height: 4 },
+    shadowOpacity: 1,
+    shadowRadius: 0,
+    elevation: 4,
+  },
+  brutalTopBand: {
+    flexDirection: 'row',
+    alignItems: 'stretch',
+    height: 46,
+  },
+  topIconCell: {
+    width: 44,
+    borderRightWidth: 1.5,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  topTitleCenter: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+  },
+  headerTitle: { fontSize: 15, fontWeight: '900', letterSpacing: -0.2 },
+  topIconCellRight: {
+    width: 44,
+    borderLeftWidth: 1.5,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  tabsBand: {
+    flexDirection: 'row',
+    height: 40,
+    borderTopWidth: 1.5,
+  },
+  tabCell: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  tabText: { fontSize: 12, fontWeight: '900' },
+  statsBand: {
+    flexDirection: 'row',
+    borderTopWidth: 1.5,
+  },
+  statCell: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 9,
+    gap: 1,
+  },
+  statValue: { fontSize: 16, fontWeight: '900' },
+  statLabel: { fontSize: 8.5, fontWeight: '900', letterSpacing: 0.7 },
+  searchBand: {
+    flexDirection: 'row',
+    borderTopWidth: 1.5,
+    height: 44,
+  },
+  searchCell: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 12,
+    gap: 8,
+  },
+  searchInput: { flex: 1, fontSize: 13.5, height: '100%', fontWeight: '600' },
+  filterToggleCell: {
+    width: 46,
+    borderLeftWidth: 1.5,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+
+  brutalFilterBox: {
+    marginTop: 8,
+    borderRadius: 14,
+    borderWidth: 1.5,
+    overflow: 'hidden',
+    shadowOffset: { width: 2, height: 3 },
+    shadowOpacity: 1,
+    shadowRadius: 0,
+    elevation: 3,
   },
   filterHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: 16,
-    paddingHorizontal: 4,
-  },
-  filterTitle: { fontSize: 13, fontWeight: '800', textTransform: 'uppercase', letterSpacing: 0.8 },
-  resetText: { fontSize: 13, fontWeight: '700' },
-  
-  filterGroup: { 
-    gap: 8, 
-    padding: 10, 
-    borderRadius: BorderRadius.lg, 
-    backgroundColor: 'rgba(128,128,128,0.05)' 
-  },
-  filterGroupLabel: { fontSize: 10, fontWeight: '800', textTransform: 'uppercase', opacity: 0.5, marginLeft: 2 },
-  filtersScrollContent: { gap: 8 },
-  filterChip: {
     paddingHorizontal: 14,
-    paddingVertical: 7,
-    borderRadius: BorderRadius.full,
-    borderWidth: 1.5,
-    borderColor: 'rgba(128,128,128,0.15)',
+    paddingVertical: 10,
+    borderBottomWidth: 1.5,
+  },
+  filterTitle: { fontSize: 12.5, fontWeight: '900' },
+  resetText: { fontSize: 11.5, fontWeight: '800' },
+  filterSection: {
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    gap: 8,
+  },
+  filterGroupLabel: { fontSize: 9.5, fontWeight: '900', letterSpacing: 1 },
+  filtersScrollContent: { gap: 6 },
+  filterChip: {
+    paddingHorizontal: 11,
+    paddingVertical: 6,
+    borderRadius: 8,
+    borderWidth: 1,
   },
   filterChipText: { fontSize: 11, fontWeight: '800' },
-  filterSeparator: { width: 1, height: 20, marginHorizontal: 4 },
 
-  listContent: { paddingHorizontal: Spacing.lg, paddingBottom: 60, paddingTop: 8 },
+  listContent: { paddingHorizontal: Spacing.md, paddingBottom: 60, paddingTop: 4, gap: 12 },
   reportCard: {
-    padding: 16,
-    borderRadius: BorderRadius.xl,
+    borderRadius: 16,
     borderWidth: 1.5,
-    marginBottom: 16,
-    ...Shadows.md,
+    overflow: 'hidden',
+    shadowOffset: { width: 3, height: 4 },
+    shadowOpacity: 1,
+    shadowRadius: 0,
+    elevation: 3,
   },
   cardHeader: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 12,
+    alignItems: 'stretch',
+    borderBottomWidth: 1.5,
   },
-  moreBtn: { width: 32, height: 32, justifyContent: 'center', alignItems: 'center' },
-  userRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  avatar: { width: 42, height: 42, borderRadius: 21, justifyContent: 'center', alignItems: 'center' },
-  avatarText: { fontSize: 18, fontWeight: '900' },
-  username: { fontSize: 15, fontWeight: '800' },
-  date: { fontSize: 11, opacity: 0.6, marginTop: 1 },
-  tagRow: { flexDirection: 'row', gap: 8, marginBottom: 12 },
-  pill: { 
-    paddingHorizontal: 10, 
-    paddingVertical: 5, 
-    borderRadius: BorderRadius.full, 
-    flexDirection: 'row', 
-    alignItems: 'center', 
-    gap: 6 
-  },
-  pillText: { fontSize: 10, fontWeight: '900', textTransform: 'uppercase', letterSpacing: 0.5 },
-  statusDot: { width: 7, height: 7, borderRadius: 3.5 },
-  content: { fontSize: 15, lineHeight: 22, fontWeight: '400' },
-  bugTitle: { fontSize: 16, fontWeight: '900', marginBottom: 6 },
-  deviceInfo: {
+  userRow: {
+    flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
-    marginTop: 16,
-    padding: 12,
-    borderRadius: BorderRadius.lg,
+    gap: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
   },
-  deviceText: { fontSize: 12, flex: 1, fontWeight: '600', opacity: 0.7 },
-  noteContainer: {
-    marginTop: 16,
-    padding: 14,
-    borderLeftWidth: 4,
-    borderRadius: BorderRadius.md,
-  },
-  noteHeader: { flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 6 },
-  noteLabel: { fontSize: 11, fontWeight: '900', textTransform: 'uppercase', letterSpacing: 1 },
-  noteText: { fontSize: 13, lineHeight: 20, fontWeight: '500' },
-  center: { flex: 1, justifyContent: 'center', alignItems: 'center' },
-  emptyContainer: { flex: 1, paddingTop: 100, alignItems: 'center', gap: 16 },
-  emptyText: { fontSize: 15, fontWeight: '600', textAlign: 'center', paddingHorizontal: 40, opacity: 0.6 },
-  clearSearchBtn: { marginTop: 8 },
-
-  modalOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.6)', justifyContent: 'flex-end' },
-  modalContent: { borderTopLeftRadius: 30, borderTopRightRadius: 30, padding: 24, maxHeight: '90%' },
-  modalHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 24 },
-  modalTitle: { fontSize: 22, fontWeight: '900', letterSpacing: -0.5 },
-  modalCloseBtn: { width: 36, height: 36, borderRadius: 18, backgroundColor: 'rgba(128,128,128,0.1)', justifyContent: 'center', alignItems: 'center' },
-  label: { fontSize: 11, fontWeight: '900', marginBottom: 12, textTransform: 'uppercase', letterSpacing: 1, opacity: 0.6 },
-  statusOptions: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
-  statusOption: { paddingHorizontal: 16, paddingVertical: 12, borderRadius: BorderRadius.full, borderWidth: 2 },
-  statusOptionText: { fontSize: 12, fontWeight: '800' },
-  notesInput: {
-    padding: 16,
-    borderRadius: BorderRadius.xl,
+  avatar: {
+    width: 36,
+    height: 36,
+    borderRadius: 10,
     borderWidth: 1.5,
-    minHeight: 140,
-    textAlignVertical: 'top',
-    fontSize: 15,
-    fontWeight: '500',
+    justifyContent: 'center',
+    alignItems: 'center',
   },
-  modalActions: { flexDirection: 'row', marginTop: 32, gap: 12 },
-  deleteBtn: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, paddingVertical: 16, borderRadius: BorderRadius.xl, borderWidth: 2 },
-  deleteBtnText: { fontSize: 15, fontWeight: '800' },
-  saveBtn: { flex: 2, alignItems: 'center', justifyContent: 'center', paddingVertical: 16, borderRadius: BorderRadius.xl },
-  saveBtnText: { color: '#FFF', fontSize: 16, fontWeight: '900' },
+  avatarImg: { width: 36, height: 36, borderRadius: 10, borderWidth: 1.5 },
+  avatarText: { fontSize: 14, fontWeight: '900' },
+  username: { fontSize: 13.5, fontWeight: '800' },
+  date: { fontSize: 10.5, fontWeight: '600', marginTop: 1 },
+  moreCell: {
+    width: 44,
+    borderLeftWidth: 1.5,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  cardBody: { padding: 14, gap: 8 },
+  inlineMetaRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  statusDot: { width: 6, height: 6, borderRadius: 2 },
+  inlineStatusText: { fontSize: 10, fontWeight: '900', letterSpacing: 0.7 },
+  inlineCategoryText: { fontSize: 10, fontWeight: '800', letterSpacing: 0.5 },
+  bugTitle: { fontSize: 15.5, fontWeight: '900', letterSpacing: -0.2 },
+  content: { fontSize: 13.5, lineHeight: 20 },
+  bugImagesRow: { flexDirection: 'row', gap: 10, marginTop: 2 },
+  bugImageThumbWrap: {
+    flex: 1,
+    height: 92,
+    borderRadius: 10,
+    borderWidth: 1.5,
+    overflow: 'hidden',
+  },
+  deviceInlineRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 2 },
+  deviceText: { fontSize: 11, fontWeight: '600' },
+  noteContainer: {
+    marginTop: 4,
+    padding: 10,
+    borderLeftWidth: 3.5,
+    borderRadius: 8,
+    gap: 3,
+  },
+  noteLabel: { fontSize: 9.5, fontWeight: '900', letterSpacing: 0.8 },
+  noteText: { fontSize: 12.5, lineHeight: 18 },
+
+  center: { flex: 1, justifyContent: 'center', alignItems: 'center' },
+  emptyCard: {
+    marginTop: 24,
+    padding: 32,
+    borderRadius: 14,
+    borderWidth: 1.5,
+    alignItems: 'center',
+    gap: 10,
+  },
+  emptyText: { fontSize: 13.5, fontWeight: '700', textAlign: 'center' },
+  clearSearchBtn: { marginTop: 4 },
+
+  modalOverlay: { flex: 1, backgroundColor: 'rgba(10, 8, 14, 0.72)', justifyContent: 'flex-end' },
+  modalContent: {
+    borderTopLeftRadius: 20,
+    borderTopRightRadius: 20,
+    borderWidth: 1.5,
+    borderBottomWidth: 0,
+    maxHeight: '88%',
+    overflow: 'hidden',
+  },
+  modalHeader: {
+    flexDirection: 'row',
+    alignItems: 'stretch',
+    height: 48,
+    borderBottomWidth: 1.5,
+  },
+  modalTitle: {
+    flex: 1,
+    fontSize: 15,
+    fontWeight: '900',
+    paddingHorizontal: 16,
+    alignSelf: 'center',
+  },
+  modalCloseCell: {
+    width: 48,
+    borderLeftWidth: 1.5,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  modalBody: { padding: 16 },
+  label: { fontSize: 10, fontWeight: '900', marginBottom: 8, letterSpacing: 1 },
+  statusOptions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  statusOption: { paddingHorizontal: 12, paddingVertical: 8, borderRadius: 8, borderWidth: 1.5 },
+  statusOptionText: { fontSize: 11, fontWeight: '800' },
+  notesInput: {
+    padding: 12,
+    borderRadius: 12,
+    borderWidth: 1.5,
+    minHeight: 110,
+    textAlignVertical: 'top',
+    fontSize: 14,
+  },
+  modalFooterBand: { flexDirection: 'row', borderTopWidth: 1.5, height: 50 },
+  modalFooterBtn: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 7,
+  },
+  deleteBtnText: { fontSize: 13.5, fontWeight: '900' },
+  saveBtnText: { fontSize: 14, fontWeight: '900' },
+
+  lightboxOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(10, 8, 14, 0.92)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 20,
+  },
+  lightboxCloseBtn: {
+    position: 'absolute',
+    top: 48,
+    right: 20,
+    width: 40,
+    height: 40,
+    borderRadius: 12,
+    borderWidth: 1.5,
+    alignItems: 'center',
+    justifyContent: 'center',
+    zIndex: 10,
+  },
+  lightboxImage: { width: '100%', height: '75%' },
 });
