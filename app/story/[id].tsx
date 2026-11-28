@@ -111,8 +111,8 @@ export default function StoryDetailScreen() {
 
   // High performance progress scrub
   const [displayedChapter, setDisplayedChapter] = useState(0);
-  const holdTimer = useRef<NodeJS.Timeout | null>(null);
-  const holdInterval = useRef<NodeJS.Timeout | null>(null);
+  const holdTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const holdInterval = useRef<ReturnType<typeof setTimeout> | null>(null);
   const initialChapterRef = useRef(0);
 
   // Confirmation Modal state
@@ -529,9 +529,9 @@ export default function StoryDetailScreen() {
         isPrivate: isPrivate
       });
       setProgress(updated);
-      showToast({ 
-        message: isPrivate ? 'Story is now hidden from your profile' : 'Story is now public', 
-        type: 'success' 
+      showToast({
+        message: isPrivate ? 'Story is now hidden from your profile' : 'Story is now public',
+        type: 'success'
       });
     } catch (error: any) {
       showToast({ message: error.message, type: 'error' });
@@ -1069,7 +1069,7 @@ export default function StoryDetailScreen() {
             <View style={styles.mainActionRow}>
               <TouchableOpacity
                 style={[
-                  styles.premiumAddBtn, 
+                  styles.premiumAddBtn,
                   { backgroundColor: progress ? colors.surfaceElevated : colors.primary }
                 ]}
                 onPress={() => handleAddToLibrary(false)}
@@ -1097,17 +1097,17 @@ export default function StoryDetailScreen() {
               {progress && (
                 <TouchableOpacity
                   style={[
-                    styles.premiumIconBtn, 
-                    { 
+                    styles.premiumIconBtn,
+                    {
                       borderColor: progress.isPrivate ? colors.accent + '40' : colors.border,
                       backgroundColor: progress.isPrivate ? colors.accent + '10' : 'transparent'
                     }
                   ]}
                   onPress={handleTogglePrivacy}>
-                  <IconSymbol 
-                    name={progress.isPrivate ? "eye.slash.fill" : "eye.fill"} 
-                    size={20} 
-                    color={progress.isPrivate ? colors.accent : colors.textSecondary} 
+                  <IconSymbol
+                    name={progress.isPrivate ? "eye.slash.fill" : "eye.fill"}
+                    size={20}
+                    color={progress.isPrivate ? colors.accent : colors.textSecondary}
                   />
                 </TouchableOpacity>
               )}
@@ -1501,20 +1501,20 @@ export default function StoryDetailScreen() {
                         </Text>
                       </View>
                     </View>
-                    <TouchableOpacity 
-                      style={{ 
-                        width: 48, height: 28, borderRadius: 14, 
-                        backgroundColor: progress.isPrivate ? colors.accent : colors.surfaceElevated, 
-                        padding: 3, justifyContent: 'center', 
-                        borderWidth: 1, borderColor: progress.isPrivate ? colors.accent : colors.border 
-                      }} 
+                    <TouchableOpacity
+                      style={{
+                        width: 48, height: 28, borderRadius: 14,
+                        backgroundColor: progress.isPrivate ? colors.accent : colors.surfaceElevated,
+                        padding: 3, justifyContent: 'center',
+                        borderWidth: 1, borderColor: progress.isPrivate ? colors.accent : colors.border
+                      }}
                       activeOpacity={0.8}
                       onPress={handleTogglePrivacy}>
-                      <View style={{ 
-                        width: 20, height: 20, borderRadius: 10, 
-                        backgroundColor: '#FFF', 
+                      <View style={{
+                        width: 20, height: 20, borderRadius: 10,
+                        backgroundColor: '#FFF',
                         alignSelf: progress.isPrivate ? 'flex-end' : 'flex-start',
-                        ...Shadows.sm 
+                        ...Shadows.sm
                       }} />
                     </TouchableOpacity>
                   </View>
@@ -2170,7 +2170,7 @@ const styles = StyleSheet.create({
   collItemCount: { fontSize: 12, opacity: 0.6 },
   noCollText: { fontSize: 13, textAlign: 'center', opacity: 0.5 },
 
-  modalOverlay: { ...StyleSheet.absoluteFillObject, backgroundColor: 'rgba(0,0,0,0.6)' },
+  modalOverlay: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(0,0,0,0.6)' },
   optionsMenu: {
     position: 'absolute',
     bottom: 0,

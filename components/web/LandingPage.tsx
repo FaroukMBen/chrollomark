@@ -182,7 +182,7 @@ function SampledMediaCard({
       <View style={[styles.sampledPieceLeft, { backgroundColor: palette.base, borderColor: palette.accent }]}>
         <Image
           source={{ uri: item.coverImage }}
-          style={[StyleSheet.absoluteFillObject, { opacity: 0.22 }]}
+          style={[StyleSheet.absoluteFill, { opacity: 0.22 }]}
           contentFit="cover"
         />
         <View style={styles.sampledThumbWrap}>
@@ -199,14 +199,14 @@ function SampledMediaCard({
       <View style={[styles.sampledPieceCenter, { backgroundColor: palette.base, borderColor: palette.accent }]}>
         <Image
           source={{ uri: item.coverImage }}
-          style={StyleSheet.absoluteFillObject}
+          style={StyleSheet.absoluteFill}
           contentFit="cover"
         />
         <LinearGradient
           colors={[palette.gradient[0], palette.gradient[1], palette.gradient[2]]}
           start={{ x: 0, y: 0 }}
           end={{ x: 0.9, y: 0 }}
-          style={StyleSheet.absoluteFillObject}
+          style={StyleSheet.absoluteFill}
         />
 
         <View style={styles.sampledCenterContent}>

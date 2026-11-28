@@ -337,19 +337,19 @@ export default function UserProfileScreen() {
                                 {item.story?.coverImage ? (
                                   <Image
                                     source={{ uri: api.resolveImageUrl(item.story.coverImage) }}
-                                    style={[StyleSheet.absoluteFillObject, { width: '100%', height: '100%' }]}
+                                    style={[StyleSheet.absoluteFill, { width: '100%', height: '100%' }]}
                                     contentFit="cover"
                                     blurRadius={1}
                                   />
                                 ) : (
-                                  <View style={[StyleSheet.absoluteFillObject, { backgroundColor: colors.surfaceElevated }]} />
+                                  <View style={[StyleSheet.absoluteFill, { backgroundColor: colors.surfaceElevated }]} />
                                 )}
 
                                 {/* Cinematic gradient */}
                                 <LinearGradient
                                   colors={['rgba(0,0,0,0.15)', 'rgba(0,0,0,0.55)', 'rgba(0,0,0,0.92)']}
                                   start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }}
-                                  style={[StyleSheet.absoluteFillObject, { width: '100%', height: '100%' }]}
+                                  style={[StyleSheet.absoluteFill, { width: '100%', height: '100%' }]}
                                 />
 
                                 {/* Content overlay */}
@@ -557,7 +557,11 @@ const styles = StyleSheet.create({
     borderBottomRightRadius: 32,
   },
   immersiveBackground: {
-    ...StyleSheet.absoluteFillObject,
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
     zIndex: -1,
   },
   floatingHeaderActions: {

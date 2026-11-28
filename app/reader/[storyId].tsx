@@ -127,15 +127,18 @@ export default function ReaderScreen() {
   const lastScrollY = useRef(0);
 
   // Track scroll position for progress bar
-  const viewabilityConfig = useRef({
-    itemVisiblePercentThreshold: 50,
-  }).current;
+  const viewabilityConfig = useMemo(
+    () => ({
+      itemVisiblePercentThreshold: 50,
+    }),
+    []
+  );
 
-  const onViewableItemsChanged = useRef(({ viewableItems }: any) => {
-    if (viewableItems.length > 0) {
-      setCurrentPageIndex(viewableItems[0].index || 0);
-    }
-  }).current;
+    const onViewableItemsChanged = useCallback(({ viewableItems }: any) => {
+      if (viewableItems.length > 0) {
+        setCurrentPageIndex(viewableItems[0].index || 0);
+      }
+  }, []);
 
   useEffect(() => {
     StatusBar.setHidden(true);
@@ -201,7 +204,7 @@ export default function ReaderScreen() {
 
   const triggerHaptic = useCallback((style: Haptics.ImpactFeedbackStyle) => {
     if (Platform.OS !== 'web') {
-      Haptics.impactAsync(style).catch(() => {});
+      Haptics.impactAsync(style).catch(() => { });
     }
   }, []);
 
@@ -274,12 +277,12 @@ export default function ReaderScreen() {
       // Manual physics tracking - Adjusted for scale to maintain 1:1 visual movement
       const deltaY = e.translationY - lastTranslationY.value;
       lastTranslationY.value = e.translationY;
-      
+
       currentScrollY.value -= deltaY / scale.value;
     })
     .onEnd((e) => {
       savedTranslateX.value = translateX.value;
-      
+
       // Momentum decay adjusted for scale
       currentScrollY.value = withDecay({
         velocity: -(e.velocityY / scale.value),
@@ -439,64 +442,65 @@ export default function ReaderScreen() {
                     <Text style={{ color: colors.primary, fontWeight: 'bold' }}>Load More Chapters ({totalChapters - chapters.length} left)</Text>
                   )}
                 </TouchableOpacity>
-              ) : null
+              ) : undefined
             }
             renderItem={({ item }) => {
               const isCurrent = currentChapter?.id === item.id;
               const chapterNum = Number(item.chapter);
               const isRead = !isNaN(chapterNum) && userProgress && chapterNum <= userProgress.currentChapter && !isCurrent;
-              
+
               return (
-              <TouchableOpacity
-                style={[
-                  styles.chapterItem, 
-                  { 
-                    borderColor: isCurrent ? colors.primary : colors.border, 
-                    borderWidth: isCurrent ? 2 : 1,
-                    backgroundColor: isCurrent ? colors.primary + '15' : (isRead ? colors.surfaceElevated : colors.card),
-                    borderRadius: 12,
-                    marginBottom: Spacing.sm,
-                    padding: Spacing.md,
-                    flexDirection: 'row',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    opacity: isRead ? 0.7 : 1
-                  }
-                ]}
-                onPress={() => loadChapterPages(item)}
-              >
-                <View style={{ flexDirection: 'row', alignItems: 'center', flex: 1 }}>
-                  <View style={{
-                    width: 40, 
-                    height: 40, 
-                    borderRadius: 20, 
-                    backgroundColor: isCurrent ? colors.primary : (isRead ? '#10B98115' : colors.surfaceElevated),
-                    justifyContent: 'center', 
-                    alignItems: 'center',
-                    marginRight: 12
-                  }}>
-                    <IconSymbol 
-                      name={isCurrent ? "book.fill" : (isRead ? "checkmark.circle.fill" : "doc.text.fill")} 
-                      size={20} 
-                      color={isCurrent ? '#FFF' : (isRead ? '#10B981' : colors.textSecondary)} 
-                    />
-                  </View>
-                  <View style={{ flex: 1 }}>
-                    <Text style={[styles.chapterItemText, { color: isRead ? colors.textSecondary : colors.text, fontWeight: isCurrent ? '700' : '600' }]} numberOfLines={1}>
-                      Chapter {item.chapter || '?'}
-                    </Text>
-                    {item.title ? (
-                      <Text style={{ color: colors.textSecondary, fontSize: 13, marginTop: 2 }} numberOfLines={1}>
-                        {item.title}
+                <TouchableOpacity
+                  style={[
+                    styles.chapterItem,
+                    {
+                      borderColor: isCurrent ? colors.primary : colors.border,
+                      borderWidth: isCurrent ? 2 : 1,
+                      backgroundColor: isCurrent ? colors.primary + '15' : (isRead ? colors.surfaceElevated : colors.card),
+                      borderRadius: 12,
+                      marginBottom: Spacing.sm,
+                      padding: Spacing.md,
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      opacity: isRead ? 0.7 : 1
+                    }
+                  ]}
+                  onPress={() => loadChapterPages(item)}
+                >
+                  <View style={{ flexDirection: 'row', alignItems: 'center', flex: 1 }}>
+                    <View style={{
+                      width: 40,
+                      height: 40,
+                      borderRadius: 20,
+                      backgroundColor: isCurrent ? colors.primary : (isRead ? '#10B98115' : colors.surfaceElevated),
+                      justifyContent: 'center',
+                      alignItems: 'center',
+                      marginRight: 12
+                    }}>
+                      <IconSymbol
+                        name={isCurrent ? "book.fill" : (isRead ? "checkmark.circle.fill" : "doc.text.fill")}
+                        size={20}
+                        color={isCurrent ? '#FFF' : (isRead ? '#10B981' : colors.textSecondary)}
+                      />
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Text style={[styles.chapterItemText, { color: isRead ? colors.textSecondary : colors.text, fontWeight: isCurrent ? '700' : '600' }]} numberOfLines={1}>
+                        Chapter {item.chapter || '?'}
                       </Text>
-                    ) : null}
+                      {item.title ? (
+                        <Text style={{ color: colors.textSecondary, fontSize: 13, marginTop: 2 }} numberOfLines={1}>
+                          {item.title}
+                        </Text>
+                      ) : null}
+                    </View>
                   </View>
-                </View>
-                <View style={{ backgroundColor: isRead ? colors.background : colors.surfaceElevated, paddingHorizontal: 8, paddingVertical: 4, borderRadius: 6 }}>
-                  <Text style={{ fontSize: 14, opacity: isRead ? 0.7 : 1 }}>{getLanguageFlag(item.translatedLanguage)}</Text>
-                </View>
-              </TouchableOpacity>
-            )}}
+                  <View style={{ backgroundColor: isRead ? colors.background : colors.surfaceElevated, paddingHorizontal: 8, paddingVertical: 4, borderRadius: 6 }}>
+                    <Text style={{ fontSize: 14, opacity: isRead ? 0.7 : 1 }}>{getLanguageFlag(item.translatedLanguage)}</Text>
+                  </View>
+                </TouchableOpacity>
+              )
+            }}
 
           />
         </SafeAreaView>
@@ -553,7 +557,7 @@ export default function ReaderScreen() {
           </Animated.View>
 
           {/* HUD Overlay */}
-          <Animated.View style={[StyleSheet.absoluteFillObject, hudStyle]}>
+          <Animated.View style={[StyleSheet.absoluteFill, hudStyle]}>
             <View style={[styles.hudTop, { backgroundColor: 'rgba(0,0,0,0.85)' }]}>
               <SafeAreaView edges={['top']} style={{ paddingBottom: Spacing.sm }}>
                 <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: Spacing.md }}>

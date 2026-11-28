@@ -273,7 +273,7 @@ export default function NavigatorScreen() {
     }
   };
 
-  const webViewRefs = useRef<Record<string, WebView | null>>({});
+  const webViewRefs = useRef<Record<string, any>>({});
 
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]}>
