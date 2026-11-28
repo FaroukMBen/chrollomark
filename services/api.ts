@@ -10,7 +10,13 @@ const getBaseUrl = () => {
     }
 
     if (Platform.OS === 'web') {
-        return 'http://localhost:5000';
+        if (
+            typeof window !== 'undefined' &&
+            (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1')
+        ) {
+            return 'http://localhost:5000';
+        }
+        return 'https://chrollomark.vercel.app';
     }
 
     // In Expo Go / Development
@@ -26,7 +32,7 @@ const getBaseUrl = () => {
     return 'https://chrollomark.vercel.app';
 };
 
-const BASE_URL = getBaseUrl();
+export const BASE_URL = getBaseUrl();
 
 class ApiService {
     private baseUrl: string;
@@ -39,13 +45,17 @@ class ApiService {
     resolveImageUrl(path: string | null | undefined): string {
         if (!path) return '';
 
-        // If it's already a full URL check if it's one of ours
+        // If it's already a full URL check if it's one of ours or needs proxying
         if (path.startsWith('http')) {
             const imageMarker = '/api/images/';
             if (path.includes(imageMarker)) {
                 const parts = path.split(imageMarker);
                 const relativePath = `${imageMarker}${parts[1]}`;
                 return `${BASE_URL}${relativePath}`;
+            }
+            // Route MangaDex CDN images through our backend proxy so they bypass browser UA/CORS blocks
+            if (path.includes('uploads.mangadex.org') || path.includes('mangadex.network')) {
+                return `${BASE_URL}/api/images/proxy?url=${encodeURIComponent(path)}`;
             }
             return path;
         }
