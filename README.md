@@ -82,6 +82,21 @@ The discovery algorithm now weights community efforts:
 
 ---
 
+## 🗺️ Data & Independence Roadmap
+
+ChrolloMark is built for **non-commercial community tracking**. We do **not** bulk-copy or mirror third-party databases (AniList, MangaDex, TMDB). Instead, we follow a 3-phase transition toward an independent, community-curated catalog:
+
+1. **Phase 1 — Non-Commercial On-Demand Bridge (Current)**
+   - Discovery and metadata lookup use **AniList** (Manga/Anime), **MangaDex** (Manga), and **TMDB** (Movies/Series) on demand with attribution.
+   - Only titles actively tracked by users are stored locally in MongoDB/GridFS.
+2. **Phase 2 — Community & Open-Domain Hybrid**
+   - Users and moderators can submit and edit catalog entries directly through ChrolloMark's moderation/Admin Hub.
+   - Integration of **Wikidata / Open-Domain (CC0)** prefill helpers so contributors can populate titles, creators, years, and summaries without relying on proprietary APIs.
+3. **Phase 3 — Self-Sustaining Community Catalog**
+   - Once the community catalog reaches sufficient coverage, ChrolloMark decouples from AniList, MangaDex, and TMDB APIs for core search and tracking, retaining open-domain identifiers (`wikidataId`) as optional references.
+
+---
+
 ## 🤝 Contributing
 Contributions are welcome! Please open an issue or submit a pull request for any bugs or feature requests.
 
