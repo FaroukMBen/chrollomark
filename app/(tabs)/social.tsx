@@ -1,6 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Image } from 'expo-image';
-import { LinearGradient } from 'expo-linear-gradient';
 import { useFocusEffect } from '@react-navigation/native';
 import { useRouter } from 'expo-router';
 import React, { useCallback, useEffect, useState } from 'react';
@@ -19,7 +18,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { ConfirmModal } from '@/components/ui/confirm-modal';
 import { IconSymbol } from '@/components/ui/icon-symbol';
-import { BorderRadius, Colors, Shadows, Spacing, StatusColors } from '@/constants/theme';
+import { Bento, getMatureTone, MatureTone, MatureTones, Spacing } from '@/constants/theme';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import { api } from '@/services/api';
 import { useAuth } from '@/store/AuthContext';
@@ -29,33 +28,33 @@ import { useToast } from '@/store/ToastContext';
 const timeAgo = (date: string) => {
   const now = new Date();
   const d = new Date(date);
-  const diffMs = now.getTime() - d.getTime();
-  const diffSec = Math.floor(diffMs / 1000);
-  const diffMin = Math.floor(diffSec / 60);
-  const diffHr = Math.floor(diffMin / 60);
+  const diffMin = Math.floor((now.getTime() - d.getTime()) / 60000);
 
-  // If same day, show time
   if (now.toDateString() === d.toDateString()) {
     if (diffMin < 1) return 'Just now';
     if (diffMin < 60) return `${diffMin}m ago`;
     return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
   }
 
-  // If yesterday or older, show date
-  return d.toLocaleDateString([], { month: 'short', day: 'numeric', year: d.getFullYear() !== now.getFullYear() ? 'numeric' : undefined });
+  return d.toLocaleDateString([], {
+    month: 'short',
+    day: 'numeric',
+    year: d.getFullYear() !== now.getFullYear() ? 'numeric' : undefined,
+  });
 };
 
 export default function SocialScreen() {
   const { isAuthenticated, user: currentUser } = useAuth();
   const colorScheme = useColorScheme();
-  const colors = Colors[colorScheme ?? 'dark'];
+  const isDark = (colorScheme ?? 'dark') === 'dark';
+  const surface = isDark ? Bento.dark : Bento.light;
   const router = useRouter();
   const { showToast } = useToast();
   const { socket } = useSocket();
   const [expandedGroups, setExpandedGroups] = useState<Set<string>>(new Set());
 
   const toggleGroup = (groupId: string) => {
-    setExpandedGroups(prev => {
+    setExpandedGroups((prev) => {
       const next = new Set(prev);
       if (next.has(groupId)) next.delete(groupId);
       else next.add(groupId);
@@ -67,7 +66,6 @@ export default function SocialScreen() {
   const [requests, setRequests] = useState<any[]>([]);
   const [sentRequests, setSentRequests] = useState<any[]>([]);
   const [feed, setFeed] = useState<any[]>([]);
-  const [recommendations, setRecommendations] = useState<any[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
   const [searchResults, setSearchResults] = useState<any[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -77,19 +75,16 @@ export default function SocialScreen() {
   const [isInviteModalVisible, setIsInviteModalVisible] = useState(false);
   const [seenFriendIds, setSeenFriendIds] = useState<Set<string>>(new Set());
   const [isConfirmVisible, setIsConfirmVisible] = useState(false);
-  const [confirmConfig, setConfirmConfig] = useState<{ title: string; message: string; onConfirm: () => void } | null>(null);
+  const [confirmConfig, setConfirmConfig] = useState<{ title: string; message: string; onConfirm: () => void } | null>(
+    null
+  );
 
-  // Load seen friends from storage
   useEffect(() => {
-    const loadSeen = async () => {
-      try {
-        const stored = await AsyncStorage.getItem('seen_friend_ids');
-        if (stored) {
-          setSeenFriendIds(new Set(JSON.parse(stored)));
-        }
-      } catch (e) { console.log(e); }
-    };
-    loadSeen();
+    AsyncStorage.getItem('seen_friend_ids')
+      .then((stored) => {
+        if (stored) setSeenFriendIds(new Set(JSON.parse(stored)));
+      })
+      .catch(() => {});
   }, []);
 
   const markFriendAsSeen = async (friendId: string) => {
@@ -98,7 +93,7 @@ export default function SocialScreen() {
     setSeenFriendIds(next);
     try {
       await AsyncStorage.setItem('seen_friend_ids', JSON.stringify(Array.from(next)));
-    } catch (e) { console.log(e); }
+    } catch {}
   };
 
   const loadData = useCallback(async () => {
@@ -114,7 +109,6 @@ export default function SocialScreen() {
       setRequests(requestsData);
       setSentRequests(sentRequestsData);
       setFeed(feedData.feed || []);
-      setRecommendations([]); // Removed recommendations functionality as requested
     } catch (error) {
       console.log('Error:', error);
     } finally {
@@ -128,7 +122,6 @@ export default function SocialScreen() {
     }, [loadData])
   );
 
-  // Real-time social updates
   useEffect(() => {
     if (socket && isAuthenticated) {
       const refreshSignals = [
@@ -138,18 +131,12 @@ export default function SocialScreen() {
         'recommendation_update',
         'friend_request_received',
         'friend_request_accepted',
-        'user_updated'
+        'user_updated',
       ];
-
-      const handleUpdate = () => {
-        // Refresh the whole feed and friends list
-        loadData();
-      };
-
-      refreshSignals.forEach(signal => socket.on(signal, handleUpdate));
-
+      const handleUpdate = () => loadData();
+      refreshSignals.forEach((s) => socket.on(s, handleUpdate));
       return () => {
-        refreshSignals.forEach(signal => socket.off(signal, handleUpdate));
+        refreshSignals.forEach((s) => socket.off(s, handleUpdate));
       };
     }
   }, [socket, isAuthenticated, loadData]);
@@ -183,7 +170,10 @@ export default function SocialScreen() {
   const respondToRequest = async (requestId: string, action: 'accept' | 'decline') => {
     try {
       await api.respondToFriendRequest(requestId, action);
-      showToast({ message: action === 'accept' ? 'Friend added!' : 'Request declined', type: action === 'accept' ? 'success' : 'info' });
+      showToast({
+        message: action === 'accept' ? 'Friend added!' : 'Request declined',
+        type: action === 'accept' ? 'success' : 'info',
+      });
       await loadData();
     } catch (error: any) {
       showToast({ message: error.message, type: 'error' });
@@ -217,800 +207,644 @@ export default function SocialScreen() {
 
   if (!isAuthenticated) {
     return (
-      <SafeAreaView edges={['top', 'left', 'right']} style={[styles.container, { backgroundColor: colors.background }]}>
-        <View style={styles.center}>
-          <IconSymbol name="person.2.fill" size={48} color={colors.textSecondary} />
-          <Text style={[styles.emptyText, { color: colors.textSecondary, marginTop: Spacing.md }]}>
-            Sign in to connect with friends
-          </Text>
+      <SafeAreaView edges={['top', 'left', 'right']} style={[styles.container, { backgroundColor: surface.canvas }]}>
+        <View style={styles.unauthCenter}>
+          <View style={[styles.brutalCard, { backgroundColor: surface.block, borderColor: surface.border, shadowColor: surface.cardSlab, padding: 26, alignItems: 'center', gap: 10 }]}>
+            <IconSymbol name="person.2.fill" size={38} color={MatureTones.mineral.highlight} />
+            <Text style={[styles.emptyTitle, { color: surface.ink }]}>Social Feed</Text>
+            <Text style={[styles.emptyText, { color: surface.inkMuted }]}>
+              Sign in to connect with friends and see live reading updates.
+            </Text>
+          </View>
         </View>
       </SafeAreaView>
     );
   }
 
-  const newFriendsCount = friends.filter(f => !seenFriendIds.has(f._id)).length;
+  const newFriendsCount = friends.filter((f) => !seenFriendIds.has(f._id)).length;
 
   const tabs = [
-    { key: 'activity' as const, label: 'Activity', count: null, icon: 'flame.fill' },
-    { key: 'friends' as const, label: 'Friends', count: newFriendsCount > 0 ? newFriendsCount : null, icon: 'person.2.fill' },
-    { key: 'requests' as const, label: 'Requests', count: requests.length > 0 ? requests.length : null, icon: 'envelope.fill' },
+    { key: 'activity' as const, label: 'Activity', count: null, icon: 'flame.fill', tone: MatureTones.mineral },
+    { key: 'friends' as const, label: 'Friends', count: newFriendsCount > 0 ? newFriendsCount : null, icon: 'person.2.fill', tone: MatureTones.plum },
+    { key: 'requests' as const, label: 'Requests', count: requests.length > 0 ? requests.length : null, icon: 'envelope.fill', tone: MatureTones.umber },
   ];
 
-  // ─── Activity type accent colors ───
-  const ACTIVITY_ACCENT = {
-    review:            { color: '#A78BFA', icon: 'star.fill' as const, label: 'REVIEW' },
-    progress:          { color: '#34D399', icon: 'bookmark.fill' as const, label: 'PROGRESS' },
-    grouped_progress:  { color: '#60A5FA', icon: 'list.bullet' as const, label: 'BULK UPDATE' },
-    recommendation:    { color: '#FBBF24', icon: 'sparkles' as const, label: 'RECOMMENDED' },
-    collection_update: { color: '#F97316', icon: 'folder.fill' as const, label: 'COLLECTION' },
-    dev_log:           { color: '#8B5CF6', icon: 'wrench.and.screwdriver.fill' as const, label: 'UPDATE' },
+  const ACTIVITY_TONES = {
+    review: { tone: MatureTones.plum, icon: 'star.fill' as const, label: 'REVIEW' },
+    recommendation: { tone: MatureTones.umber, icon: 'sparkles' as const, label: 'RECOMMENDED' },
+    grouped_progress: { tone: MatureTones.slate, icon: 'list.bullet' as const, label: 'BULK UPDATE' },
+    collection_update: { tone: MatureTones.terracotta, icon: 'folder.fill' as const, label: 'COLLECTION' },
   } as const;
 
-  // ─── Shared avatar block ───
-  const ActivityAvatar = ({ user, accentColor }: { user: any; accentColor: string }) => (
-    user?.avatar ? (
-      <Image source={{ uri: api.resolveImageUrl(user.avatar) }} style={styles.feedAvatar} contentFit="cover" />
-    ) : (
-      <View style={[styles.feedAvatar, { backgroundColor: accentColor + '25', borderWidth: 1.5, borderColor: accentColor + '50' }]}>
-        <Text style={[styles.feedAvatarText, { color: accentColor }]}>
-          {user?.username?.[0]?.toUpperCase()}
-        </Text>
+  const ActivityHeaderRow = ({
+    item,
+    tone,
+    badgeLabel,
+    subtitle,
+  }: {
+    item: any;
+    tone: MatureTone;
+    badgeLabel?: string;
+    subtitle?: string;
+  }) => (
+    <TouchableOpacity
+      style={[styles.actHeaderCell, { borderBottomColor: surface.border }]}
+      onPress={() => item.user?._id && router.push(`/user/${item.user._id}` as any)}
+      activeOpacity={0.8}>
+      {item.user?.avatar ? (
+        <Image source={{ uri: api.resolveImageUrl(item.user.avatar) }} style={styles.feedAvatar} contentFit="cover" />
+      ) : (
+        <View style={[styles.feedAvatar, { backgroundColor: tone.base, borderColor: tone.highlight, borderWidth: 1.5 }]}>
+          <Text style={[styles.feedAvatarText, { color: tone.text }]}>
+            {item.user?.username?.[0]?.toUpperCase()}
+          </Text>
+        </View>
+      )}
+      <View style={{ flex: 1 }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+          <Text style={[styles.actUsername, { color: surface.ink }]}>{item.user?.username}</Text>
+          {item.user?._id === currentUser?._id && (
+            <View style={[styles.meTag, { backgroundColor: tone.base, borderColor: surface.border }]}>
+              <Text style={[styles.meTagText, { color: tone.text }]}>YOU</Text>
+            </View>
+          )}
+        </View>
+        {subtitle ? (
+          <Text style={[styles.actSubline, { color: surface.inkMuted }]}>{subtitle}</Text>
+        ) : badgeLabel ? (
+          <View style={[styles.actTypeTag, { backgroundColor: tone.base }]}>
+            <Text style={[styles.actTypeLabel, { color: tone.highlight }]}>{badgeLabel}</Text>
+          </View>
+        ) : null}
       </View>
-    )
+      <Text style={[styles.actTime, { color: surface.inkDim }]}>{timeAgo(item.timestamp)}</Text>
+    </TouchableOpacity>
   );
 
-  // ─── Review card ───
   const renderReviewItem = (item: any) => {
-    const accent = ACTIVITY_ACCENT.review;
+    const cfg = ACTIVITY_TONES.review;
+    const isEpisodic = item.story?.type === 'Anime' || item.story?.type === 'Series';
     return (
-      <View key={item.id} style={[styles.actCard, { backgroundColor: colors.surface, borderColor: accent.color + '25' }]}>
-        {/* Colored left strip */}
-        <View style={[styles.actStrip, { backgroundColor: accent.color }]} />
-
-        <View style={styles.actBody}>
-          {/* Header row */}
-          <TouchableOpacity
-            style={styles.actHeader}
-            onPress={() => item.user?._id && router.push(`/user/${item.user._id}` as any)}
-            activeOpacity={0.7}>
-            <ActivityAvatar user={item.user} accentColor={accent.color} />
-            <View style={{ flex: 1 }}>
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                <Text style={[styles.actUsername, { color: colors.text }]}>{item.user?.username}</Text>
-                {item.user?._id === currentUser?._id && (
-                  <View style={[styles.meBadge, { backgroundColor: accent.color + '20' }]}>
-                    <Text style={[styles.meBadgeText, { color: accent.color }]}>YOU</Text>
-                  </View>
-                )}
-              </View>
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5, marginTop: 1 }}>
-                <View style={[styles.actTypePill, { backgroundColor: accent.color + '18' }]}>
-                  <IconSymbol name={accent.icon} size={8} color={accent.color} />
-                  <Text style={[styles.actTypeLabel, { color: accent.color }]}>{accent.label}</Text>
-                </View>
-              </View>
-            </View>
-            <Text style={[styles.actTime, { color: colors.textSecondary }]}>{timeAgo(item.timestamp)}</Text>
-          </TouchableOpacity>
-
-          {/* Story banner */}
-          <TouchableOpacity
-            style={styles.reviewBanner}
-            onPress={() => item.story && router.push(`/story/${item.story._id}` as any)}
-            activeOpacity={0.8}>
+      <View
+        key={item.id}
+        style={[styles.brutalCard, { backgroundColor: surface.block, borderColor: surface.border, shadowColor: surface.cardSlab }]}>
+        <ActivityHeaderRow item={item} tone={cfg.tone} badgeLabel={cfg.label} />
+        <TouchableOpacity
+          activeOpacity={0.88}
+          onPress={() => item.story && router.push(`/story/${item.story._id}` as any)}
+          style={styles.splitStoryBody}>
+          <View style={[styles.splitPosterCell, { backgroundColor: surface.blockRecessed, borderRightColor: surface.border }]}>
             {item.story?.coverImage ? (
-              <Image source={{ uri: api.resolveImageUrl(item.story.coverImage) }} style={StyleSheet.absoluteFillObject} contentFit="cover" />
-            ) : null}
-            {/* Dark gradient overlay */}
-            <LinearGradient
-              colors={['transparent', 'rgba(0,0,0,0.75)', 'rgba(0,0,0,0.92)']}
-              style={StyleSheet.absoluteFillObject}
-            />
-            <View style={styles.reviewBannerContent}>
-              {/* Stars */}
-              <View style={styles.starsRow}>
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 2 }}>
-                  {[1,2,3,4,5].map(s => (
-                    <Text key={s} style={{ fontSize: 13, color: s <= item.rating ? '#FBBF24' : 'rgba(255,255,255,0.2)' }}>★</Text>
-                  ))}
-                  <Text style={styles.ratingNum}>{item.rating}/5</Text>
-                </View>
-
-                {/* Optional progress point for the review */}
-                {(item.currentChapter > 0 || item.status === 'Completed') && (
-                  <View style={{ backgroundColor: 'rgba(255,255,255,0.15)', paddingHorizontal: 6, paddingVertical: 2, borderRadius: 4 }}>
-                    <Text style={{ fontSize: 9, fontWeight: '900', color: '#FFF' }}>
-                      {item.status === 'Completed' 
-                        ? 'COMPLETED' 
-                        : (item.story?.type === 'Anime' 
-                           ? `S${item.currentSeason || 1} E${item.currentChapter}` 
-                           : `CH. ${item.currentChapter}`)}
-                    </Text>
-                  </View>
-                )}
-              </View>
-              <Text style={styles.reviewBannerTitle} numberOfLines={1}>{item.story?.title || 'Unknown'}</Text>
-              {item.text ? (
-                <Text style={styles.reviewBannerQuote} numberOfLines={2}>"{item.text}"</Text>
-              ) : null}
+              <Image source={{ uri: api.resolveImageUrl(item.story.coverImage) }} style={StyleSheet.absoluteFill} contentFit="cover" />
+            ) : (
+              <IconSymbol name="book.fill" size={22} color={surface.inkDim} />
+            )}
+          </View>
+          <View style={styles.splitInfoCell}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+              <Text style={{ fontSize: 13, color: '#ffc64d', fontWeight: '900' }}>
+                {'★'.repeat(item.rating)}{'☆'.repeat(Math.max(0, 5 - item.rating))} ({item.rating}/5)
+              </Text>
+              {(item.currentChapter > 0 || item.status === 'Completed') && (
+                <Text style={[styles.miniMetaTag, { color: cfg.tone.text, backgroundColor: cfg.tone.base }]}>
+                  {item.status === 'Completed' ? 'DONE' : isEpisodic ? `S${item.currentSeason || 1} E${item.currentChapter}` : `CH.${item.currentChapter}`}
+                </Text>
+              )}
             </View>
-          </TouchableOpacity>
-        </View>
+            <Text style={[styles.storyCardTitle, { color: surface.ink }]} numberOfLines={1}>
+              {item.story?.title || 'Unknown'}
+            </Text>
+            {item.text ? (
+              <Text style={[styles.quoteText, { color: surface.inkMuted }]} numberOfLines={3}>
+                "{item.text}"
+              </Text>
+            ) : null}
+          </View>
+        </TouchableOpacity>
       </View>
     );
   };
 
-  // ─── Progress card ───
   const renderProgressItem = (item: any) => {
-    const sColor = StatusColors[item.status] || colors.primary;
-    const isAnime = item.story?.type === 'Anime';
+    const sTone = getMatureTone(item.status);
+    const isEpisodic = item.story?.type === 'Anime' || item.story?.type === 'Series';
     const actionVerb =
-      item.status === 'Completed'    ? (isAnime ? 'finished watching' : 'finished reading') :
-      item.status === 'Reading'      ? (isAnime ? 'is now watching' : 'is now reading') :
-      item.status === 'Plan to Read' ? (isAnime ? 'added to their watchlist' : 'added to their list') :
-      item.status === 'On Hold'      ? 'put on hold' : 'dropped';
+      item.status === 'Completed'
+        ? isEpisodic ? 'finished watching' : 'finished reading'
+        : item.status === 'Reading'
+        ? isEpisodic ? 'is now watching' : 'is now reading'
+        : item.status === 'Plan to Read'
+        ? isEpisodic ? 'added to watchlist' : 'added to list'
+        : item.status === 'On Hold'
+        ? 'put on hold'
+        : 'dropped';
 
     const totalCh = item.story?.totalChapters;
-    const curCh   = item.currentChapter || 0;
-    const pct     = totalCh ? Math.min(Math.round((curCh / totalCh) * 100), 100) : 0;
+    const curCh = item.currentChapter || 0;
+    const pct = totalCh ? Math.min(Math.round((curCh / totalCh) * 100), 100) : 0;
 
     return (
-      <View key={item.id} style={[styles.actCard, { backgroundColor: colors.surface, borderColor: sColor + '20' }]}>
-        <View style={[styles.actStrip, { backgroundColor: sColor }]} />
-
-        <View style={styles.actBody}>
-          <TouchableOpacity
-            style={styles.actHeader}
-            onPress={() => item.user?._id && router.push(`/user/${item.user._id}` as any)}
-            activeOpacity={0.7}>
-            <ActivityAvatar user={item.user} accentColor={sColor} />
-            <View style={{ flex: 1 }}>
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                <Text style={[styles.actUsername, { color: colors.text }]}>{item.user?.username}</Text>
-                {item.user?._id === currentUser?._id && (
-                  <View style={[styles.meBadge, { backgroundColor: sColor + '20' }]}>
-                    <Text style={[styles.meBadgeText, { color: sColor }]}>YOU</Text>
-                  </View>
-                )}
-              </View>
-              <Text style={[styles.actSubline, { color: colors.textSecondary }]}>{actionVerb}</Text>
-            </View>
-            <Text style={[styles.actTime, { color: colors.textSecondary }]}>{timeAgo(item.timestamp)}</Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            style={[styles.progressStoryRow, { backgroundColor: colors.surfaceElevated }]}
-            onPress={() => item.story && router.push(`/story/${item.story._id}` as any)}
-            activeOpacity={0.8}>
-            {/* Cover */}
+      <View
+        key={item.id}
+        style={[styles.brutalCard, { backgroundColor: surface.block, borderColor: surface.border, shadowColor: surface.cardSlab }]}>
+        <ActivityHeaderRow item={item} tone={sTone} subtitle={actionVerb} />
+        <TouchableOpacity
+          activeOpacity={0.85}
+          onPress={() => item.story && router.push(`/story/${item.story._id}` as any)}
+          style={styles.progressStoryRow}>
+          <View style={[styles.progressCoverBox, { backgroundColor: surface.blockRecessed, borderColor: surface.border }]}>
             {item.story?.coverImage ? (
-              <Image source={{ uri: api.resolveImageUrl(item.story.coverImage) }} style={styles.progressCover} contentFit="cover" />
+              <Image source={{ uri: api.resolveImageUrl(item.story.coverImage) }} style={StyleSheet.absoluteFill} contentFit="cover" />
             ) : (
-              <View style={[styles.progressCover, { backgroundColor: colors.surface, justifyContent: 'center', alignItems: 'center' }]}>
-                <IconSymbol name="book.fill" size={18} color={colors.textSecondary} />
-              </View>
+              <IconSymbol name="book.fill" size={18} color={surface.inkDim} />
             )}
-            {/* Info */}
-            <View style={styles.progressInfo}>
-              <Text style={[styles.actTitle, { color: colors.text }]} numberOfLines={1}>
-                {item.story?.title || 'Unknown'}
-              </Text>
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 4 }}>
-                <View style={[styles.feedStatusPill, { backgroundColor: sColor + '20' }]}>
-                  <Text style={[styles.feedStatusText, { color: sColor }]}>{item.status}</Text>
-                </View>
-                {curCh > 0 && (
-                  <Text style={[styles.progressChText, { color: colors.textSecondary }]}>
-                    {item.story?.type === 'Anime' ? `S${item.currentSeason || 1} E${curCh}` : `Ch. ${curCh}`}
-                    {totalCh ? ` / ${totalCh}` : ''}
-                  </Text>
-                )}
+          </View>
+          <View style={styles.progressInfo}>
+            <Text style={[styles.storyCardTitle, { color: surface.ink }]} numberOfLines={1}>
+              {item.story?.title || 'Unknown'}
+            </Text>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+              <View style={[styles.statusChip, { backgroundColor: sTone.base, borderColor: surface.border }]}>
+                <Text style={[styles.statusChipText, { color: sTone.text }]}>{item.status}</Text>
               </View>
-              {/* Progress bar */}
-              {totalCh ? (
-                <View style={styles.progressBarTrack}>
-                  <View style={[styles.progressBarFill, { width: `${pct}%` as any, backgroundColor: sColor }]} />
-                </View>
-              ) : null}
+              {curCh > 0 && (
+                <Text style={[styles.chText, { color: surface.inkMuted }]}>
+                  {isEpisodic ? `S${item.currentSeason || 1} E${curCh}` : `Ch. ${curCh}`}
+                  {totalCh ? ` / ${totalCh}` : ''}
+                </Text>
+              )}
             </View>
-            <IconSymbol name="chevron.right" size={14} color={colors.textSecondary} />
-          </TouchableOpacity>
-        </View>
+            {totalCh ? (
+              <View style={[styles.progressTrack, { backgroundColor: surface.blockRecessed }]}>
+                <View style={[styles.progressFill, { width: `${pct}%` as any, backgroundColor: sTone.highlight }]} />
+              </View>
+            ) : null}
+          </View>
+          <IconSymbol name="chevron.right" size={14} color={surface.inkMuted} />
+        </TouchableOpacity>
       </View>
     );
   };
 
-  // ─── Recommendation card ───
   const renderRecommendationItem = (item: any) => {
-    const accent = ACTIVITY_ACCENT.recommendation;
+    const cfg = ACTIVITY_TONES.recommendation;
     return (
-      <View key={item.id} style={[styles.actCard, { backgroundColor: colors.surface, borderColor: accent.color + '35' }]}>
-        <View style={[styles.actStrip, { backgroundColor: accent.color }]} />
-        <LinearGradient
-          colors={[accent.color + '0D', 'transparent']}
-          start={{ x: 0, y: 0 }} end={{ x: 1, y: 0.6 }}
-          style={StyleSheet.absoluteFill}
-        />
-
-        <View style={styles.actBody}>
-          <TouchableOpacity
-            style={styles.actHeader}
-            onPress={() => item.user?._id && router.push(`/user/${item.user._id}` as any)}
-            activeOpacity={0.7}>
-            <ActivityAvatar user={item.user} accentColor={accent.color} />
-            <View style={{ flex: 1 }}>
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                <Text style={[styles.actUsername, { color: colors.text }]}>{item.user?.username}</Text>
-                {item.user?._id === currentUser?._id && (
-                  <View style={[styles.meBadge, { backgroundColor: accent.color + '20' }]}>
-                    <Text style={[styles.meBadgeText, { color: accent.color }]}>YOU</Text>
-                  </View>
-                )}
-              </View>
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5, marginTop: 1 }}>
-                <View style={[styles.actTypePill, { backgroundColor: accent.color + '18' }]}>
-                  <IconSymbol name={accent.icon} size={8} color={accent.color} />
-                  <Text style={[styles.actTypeLabel, { color: accent.color }]}>{accent.label}</Text>
-                </View>
-              </View>
-            </View>
-            <Text style={[styles.actTime, { color: colors.textSecondary }]}>{timeAgo(item.timestamp)}</Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            style={styles.recoStoryRow}
-            onPress={() => item.story && router.push(`/story/${item.story._id}` as any)}
-            activeOpacity={0.8}>
+      <View
+        key={item.id}
+        style={[styles.brutalCard, { backgroundColor: surface.block, borderColor: surface.border, shadowColor: surface.cardSlab }]}>
+        <ActivityHeaderRow item={item} tone={cfg.tone} badgeLabel={cfg.label} />
+        <TouchableOpacity
+          activeOpacity={0.88}
+          onPress={() => item.story && router.push(`/story/${item.story._id}` as any)}
+          style={styles.splitStoryBody}>
+          <View style={[styles.splitPosterCell, { backgroundColor: surface.blockRecessed, borderRightColor: surface.border }]}>
             {item.story?.coverImage ? (
-              <Image source={{ uri: api.resolveImageUrl(item.story.coverImage) }} style={styles.recoCover} contentFit="cover" />
+              <Image source={{ uri: api.resolveImageUrl(item.story.coverImage) }} style={StyleSheet.absoluteFill} contentFit="cover" />
             ) : (
-              <View style={[styles.recoCover, { backgroundColor: colors.surfaceElevated, justifyContent: 'center', alignItems: 'center' }]}>
-                <IconSymbol name="book.fill" size={20} color={colors.textSecondary} />
-              </View>
+              <IconSymbol name="book.fill" size={22} color={surface.inkDim} />
             )}
-            <View style={styles.recoInfo}>
-              <View style={[styles.mustReadBadge, { backgroundColor: accent.color + '20', borderColor: accent.color + '40' }]}>
-                <IconSymbol name="sparkles" size={9} color={accent.color} />
-                <Text style={[styles.mustReadText, { color: accent.color }]}>MUST READ</Text>
-              </View>
-              <Text style={[styles.actTitle, { color: colors.text }]} numberOfLines={2}>
-                {item.story?.title || 'Unknown'}
-              </Text>
-              <Text style={[styles.actSubline, { color: colors.textSecondary }]} numberOfLines={1}>
-                {item.story?.author || ''}
-              </Text>
-              {item.message ? (
-                <View style={[styles.recoQuoteBox, { borderColor: accent.color + '30', backgroundColor: accent.color + '08' }]}>
-                  <Text style={[styles.recoQuoteText, { color: colors.text }]} numberOfLines={3}>
-                    "{item.message}"
-                  </Text>
-                </View>
-              ) : null}
+          </View>
+          <View style={styles.splitInfoCell}>
+            <View style={[styles.actTypeTag, { backgroundColor: cfg.tone.base, alignSelf: 'flex-start' }]}>
+              <Text style={[styles.actTypeLabel, { color: cfg.tone.highlight }]}>MUST READ</Text>
             </View>
-          </TouchableOpacity>
-        </View>
+            <Text style={[styles.storyCardTitle, { color: surface.ink }]} numberOfLines={2}>
+              {item.story?.title || 'Unknown'}
+            </Text>
+            {item.message ? (
+              <Text style={[styles.quoteText, { color: surface.inkMuted }]} numberOfLines={3}>
+                "{item.message}"
+              </Text>
+            ) : null}
+          </View>
+        </TouchableOpacity>
       </View>
     );
   };
 
-  // ─── Grouped progress card ───
   const renderGroupedProgressItem = (item: any) => {
-    const accent = ACTIVITY_ACCENT.grouped_progress;
+    const cfg = ACTIVITY_TONES.grouped_progress;
     return (
-      <View key={item.id} style={[styles.actCard, { backgroundColor: colors.surface, borderColor: accent.color + '25' }]}>
-        <View style={[styles.actStrip, { backgroundColor: accent.color }]} />
-
-        <View style={styles.actBody}>
-          <TouchableOpacity
-            style={styles.actHeader}
-            onPress={() => item.user?._id && router.push(`/user/${item.user._id}` as any)}
-            activeOpacity={0.7}>
-            <ActivityAvatar user={item.user} accentColor={accent.color} />
-            <View style={{ flex: 1 }}>
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                <Text style={[styles.actUsername, { color: colors.text }]}>{item.user?.username}</Text>
-                {item.user?._id === currentUser?._id && (
-                  <View style={[styles.meBadge, { backgroundColor: accent.color + '20' }]}>
-                    <Text style={[styles.meBadgeText, { color: accent.color }]}>YOU</Text>
-                  </View>
-                )}
-              </View>
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5, marginTop: 1 }}>
-                <View style={[styles.actTypePill, { backgroundColor: accent.color + '18' }]}>
-                  <IconSymbol name={accent.icon} size={8} color={accent.color} />
-                  <Text style={[styles.actTypeLabel, { color: accent.color }]}>{item.itemsCount} TITLES UPDATED</Text>
-                </View>
-              </View>
-            </View>
-            <Text style={[styles.actTime, { color: colors.textSecondary }]}>{timeAgo(item.timestamp)}</Text>
-          </TouchableOpacity>
-
-          {/* Cover grid */}
-          <View style={styles.groupGrid}>
-            {(item.stories || []).slice(0, expandedGroups.has(item.id) ? undefined : 4).map((subItem: any, idx: number) => (
+      <View
+        key={item.id}
+        style={[styles.brutalCard, { backgroundColor: surface.block, borderColor: surface.border, shadowColor: surface.cardSlab }]}>
+        <ActivityHeaderRow item={item} tone={cfg.tone} badgeLabel={`${item.itemsCount} TITLES UPDATED`} />
+        <View style={styles.groupGrid}>
+          {(item.stories || []).slice(0, expandedGroups.has(item.id) ? undefined : 4).map((subItem: any, idx: number) => {
+            const isEpisodic = subItem.story?.type === 'Anime' || subItem.story?.type === 'Series';
+            return (
               <TouchableOpacity
                 key={idx}
-                style={styles.groupGridCell}
+                style={[styles.groupGridCell, { borderColor: surface.border, backgroundColor: surface.blockRecessed }]}
                 onPress={() => subItem.story?._id && router.push(`/story/${subItem.story._id}` as any)}
-                activeOpacity={0.8}>
-                {subItem.story?.coverImage ? (
-                  <Image source={{ uri: api.resolveImageUrl(subItem.story.coverImage) }} style={StyleSheet.absoluteFillObject} contentFit="cover" />
-                ) : (
-                  <View style={[StyleSheet.absoluteFillObject, { backgroundColor: colors.surfaceElevated, justifyContent: 'center', alignItems: 'center' }]}>
-                    <IconSymbol name="book.fill" size={16} color={colors.textSecondary} />
-                  </View>
-                )}
-                <LinearGradient
-                  colors={['transparent', 'rgba(0,0,0,0.75)']}
-                  style={StyleSheet.absoluteFillObject}
-                />
-                <View style={styles.groupCellLabel}>
-                  <Text style={styles.groupCellTitle} numberOfLines={2}>
+                activeOpacity={0.85}>
+                <View style={{ flex: 1 }}>
+                  {subItem.story?.coverImage ? (
+                    <Image source={{ uri: api.resolveImageUrl(subItem.story.coverImage) }} style={StyleSheet.absoluteFill} contentFit="cover" />
+                  ) : (
+                    <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
+                      <IconSymbol name="book.fill" size={18} color={surface.inkDim} />
+                    </View>
+                  )}
+                </View>
+                <View style={[styles.groupCellFooter, { backgroundColor: surface.blockElevated, borderTopColor: surface.border }]}>
+                  <Text style={[styles.groupCellTitle, { color: surface.ink }]} numberOfLines={1}>
                     {subItem.story?.title}
                   </Text>
-                  <Text style={[styles.groupCellCh, { color: accent.color }]}>
-                    {subItem.status === 'Completed' 
-                      ? '✓ Done' 
-                      : (subItem.story?.type === 'Anime' 
-                        ? `S${subItem.currentSeason || 1} E${subItem.currentChapter}` 
-                        : `Ch.${subItem.currentChapter}`)}
+                  <Text style={[styles.groupCellCh, { color: cfg.tone.highlight }]}>
+                    {subItem.status === 'Completed'
+                      ? '✓ Done'
+                      : isEpisodic
+                      ? `S${subItem.currentSeason || 1} E${subItem.currentChapter}`
+                      : `Ch.${subItem.currentChapter}`}
                   </Text>
                 </View>
               </TouchableOpacity>
-            ))}
-          </View>
-
-          {item.itemsCount > 4 && (
-            <TouchableOpacity
-              style={[styles.moreActivityBtn, { borderTopWidth: 1, borderTopColor: colors.border + '30' }]}
-              onPress={() => toggleGroup(item.id)}>
-              <Text style={[styles.moreActivityText, { color: accent.color }]}>
-                {expandedGroups.has(item.id)
-                  ? 'Show less'
-                  : `+ ${item.itemsCount - 4} more updates`}
-              </Text>
-              <IconSymbol
-                name={expandedGroups.has(item.id) ? 'chevron.up' : 'chevron.down'}
-                size={12}
-                color={accent.color}
-                style={{ marginLeft: 4 }}
-              />
-            </TouchableOpacity>
-          )}
+            );
+          })}
         </View>
+        {item.itemsCount > 4 && (
+          <TouchableOpacity
+            style={[styles.moreActivityBtn, { borderTopColor: surface.border, backgroundColor: surface.blockElevated }]}
+            onPress={() => toggleGroup(item.id)}>
+            <Text style={[styles.moreActivityText, { color: cfg.tone.text }]}>
+              {expandedGroups.has(item.id) ? 'Show less' : `+ ${item.itemsCount - 4} more updates`}
+            </Text>
+          </TouchableOpacity>
+        )}
       </View>
     );
   };
 
-  // ─── Collection update card ───
   const renderCollectionUpdateItem = (item: any) => {
-    const accent = ACTIVITY_ACCENT.collection_update;
+    const cfg = ACTIVITY_TONES.collection_update;
     return (
-      <View key={item.id} style={[styles.actCard, { backgroundColor: colors.surface, borderColor: accent.color + '25' }]}>
-        <View style={[styles.actStrip, { backgroundColor: accent.color }]} />
-
-        <View style={styles.actBody}>
-          <TouchableOpacity
-            style={styles.actHeader}
-            onPress={() => item.user?._id && router.push(`/user/${item.user._id}` as any)}
-            activeOpacity={0.7}>
-            <ActivityAvatar user={item.user} accentColor={accent.color} />
-            <View style={{ flex: 1 }}>
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                <Text style={[styles.actUsername, { color: colors.text }]}>{item.user?.username}</Text>
-                {item.user?._id === currentUser?._id && (
-                  <View style={[styles.meBadge, { backgroundColor: accent.color + '20' }]}>
-                    <Text style={[styles.meBadgeText, { color: accent.color }]}>YOU</Text>
-                  </View>
-                )}
-              </View>
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5, marginTop: 1 }}>
-                <View style={[styles.actTypePill, { backgroundColor: accent.color + '18' }]}>
-                  <IconSymbol name={accent.icon} size={8} color={accent.color} />
-                  <Text style={[styles.actTypeLabel, { color: accent.color }]}>
-                    {item.isNew ? 'NEW COLLECTION' : 'COLLECTION'}
-                  </Text>
-                </View>
-              </View>
-            </View>
-            <Text style={[styles.actTime, { color: colors.textSecondary }]}>{timeAgo(item.timestamp)}</Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            style={[styles.collectionRowCard, { backgroundColor: colors.surfaceElevated, borderColor: accent.color + '30' }]}
-            onPress={() => item.collectionId && router.push(`/collection/${item.collectionId}` as any)}
-            activeOpacity={0.8}>
-            <View style={[styles.collIconBg, { backgroundColor: accent.color + '18' }]}>
-              <IconSymbol name="folder.fill" size={22} color={accent.color} />
-            </View>
-            <View style={{ flex: 1 }}>
-              <Text style={[styles.actTitle, { color: colors.text }]} numberOfLines={1}>
-                {item.name || 'A Collection'}
-              </Text>
-              <Text style={[styles.actSubline, { color: colors.textSecondary }]}>
-                {item.isNew ? 'Just created' : 'Updated'} · Tap to explore
-              </Text>
-            </View>
-            <IconSymbol name="chevron.right" size={14} color={colors.textSecondary} />
-          </TouchableOpacity>
-        </View>
+      <View
+        key={item.id}
+        style={[styles.brutalCard, { backgroundColor: surface.block, borderColor: surface.border, shadowColor: surface.cardSlab }]}>
+        <ActivityHeaderRow item={item} tone={cfg.tone} badgeLabel={item.isNew ? 'NEW COLLECTION' : 'COLLECTION'} />
+        <TouchableOpacity
+          style={styles.progressStoryRow}
+          onPress={() => item.collectionId && router.push(`/collection/${item.collectionId}` as any)}
+          activeOpacity={0.85}>
+          <View style={[styles.collIconTile, { backgroundColor: cfg.tone.base, borderColor: surface.border }]}>
+            <IconSymbol name="folder.fill" size={20} color={cfg.tone.highlight} />
+          </View>
+          <View style={styles.progressInfo}>
+            <Text style={[styles.storyCardTitle, { color: surface.ink }]} numberOfLines={1}>
+              {item.name || 'A Collection'}
+            </Text>
+            <Text style={[styles.actSubline, { color: surface.inkMuted }]}>
+              {item.isNew ? 'Just created' : 'Updated'} · Tap to view
+            </Text>
+          </View>
+          <IconSymbol name="chevron.right" size={14} color={surface.inkMuted} />
+        </TouchableOpacity>
       </View>
     );
   };
 
-  // ─── Dev Log card ───
   const renderDevLogItem = (item: any) => (
     <TouchableOpacity
       key={item.id}
-      style={[styles.devLogCard, { borderColor: colors.primary + '35' }]}
+      style={[styles.brutalCard, { backgroundColor: surface.block, borderColor: surface.border, shadowColor: surface.cardSlab }]}
       onPress={() => router.push('/profile/dev-log')}
-      activeOpacity={0.9}>
-      <LinearGradient
-        colors={[colors.primary + '25', colors.primary + '08', 'transparent']}
-        start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }}
-        style={StyleSheet.absoluteFillObject}
-      />
-      {/* Decorative corner glow */}
-      <View style={[styles.devLogGlow, { backgroundColor: colors.primary }]} />
-
-      <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 12 }}>
-        <View style={[styles.devLogBadge, { backgroundColor: colors.primary }]}>
-          <IconSymbol name="wrench.and.screwdriver.fill" size={9} color="#FFF" />
-          <Text style={styles.devLogBadgeText}>PATCH NOTES</Text>
-        </View>
-        <Text style={[styles.devLogDate, { color: colors.textSecondary }]}>{timeAgo(item.timestamp)}</Text>
+      activeOpacity={0.88}>
+      <View style={[styles.actHeaderCell, { backgroundColor: MatureTones.plum.base, borderBottomColor: surface.border }]}>
+        <Text style={[styles.actTypeLabel, { color: MatureTones.plum.text }]}>PATCH NOTES</Text>
+        <Text style={[styles.actTime, { color: surface.inkMuted, marginLeft: 'auto' }]}>{timeAgo(item.timestamp)}</Text>
       </View>
-
-      <Text style={[styles.devLogTitle, { color: colors.text }]} numberOfLines={2}>
-        {item.title}
-      </Text>
-      <Text style={[styles.devLogSnippet, { color: colors.textSecondary }]} numberOfLines={2}>
-        {item.content}
-      </Text>
-
-      <View style={[styles.devLogFooter, { borderTopColor: colors.primary + '25' }]}>
-        <Text style={[styles.viewDevLogText, { color: colors.primary }]}>Read full notes</Text>
-        <IconSymbol name="chevron.right" size={11} color={colors.primary} />
+      <View style={{ padding: 14, gap: 6 }}>
+        <Text style={[styles.storyCardTitle, { color: surface.ink }]} numberOfLines={2}>
+          {item.title}
+        </Text>
+        <Text style={[styles.actSubline, { color: surface.inkMuted }]} numberOfLines={2}>
+          {item.content}
+        </Text>
       </View>
     </TouchableOpacity>
   );
-  
+
   const renderDateSeparator = (timestamp: string) => {
     const d = new Date(timestamp);
     const now = new Date();
     const yesterday = new Date();
     yesterday.setDate(now.getDate() - 1);
-
-    let dateLabel = '';
-    if (d.toDateString() === now.toDateString()) {
-      dateLabel = 'Today';
-    } else if (d.toDateString() === yesterday.toDateString()) {
-      dateLabel = 'Yesterday';
-    } else {
-      dateLabel = d.toLocaleDateString([], { month: 'long', day: 'numeric', year: d.getFullYear() !== now.getFullYear() ? 'numeric' : undefined });
-    }
+    let dateLabel =
+      d.toDateString() === now.toDateString()
+        ? 'Today'
+        : d.toDateString() === yesterday.toDateString()
+        ? 'Yesterday'
+        : d.toLocaleDateString([], { month: 'long', day: 'numeric' });
 
     return (
       <View key={`sep-${timestamp}`} style={styles.dateSeparator}>
-        <Text style={[styles.dateSeparatorLabel, { color: colors.textSecondary }]}>{dateLabel.toUpperCase()}</Text>
-        <View style={styles.dateSeparatorLine} />
+        <Text style={[styles.dateSeparatorLabel, { color: surface.inkDim }]}>{dateLabel.toUpperCase()}</Text>
+        <View style={[styles.dateSeparatorLine, { backgroundColor: surface.border }]} />
       </View>
     );
   };
 
-
   return (
-    <SafeAreaView edges={['top', 'left', 'right']} style={[styles.container, { backgroundColor: colors.background }]}>
-      <View style={styles.fixedHeader}>
-        <View style={styles.header}>
-          <Text style={[styles.pageTitle, { color: colors.text }]}>Social</Text>
-          <TouchableOpacity
-            style={[styles.inviteBtn, { backgroundColor: colors.primary }]}
-            onPress={() => setIsInviteModalVisible(true)}>
-            <IconSymbol name="person.badge.plus" size={18} color="#FFF" />
-          </TouchableOpacity>
-        </View>
+    <SafeAreaView edges={['top', 'left', 'right']} style={[styles.container, { backgroundColor: surface.canvas }]}>
+      {/* ──── SOFT-BRUTALIST SOCIAL HEADER BOX ──── */}
+      <View style={styles.headerOuterWrapper}>
+        <View
+          style={[
+            styles.brutalHeaderBox,
+            { backgroundColor: surface.deckSurface, borderColor: surface.border, shadowColor: surface.cardSlab },
+          ]}>
+          <View style={[styles.brutalHeaderBand, { borderBottomColor: surface.border }]}>
+            <View style={[styles.headerTitleCell, { borderRightColor: surface.border }]}>
+              <Text style={[styles.pageTitle, { color: surface.ink }]}>Social</Text>
+              <View style={[styles.countTag, { backgroundColor: MatureTones.mineral.base, borderColor: surface.border }]}>
+                <Text style={[styles.countTagText, { color: MatureTones.mineral.text }]}>
+                  {friends.length} {friends.length === 1 ? 'FRIEND' : 'FRIENDS'}
+                </Text>
+              </View>
+            </View>
+            <TouchableOpacity
+              style={[styles.inviteCell, { backgroundColor: MatureTones.mineral.highlight }]}
+              onPress={() => setIsInviteModalVisible(true)}>
+              <IconSymbol name="person.badge.plus" size={16} color="#141218" />
+              <Text style={styles.inviteCellText}>Add</Text>
+            </TouchableOpacity>
+          </View>
 
-        {/* Horizontal Sub-Navigation (Scrollable) */}
-        <ScrollView 
-          horizontal 
-          showsHorizontalScrollIndicator={false} 
-          style={[styles.tabBar, { borderBottomColor: 'rgba(148, 163, 184, 0.1)' }]}
-          contentContainerStyle={styles.tabBarContainer}
-        >
-          {tabs.map((tab) => {
-            const isActive = activeTab === tab.key;
-            return (
-              <TouchableOpacity
-                key={tab.key}
-                style={styles.tabItem}
-                onPress={() => setActiveTab(tab.key)}
-                activeOpacity={0.7}
-              >
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                  <IconSymbol name={tab.icon as any} size={15} color={isActive ? colors.primary : colors.textSecondary} />
-                  <Text style={[styles.tabLabel, { color: isActive ? colors.text : colors.textSecondary }]}>
+          <View style={styles.tabsBand}>
+            {tabs.map((tab, idx) => {
+              const isActive = activeTab === tab.key;
+              const activeTextColor = tab.tone.highlight === '#ffc64d' ? '#141218' : '#fff5ff';
+              return (
+                <TouchableOpacity
+                  key={tab.key}
+                  style={[
+                    styles.tabCell,
+                    idx < 2 && { borderRightWidth: 1.5, borderRightColor: surface.border },
+                    isActive ? { backgroundColor: tab.tone.highlight } : { backgroundColor: surface.deckSurface },
+                  ]}
+                  onPress={() => setActiveTab(tab.key)}
+                  activeOpacity={0.85}>
+                  <IconSymbol name={tab.icon as any} size={14} color={isActive ? activeTextColor : surface.inkMuted} />
+                  <Text style={[styles.tabLabel, { color: isActive ? activeTextColor : surface.inkMuted }]}>
                     {tab.label}
                   </Text>
                   {tab.count !== null && (
-                    <View style={[styles.tabCounter, { backgroundColor: isActive ? colors.primary : colors.textSecondary + '40' }]}>
+                    <View style={[styles.tabCounter, { backgroundColor: isActive ? '#141218' : tab.tone.highlight }]}>
                       <Text style={styles.tabCounterText}>{tab.count}</Text>
                     </View>
                   )}
-                </View>
-                {isActive && <View style={[styles.activeIndicator, { backgroundColor: colors.primary }]} />}
-              </TouchableOpacity>
-            );
-          })}
-        </ScrollView>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+        </View>
       </View>
 
       {isLoading ? (
-        <ActivityIndicator size="large" color={colors.primary} style={{ marginTop: 40 }} />
+        <ActivityIndicator size="large" color={MatureTones.mineral.highlight} style={{ marginTop: 40 }} />
       ) : (
         <ScrollView
           showsVerticalScrollIndicator={false}
-          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
+          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={MatureTones.mineral.highlight} />}
           contentContainerStyle={styles.content}>
 
-          {/* ===  ACTIVITY TAB  === */}
+          {/* === ACTIVITY TAB === */}
           {activeTab === 'activity' && (
-            <>
-              {feed.length === 0 ? (
-                <View style={styles.emptyState}>
-                  <View style={[styles.actEmptyIconWrap, { backgroundColor: colors.surfaceElevated, borderColor: colors.border }]}>
-                    <IconSymbol name="flame.fill" size={36} color={colors.primary} />
-                  </View>
-                  <Text style={[styles.emptyTitle, { color: colors.text }]}>Your feed is quiet</Text>
-                  <Text style={[styles.emptyText, { color: colors.textSecondary }]}>
-                    Add friends to see their reading progress, reviews and recommendations here.
-                  </Text>
-                </View>
-              ) : (
-                <>
-                  <View style={styles.feedSectionHeader}>
-                    <Text style={[styles.feedSectionTitle, { color: colors.textSecondary }]}>RECENT ACTIVITY</Text>
-                    <Text style={[styles.feedCountBadge, { color: colors.primary, backgroundColor: colors.primary + '15' }]}>
-                      {feed.length}
-                    </Text>
-                  </View>
-                  {(() => {
-                    let lastDateString = '';
-                    return feed.map((item) => {
-                      const itemDate = new Date(item.timestamp);
-                      const currentDateString = itemDate.toDateString();
-                      const showSeparator = currentDateString !== lastDateString;
-                      lastDateString = currentDateString;
-
-                      return (
-                        <View key={item.id}>
-                          {showSeparator && renderDateSeparator(item.timestamp)}
-                          {item.type === 'review' && renderReviewItem(item)}
-                          {item.type === 'progress' && renderProgressItem(item)}
-                          {item.type === 'recommendation' && renderRecommendationItem(item)}
-                          {item.type === 'grouped_progress' && renderGroupedProgressItem(item)}
-                          {item.type === 'collection_update' && renderCollectionUpdateItem(item)}
-                          {item.type === 'dev_log' && renderDevLogItem(item)}
-                        </View>
-                      );
-                    });
-                  })()}
-                </>
-              )}
-            </>
+            feed.length === 0 ? (
+              <View style={[styles.brutalCard, { backgroundColor: surface.block, borderColor: surface.border, shadowColor: surface.cardSlab, padding: 28, alignItems: 'center', gap: 10 }]}>
+                <IconSymbol name="flame.fill" size={32} color={MatureTones.mineral.highlight} />
+                <Text style={[styles.emptyTitle, { color: surface.ink }]}>Your feed is quiet</Text>
+                <Text style={[styles.emptyText, { color: surface.inkMuted }]}>
+                  Add friends to see their reading progress, reviews and recommendations here.
+                </Text>
+              </View>
+            ) : (
+              (() => {
+                let lastDateString = '';
+                return feed.map((item) => {
+                  const currentDateString = new Date(item.timestamp).toDateString();
+                  const showSeparator = currentDateString !== lastDateString;
+                  lastDateString = currentDateString;
+                  return (
+                    <View key={item.id} style={{ gap: 10 }}>
+                      {showSeparator && renderDateSeparator(item.timestamp)}
+                      {item.type === 'review' && renderReviewItem(item)}
+                      {item.type === 'progress' && renderProgressItem(item)}
+                      {item.type === 'recommendation' && renderRecommendationItem(item)}
+                      {item.type === 'grouped_progress' && renderGroupedProgressItem(item)}
+                      {item.type === 'collection_update' && renderCollectionUpdateItem(item)}
+                      {item.type === 'dev_log' && renderDevLogItem(item)}
+                    </View>
+                  );
+                });
+              })()
+            )
           )}
 
-          {/* ===  FRIENDS TAB  === */}
+          {/* === FRIENDS TAB === */}
           {activeTab === 'friends' && (
-            <>
-              <View style={styles.friendsHeader}>
-                <Text style={[styles.friendsCountText, { color: colors.textSecondary }]}>{friends.length} {friends.length === 1 ? 'Friend' : 'Friends'}</Text>
-              </View>
-              {friends.length === 0 ? (
-              <View style={styles.emptyState}>
-                <View style={[styles.emptyIconBg, { backgroundColor: colors.surfaceElevated }]}>
-                  <IconSymbol name="person.2.fill" size={40} color={colors.textSecondary} />
-                </View>
-                <Text style={[styles.emptyTitle, { color: colors.text }]}>No friends yet</Text>
-                <Text style={[styles.emptyText, { color: colors.textSecondary }]}>
-                  Search for users to send friend requests
-                </Text>
+            friends.length === 0 ? (
+              <View style={[styles.brutalCard, { backgroundColor: surface.block, borderColor: surface.border, shadowColor: surface.cardSlab, padding: 28, alignItems: 'center', gap: 10 }]}>
+                <IconSymbol name="person.2.fill" size={34} color={MatureTones.plum.highlight} />
+                <Text style={[styles.emptyTitle, { color: surface.ink }]}>No friends yet</Text>
+                <Text style={[styles.emptyText, { color: surface.inkMuted }]}>Search for users to send friend requests.</Text>
                 <TouchableOpacity
-                  style={[styles.emptyBtn, { backgroundColor: colors.primary }]}
-                  onPress={() => setIsInviteModalVisible(true)}
-                  activeOpacity={0.8}>
-                  <IconSymbol name="person.badge.plus" size={16} color="#FFF" />
+                  style={[styles.emptyBtn, { backgroundColor: MatureTones.plum.highlight }]}
+                  onPress={() => setIsInviteModalVisible(true)}>
                   <Text style={styles.emptyBtnText}>Invite Friends</Text>
                 </TouchableOpacity>
               </View>
-              ) : (
-                friends.map((friend) => {
+            ) : (
+              <View style={[styles.brutalCard, { backgroundColor: surface.block, borderColor: surface.border, shadowColor: surface.cardSlab }]}>
+                {friends.map((friend, idx) => {
                   const isNew = !seenFriendIds.has(friend._id);
                   return (
                     <TouchableOpacity
                       key={friend._id}
                       style={[
-                        styles.userCard, 
-                        { backgroundColor: colors.surface, borderColor: isNew ? colors.primary + '60' : colors.cardBorder },
-                        isNew && { borderWidth: 1.5 }
+                        styles.userRowCell,
+                        idx < friends.length - 1 && { borderBottomWidth: 1.5, borderBottomColor: surface.border },
                       ]}
                       onPress={() => {
                         markFriendAsSeen(friend._id);
                         router.push(`/user/${friend._id}` as any);
                       }}
-                      activeOpacity={0.7}>
+                      activeOpacity={0.8}>
                       {friend.avatar ? (
                         <Image source={{ uri: api.resolveImageUrl(friend.avatar) }} style={styles.avatar} contentFit="cover" />
                       ) : (
-                        <View style={[styles.avatar, { backgroundColor: colors.primary + '30' }]}>
-                          <Text style={[styles.avatarText, { color: colors.primary }]}>
+                        <View style={[styles.avatar, { backgroundColor: MatureTones.plum.base, borderColor: surface.border, borderWidth: 1.5 }]}>
+                          <Text style={[styles.avatarText, { color: MatureTones.plum.text }]}>
                             {friend.username?.[0]?.toUpperCase()}
                           </Text>
                         </View>
                       )}
-                      <View style={styles.userInfo}>
+                      <View style={{ flex: 1 }}>
                         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                          <Text style={[styles.userName, { color: colors.text }]}>{friend.username}</Text>
+                          <Text style={[styles.userName, { color: surface.ink }]}>{friend.username}</Text>
                           {isNew && (
-                            <View style={[styles.newBadge, { backgroundColor: colors.primary }]}>
-                              <Text style={styles.newBadgeText}>NEW</Text>
+                            <View style={[styles.meTag, { backgroundColor: MatureTones.plum.highlight }]}>
+                              <Text style={[styles.meTagText, { color: '#fff5ff' }]}>NEW</Text>
                             </View>
                           )}
                         </View>
-                        <Text style={[styles.userBio, { color: colors.textSecondary }]} numberOfLines={1}>
+                        <Text style={[styles.userBio, { color: surface.inkMuted }]} numberOfLines={1}>
                           {friend.bio || 'No bio'}
                         </Text>
                       </View>
-                      <TouchableOpacity 
-                        style={[styles.removeFriendMiniBtn, { borderColor: colors.border }]}
-                        onPress={() => showConfirm('Remove Friend', `Are you sure you want to remove ${friend.username}?`, () => removeFriend(friend._id, friend.username))}
-                      >
-                        <IconSymbol name="person.badge.minus" size={14} color={colors.textSecondary} />
+                      <TouchableOpacity
+                        style={[styles.removeMiniBtn, { backgroundColor: surface.blockRecessed, borderColor: surface.border }]}
+                        onPress={() => showConfirm('Remove Friend', `Are you sure you want to remove ${friend.username}?`, () => removeFriend(friend._id, friend.username))}>
+                        <IconSymbol name="person.badge.minus" size={14} color={surface.inkMuted} />
                       </TouchableOpacity>
-                      <IconSymbol name="chevron.right" size={16} color={colors.textSecondary} />
+                      <IconSymbol name="chevron.right" size={15} color={surface.inkMuted} />
                     </TouchableOpacity>
                   );
-                })
-              )}
-            </>
+                })}
+              </View>
+            )
           )}
 
-          {/* ===  REQUESTS TAB  === */}
+          {/* === REQUESTS TAB === */}
           {activeTab === 'requests' && (
             <>
-              <View style={[styles.segmentedControl, { backgroundColor: colors.surface, borderColor: colors.cardBorder }]}>
-                <TouchableOpacity
-                  style={[styles.segmentBtn, requestsTab === 'received' && { backgroundColor: colors.surfaceElevated }]}
-                  onPress={() => setRequestsTab('received')}>
-                  <Text style={[styles.segmentBtnText, { color: requestsTab === 'received' ? colors.text : colors.textSecondary }]}>
-                    Received {requests.length > 0 && `(${requests.length})`}
-                  </Text>
-                </TouchableOpacity>
-                <TouchableOpacity
-                  style={[styles.segmentBtn, requestsTab === 'sent' && { backgroundColor: colors.surfaceElevated }]}
-                  onPress={() => setRequestsTab('sent')}>
-                  <Text style={[styles.segmentBtnText, { color: requestsTab === 'sent' ? colors.text : colors.textSecondary }]}>
-                    Sent {sentRequests.length > 0 && `(${sentRequests.length})`}
-                  </Text>
-                </TouchableOpacity>
+              <View style={[styles.brutalCard, { backgroundColor: surface.block, borderColor: surface.border, shadowColor: surface.cardSlab }]}>
+                <View style={styles.segmentedRow}>
+                  <TouchableOpacity
+                    style={[
+                      styles.segmentCell,
+                      { borderRightWidth: 1.5, borderRightColor: surface.border },
+                      requestsTab === 'received' && { backgroundColor: MatureTones.umber.highlight },
+                    ]}
+                    onPress={() => setRequestsTab('received')}>
+                    <Text style={[styles.segmentText, { color: requestsTab === 'received' ? '#141218' : surface.inkMuted }]}>
+                      Received {requests.length > 0 ? `(${requests.length})` : ''}
+                    </Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    style={[
+                      styles.segmentCell,
+                      requestsTab === 'sent' && { backgroundColor: MatureTones.umber.highlight },
+                    ]}
+                    onPress={() => setRequestsTab('sent')}>
+                    <Text style={[styles.segmentText, { color: requestsTab === 'sent' ? '#141218' : surface.inkMuted }]}>
+                      Sent {sentRequests.length > 0 ? `(${sentRequests.length})` : ''}
+                    </Text>
+                  </TouchableOpacity>
+                </View>
               </View>
 
               {requestsTab === 'received' ? (
                 requests.length === 0 ? (
-                  <View style={styles.emptyState}>
-                    <View style={[styles.emptyIconBg, { backgroundColor: colors.surfaceElevated }]}>
-                      <IconSymbol name="envelope.fill" size={40} color={colors.textSecondary} />
-                    </View>
-                    <Text style={[styles.emptyTitle, { color: colors.text }]}>No pending requests</Text>
-                    <Text style={[styles.emptyText, { color: colors.textSecondary }]}>
-                      You will see friend requests here
-                    </Text>
+                  <View style={[styles.brutalCard, { backgroundColor: surface.block, borderColor: surface.border, shadowColor: surface.cardSlab, padding: 26, alignItems: 'center', gap: 8 }]}>
+                    <IconSymbol name="envelope.fill" size={30} color={surface.inkDim} />
+                    <Text style={[styles.emptyTitle, { color: surface.ink }]}>No pending requests</Text>
                   </View>
                 ) : (
-                  requests.map((request) => (
-                    <View
-                      key={request._id}
-                      style={[styles.userCard, { backgroundColor: colors.surface, borderColor: colors.cardBorder }]}>
-                      {request.from.avatar ? (
-                        <Image source={{ uri: api.resolveImageUrl(request.from.avatar) }} style={styles.avatar} contentFit="cover" />
-                      ) : (
-                        <View style={[styles.avatar, { backgroundColor: colors.accent + '30' }]}>
-                          <Text style={[styles.avatarText, { color: colors.accent }]}>
-                            {request.from.username?.[0]?.toUpperCase()}
-                          </Text>
-                        </View>
-                      )}
-                      <View style={styles.userInfo}>
-                        <Text style={[styles.userName, { color: colors.text }]}>
-                          {request.from.username}
-                        </Text>
-                        <View style={styles.requestActions}>
-                          <TouchableOpacity
-                            style={[styles.actionBtn, { backgroundColor: colors.primary }]}
-                            onPress={() => respondToRequest(request._id, 'accept')}
-                            activeOpacity={0.8}>
-                            <IconSymbol name="checkmark" size={14} color="#FFF" />
-                            <Text style={styles.actionBtnText}>Accept</Text>
-                          </TouchableOpacity>
-                          <TouchableOpacity
-                            style={[styles.actionBtn, { backgroundColor: colors.surface, borderColor: colors.border, borderWidth: 1 }]}
-                            onPress={() => respondToRequest(request._id, 'decline')}
-                            activeOpacity={0.8}>
-                            <Text style={[styles.actionBtnText, { color: colors.textSecondary }]}>Decline</Text>
-                          </TouchableOpacity>
+                  <View style={[styles.brutalCard, { backgroundColor: surface.block, borderColor: surface.border, shadowColor: surface.cardSlab }]}>
+                    {requests.map((request, idx) => (
+                      <View
+                        key={request._id}
+                        style={[
+                          styles.userRowCell,
+                          idx < requests.length - 1 && { borderBottomWidth: 1.5, borderBottomColor: surface.border },
+                        ]}>
+                        {request.from.avatar ? (
+                          <Image source={{ uri: api.resolveImageUrl(request.from.avatar) }} style={styles.avatar} contentFit="cover" />
+                        ) : (
+                          <View style={[styles.avatar, { backgroundColor: MatureTones.umber.base, borderColor: surface.border, borderWidth: 1.5 }]}>
+                            <Text style={[styles.avatarText, { color: MatureTones.umber.text }]}>
+                              {request.from.username?.[0]?.toUpperCase()}
+                            </Text>
+                          </View>
+                        )}
+                        <View style={{ flex: 1, gap: 6 }}>
+                          <Text style={[styles.userName, { color: surface.ink }]}>{request.from.username}</Text>
+                          <View style={{ flexDirection: 'row', gap: 8 }}>
+                            <TouchableOpacity
+                              style={[styles.reqActionBtn, { backgroundColor: MatureTones.mineral.highlight }]}
+                              onPress={() => respondToRequest(request._id, 'accept')}>
+                              <Text style={styles.reqActionDarkText}>Accept</Text>
+                            </TouchableOpacity>
+                            <TouchableOpacity
+                              style={[styles.reqActionBtn, { backgroundColor: surface.blockRecessed, borderColor: surface.border, borderWidth: 1.5 }]}
+                              onPress={() => respondToRequest(request._id, 'decline')}>
+                              <Text style={[styles.reqActionLightText, { color: surface.inkMuted }]}>Decline</Text>
+                            </TouchableOpacity>
+                          </View>
                         </View>
                       </View>
-                    </View>
-                  ))
-                )
-              ) : (
-                sentRequests.length === 0 ? (
-                  <View style={styles.emptyState}>
-                    <View style={[styles.emptyIconBg, { backgroundColor: colors.surfaceElevated }]}>
-                      <IconSymbol name="paperplane.fill" size={40} color={colors.textSecondary} />
-                    </View>
-                    <Text style={[styles.emptyTitle, { color: colors.text }]}>No sent requests</Text>
-                    <Text style={[styles.emptyText, { color: colors.textSecondary }]}>
-                      You haven't sent any friend requests
-                    </Text>
+                    ))}
                   </View>
-                ) : (
-                  sentRequests.map((request) => (
+                )
+              ) : sentRequests.length === 0 ? (
+                <View style={[styles.brutalCard, { backgroundColor: surface.block, borderColor: surface.border, shadowColor: surface.cardSlab, padding: 26, alignItems: 'center', gap: 8 }]}>
+                  <IconSymbol name="paperplane.fill" size={30} color={surface.inkDim} />
+                  <Text style={[styles.emptyTitle, { color: surface.ink }]}>No sent requests</Text>
+                </View>
+              ) : (
+                <View style={[styles.brutalCard, { backgroundColor: surface.block, borderColor: surface.border, shadowColor: surface.cardSlab }]}>
+                  {sentRequests.map((request, idx) => (
                     <View
                       key={request._id}
-                      style={[styles.userCard, { backgroundColor: colors.surface, borderColor: colors.cardBorder }]}>
+                      style={[
+                        styles.userRowCell,
+                        idx < sentRequests.length - 1 && { borderBottomWidth: 1.5, borderBottomColor: surface.border },
+                      ]}>
                       {request.to.avatar ? (
                         <Image source={{ uri: api.resolveImageUrl(request.to.avatar) }} style={styles.avatar} contentFit="cover" />
                       ) : (
-                        <View style={[styles.avatar, { backgroundColor: colors.primary + '30' }]}>
-                          <Text style={[styles.avatarText, { color: colors.primary }]}>
+                        <View style={[styles.avatar, { backgroundColor: MatureTones.plum.base, borderColor: surface.border, borderWidth: 1.5 }]}>
+                          <Text style={[styles.avatarText, { color: MatureTones.plum.text }]}>
                             {request.to.username?.[0]?.toUpperCase()}
                           </Text>
                         </View>
                       )}
-                      <View style={styles.userInfo}>
-                        <Text style={[styles.userName, { color: colors.text }]}>
-                          {request.to.username}
-                        </Text>
-                        <Text style={[styles.userBio, { color: colors.textSecondary }]}>
-                          Pending Request
-                        </Text>
+                      <View style={{ flex: 1 }}>
+                        <Text style={[styles.userName, { color: surface.ink }]}>{request.to.username}</Text>
+                        <Text style={[styles.userBio, { color: surface.inkMuted }]}>Pending Request</Text>
                       </View>
                       <TouchableOpacity
-                        style={[styles.actionBtn, { backgroundColor: colors.surface, borderColor: colors.border, borderWidth: 1 }]}
-                        onPress={() => cancelRequest(request._id)}
-                        activeOpacity={0.8}>
-                        <Text style={[styles.actionBtnText, { color: colors.textSecondary }]}>Cancel</Text>
+                        style={[styles.reqActionBtn, { backgroundColor: surface.blockRecessed, borderColor: surface.border, borderWidth: 1.5 }]}
+                        onPress={() => cancelRequest(request._id)}>
+                        <Text style={[styles.reqActionLightText, { color: surface.inkMuted }]}>Cancel</Text>
                       </TouchableOpacity>
                     </View>
-                  ))
-                )
+                  ))}
+                </View>
               )}
             </>
           )}
+        </ScrollView>
+      )}
 
-      {/* Invite/Add Friend Modal */}
+      {/* ──── INVITE / ADD FRIEND MODAL ──── */}
       <Modal
         visible={isInviteModalVisible}
-        animationType="slide"
+        animationType="fade"
         transparent={true}
-        onRequestClose={() => setIsInviteModalVisible(false)}
-      >
+        onRequestClose={() => setIsInviteModalVisible(false)}>
         <View style={styles.modalOverlay}>
-          <View style={[styles.modalContent, { backgroundColor: colors.surface }]}>
-            <View style={styles.modalHeader}>
-              <Text style={[styles.modalTitle, { color: colors.text }]}>Invite Friends</Text>
-              <TouchableOpacity onPress={() => { setIsInviteModalVisible(false); setSearchQuery(''); setSearchResults([]); }}>
-                <IconSymbol name="xmark" size={24} color={colors.text} />
+          <View style={[styles.inviteModalCard, { backgroundColor: surface.block, borderColor: surface.border, shadowColor: surface.cardSlab }]}>
+            <View style={[styles.inviteModalHeader, { borderBottomColor: surface.border, backgroundColor: surface.deckSurface }]}>
+              <Text style={[styles.modalTitle, { color: surface.ink }]}>Invite Friends</Text>
+              <TouchableOpacity
+                onPress={() => {
+                  setIsInviteModalVisible(false);
+                  setSearchQuery('');
+                  setSearchResults([]);
+                }}>
+                <IconSymbol name="xmark" size={20} color={surface.ink} />
               </TouchableOpacity>
             </View>
 
-            <View style={[styles.searchBar, { backgroundColor: colors.surfaceElevated, borderColor: colors.border }]}>
-              <IconSymbol name="magnifyingglass" size={18} color={colors.textSecondary} />
+            <View style={[styles.inviteSearchWell, { backgroundColor: surface.blockRecessed, borderBottomColor: surface.border }]}>
+              <IconSymbol name="magnifyingglass" size={16} color={surface.inkMuted} />
               <TextInput
-                style={[styles.searchInput, { color: colors.text }]}
+                style={[styles.inviteSearchInput, { color: surface.ink }]}
                 placeholder="Search by username..."
-                placeholderTextColor={colors.textSecondary + '80'}
+                placeholderTextColor={surface.inkDim}
                 value={searchQuery}
                 onChangeText={setSearchQuery}
                 onSubmitEditing={searchUsers}
@@ -1018,92 +852,66 @@ export default function SocialScreen() {
                 autoFocus={true}
               />
               {searchQuery.length > 0 && (
-                <TouchableOpacity onPress={() => { setSearchQuery(''); setSearchResults([]); }}>
-                  <IconSymbol name="xmark.circle.fill" size={18} color={colors.textSecondary} />
+                <TouchableOpacity
+                  onPress={() => {
+                    setSearchQuery('');
+                    setSearchResults([]);
+                  }}>
+                  <IconSymbol name="xmark" size={14} color={surface.inkMuted} />
                 </TouchableOpacity>
               )}
             </View>
 
-            <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.modalScroll}>
+            <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ padding: 14, gap: 10 }}>
               {searchResults.length === 0 && searchQuery.length > 0 && !isLoading && (
-                <Text style={[styles.modalEmptyText, { color: colors.textSecondary }]}>No users found.</Text>
+                <Text style={[styles.emptyText, { color: surface.inkMuted }]}>No users found.</Text>
               )}
-              
-               {searchResults.map((user) => {
-                const isFriend = friends.some(f => f._id === user._id);
-                const sentReq = sentRequests.find(r => r.to._id === user._id);
-                const receivedReq = requests.find(r => r.from._id === user._id);
-                
+              {searchResults.map((user) => {
+                const isFriend = friends.some((f) => f._id === user._id);
+                const sentReq = sentRequests.find((r) => r.to._id === user._id);
+                const receivedReq = requests.find((r) => r.from._id === user._id);
                 return (
                   <View
                     key={user._id}
-                    style={[styles.userCard, { backgroundColor: colors.surfaceElevated, borderColor: colors.cardBorder }]}>
+                    style={[styles.searchResultRow, { backgroundColor: surface.blockElevated, borderColor: surface.border }]}>
                     {user.avatar ? (
                       <Image source={{ uri: api.resolveImageUrl(user.avatar) }} style={styles.avatar} contentFit="cover" />
                     ) : (
-                      <View style={[styles.avatar, { backgroundColor: colors.primary + '30' }]}>
-                        <Text style={[styles.avatarText, { color: colors.primary }]}>{user.username?.[0]?.toUpperCase()}</Text>
+                      <View style={[styles.avatar, { backgroundColor: MatureTones.plum.base }]}>
+                        <Text style={[styles.avatarText, { color: MatureTones.plum.text }]}>
+                          {user.username?.[0]?.toUpperCase()}
+                        </Text>
                       </View>
                     )}
-                    <View style={styles.userInfo}>
-                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                        <Text style={[styles.userName, { color: colors.text }]}>{user.username}</Text>
-                        {isFriend && (
-                          <View style={[styles.statusTag, { backgroundColor: colors.success + '20' }]}>
-                            <Text style={[styles.statusTagText, { color: colors.success }]}>FRIEND</Text>
-                          </View>
-                        )}
-                        {sentReq && (
-                          <View style={[styles.statusTag, { backgroundColor: colors.primary + '20' }]}>
-                            <Text style={[styles.statusTagText, { color: colors.primary }]}>SENT</Text>
-                          </View>
-                        )}
-                        {receivedReq && (
-                          <View style={[styles.statusTag, { backgroundColor: colors.accent + '20' }]}>
-                            <Text style={[styles.statusTagText, { color: colors.accent }]}>RECEIVED</Text>
-                          </View>
-                        )}
-                      </View>
-                      <Text style={[styles.userBio, { color: colors.textSecondary }]} numberOfLines={1}>
+                    <View style={{ flex: 1 }}>
+                      <Text style={[styles.userName, { color: surface.ink }]}>{user.username}</Text>
+                      <Text style={[styles.userBio, { color: surface.inkMuted }]} numberOfLines={1}>
                         {user.bio || 'No bio'}
                       </Text>
                     </View>
-
                     {isFriend ? (
                       <TouchableOpacity
-                        style={[styles.addFriendBtn, { backgroundColor: colors.surface, borderColor: colors.border, borderWidth: 1 }]}
-                        onPress={() => showConfirm('Remove Friend', `Are you sure you want to remove ${user.username}?`, () => removeFriend(user._id, user.username))}
-                        activeOpacity={0.8}>
-                        <IconSymbol name="person.badge.minus" size={16} color={colors.textSecondary} />
+                        style={[styles.reqActionBtn, { backgroundColor: surface.blockRecessed, borderColor: surface.border, borderWidth: 1.5 }]}
+                        onPress={() => showConfirm('Remove Friend', `Remove ${user.username}?`, () => removeFriend(user._id, user.username))}>
+                        <IconSymbol name="person.badge.minus" size={14} color={surface.inkMuted} />
                       </TouchableOpacity>
                     ) : sentReq ? (
                       <TouchableOpacity
-                        style={[styles.addFriendBtn, { backgroundColor: colors.surface, borderColor: colors.border, borderWidth: 1 }]}
-                        onPress={() => cancelRequest(sentReq._id)}
-                        activeOpacity={0.8}>
-                        <IconSymbol name="xmark" size={16} color={colors.textSecondary} />
+                        style={[styles.reqActionBtn, { backgroundColor: surface.blockRecessed, borderColor: surface.border, borderWidth: 1.5 }]}
+                        onPress={() => cancelRequest(sentReq._id)}>
+                        <IconSymbol name="xmark" size={14} color={surface.inkMuted} />
                       </TouchableOpacity>
                     ) : receivedReq ? (
-                      <View style={{ flexDirection: 'row', gap: 4 }}>
-                        <TouchableOpacity
-                          style={[styles.addFriendBtnMini, { backgroundColor: colors.primary }]}
-                          onPress={() => respondToRequest(receivedReq._id, 'accept')}
-                          activeOpacity={0.8}>
-                          <IconSymbol name="checkmark" size={12} color="#FFF" />
-                        </TouchableOpacity>
-                        <TouchableOpacity
-                          style={[styles.addFriendBtnMini, { backgroundColor: colors.surface, borderColor: colors.border, borderWidth: 1 }]}
-                          onPress={() => respondToRequest(receivedReq._id, 'decline')}
-                          activeOpacity={0.8}>
-                          <IconSymbol name="xmark" size={12} color={colors.textSecondary} />
-                        </TouchableOpacity>
-                      </View>
+                      <TouchableOpacity
+                        style={[styles.reqActionBtn, { backgroundColor: MatureTones.mineral.highlight }]}
+                        onPress={() => respondToRequest(receivedReq._id, 'accept')}>
+                        <IconSymbol name="checkmark" size={14} color="#141218" />
+                      </TouchableOpacity>
                     ) : (
                       <TouchableOpacity
-                        style={[styles.addFriendBtn, { backgroundColor: colors.primary }]}
-                        onPress={() => sendRequest(user._id)}
-                        activeOpacity={0.8}>
-                        <IconSymbol name="person.badge.plus" size={16} color="#FFF" />
+                        style={[styles.reqActionBtn, { backgroundColor: MatureTones.plum.highlight }]}
+                        onPress={() => sendRequest(user._id)}>
+                        <IconSymbol name="person.badge.plus" size={14} color="#fff5ff" />
                       </TouchableOpacity>
                     )}
                   </View>
@@ -1119,351 +927,166 @@ export default function SocialScreen() {
         title={confirmConfig?.title || ''}
         message={confirmConfig?.message || ''}
         onConfirm={() => {
-          confirmConfig?.onConfirm();
           setIsConfirmVisible(false);
+          confirmConfig?.onConfirm();
         }}
         onCancel={() => setIsConfirmVisible(false)}
       />
-        </ScrollView>
-      )}
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
   container: { flex: 1 },
-  center: { flex: 1, justifyContent: 'center', alignItems: 'center' },
-  fixedHeader: {
-    paddingTop: Spacing.xs,
-    backgroundColor: 'transparent',
-  },
-  pageTitle: { fontSize: 28, fontWeight: '800', letterSpacing: -0.5 },
-  inviteBtn: {
-    width: 44,
-    height: 44,
-    borderRadius: BorderRadius.lg,
-    justifyContent: 'center',
-    alignItems: 'center',
-    ...Shadows.sm,
-  },
-  header: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingHorizontal: Spacing.lg,
-    paddingVertical: Spacing.md,
-  },
-  tabBar: {
-    borderBottomWidth: 1,
-    height: 52,
-  },
-  tabBarContainer: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    paddingHorizontal: Spacing.lg,
-    flexGrow: 1,
-    alignItems: 'center',
-  },
-  tabItem: {
-    paddingVertical: 14,
-    alignItems: 'center',
-    justifyContent: 'center',
-    position: 'relative',
-    flex: 1,
-  },
-  tabLabel: {
-    fontSize: 13,
-    fontWeight: '700',
-  },
-  activeIndicator: {
-    position: 'absolute',
-    bottom: -1,
+  unauthCenter: { flex: 1, justifyContent: 'center', paddingHorizontal: Spacing.lg, maxWidth: 460, width: '100%', alignSelf: 'center' },
+
+  // Header Bento Box
+  headerOuterWrapper: {
+    maxWidth: 900,
     width: '100%',
-    height: 3,
-    borderRadius: 2,
-  },
-  tabCounter: {
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    borderRadius: BorderRadius.full,
-    minWidth: 16,
-    alignItems: 'center',
-  },
-  tabCounterText: {
-    color: '#FFF',
-    fontSize: 9,
-    fontWeight: '900',
-  },
-  content: { paddingHorizontal: Spacing.lg, paddingTop: Spacing.md, paddingBottom: 100 },
-
-  // ─── Activity Feed Styles ───
-  feedSectionHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: Spacing.md, marginTop: Spacing.xs },
-  feedSectionTitle: { fontSize: 10, fontWeight: '900', letterSpacing: 1.5 },
-  feedCountBadge: { fontSize: 11, fontWeight: '800', paddingHorizontal: 8, paddingVertical: 2, borderRadius: BorderRadius.full },
-  actEmptyIconWrap: { width: 88, height: 88, borderRadius: BorderRadius.xl, justifyContent: 'center', alignItems: 'center', marginBottom: Spacing.md, borderWidth: 1 },
-
-  // Activity card shell
-  actCard: {
-    flexDirection: 'row',
-    borderRadius: BorderRadius.xl,
-    marginBottom: 12,
-    borderWidth: 1,
-    overflow: 'hidden',
-    ...Shadows.sm,
-  },
-  actStrip: { width: 3, flexShrink: 0 },
-  actBody: { flex: 1, padding: Spacing.md },
-  actHeader: { flexDirection: 'row', alignItems: 'flex-start', gap: 10, marginBottom: 12 },
-  feedAvatar: { width: 38, height: 38, borderRadius: 19, justifyContent: 'center', alignItems: 'center' },
-  feedAvatarText: { fontSize: 15, fontWeight: '800' },
-  actUsername: { fontSize: 14, fontWeight: '800', letterSpacing: -0.2 },
-  actSubline: { fontSize: 12, marginTop: 1, fontWeight: '500' },
-  actTime: { fontSize: 11, fontWeight: '500', marginTop: 2 },
-  actTitle: { fontSize: 14, fontWeight: '800', letterSpacing: -0.2 },
-  actTypePill: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 7, paddingVertical: 3, borderRadius: BorderRadius.full },
-  actTypeLabel: { fontSize: 9, fontWeight: '900', letterSpacing: 0.8 },
-
-  // Review card
-  reviewBanner: { height: 160, borderRadius: BorderRadius.lg, overflow: 'hidden', justifyContent: 'flex-end' },
-  reviewBannerContent: { padding: 12 },
-  starsRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 4 },
-  ratingNum: { fontSize: 11, fontWeight: '800', color: '#FBBF24', marginLeft: 4 },
-  reviewBannerTitle: { fontSize: 16, fontWeight: '900', color: '#FFF', letterSpacing: -0.3, marginBottom: 3 },
-  reviewBannerQuote: { fontSize: 12, color: 'rgba(255,255,255,0.75)', fontStyle: 'italic', lineHeight: 17 },
-
-  // Progress card
-  progressStoryRow: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 10, borderRadius: BorderRadius.lg },
-  progressCover: { width: 50, height: 70, borderRadius: BorderRadius.md },
-  progressInfo: { flex: 1 },
-  progressChText: { fontSize: 11, fontWeight: '600' },
-  progressBarTrack: { height: 3, borderRadius: 2, backgroundColor: 'rgba(148,163,184,0.15)', marginTop: 8, overflow: 'hidden' },
-  progressBarFill: { height: '100%', borderRadius: 2 },
-  feedProgressMeta: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 4 },
-  feedStatusPill: { paddingHorizontal: 8, paddingVertical: 2, borderRadius: BorderRadius.full },
-  feedStatusText: { fontSize: 10, fontWeight: '800' },
-  feedChapter: { fontSize: 12, fontWeight: '600' },
-
-  // Recommendation card
-  recoStoryRow: { flexDirection: 'row', gap: 12, alignItems: 'flex-start' },
-  recoCover: { width: 80, height: 110, borderRadius: BorderRadius.md },
-  recoInfo: { flex: 1, gap: 5 },
-  mustReadBadge: { flexDirection: 'row', alignItems: 'center', gap: 4, alignSelf: 'flex-start', paddingHorizontal: 7, paddingVertical: 3, borderRadius: BorderRadius.full, borderWidth: 1 },
-  mustReadText: { fontSize: 9, fontWeight: '900', letterSpacing: 0.5 },
-  recoQuoteBox: { marginTop: 4, padding: 9, borderRadius: BorderRadius.md, borderWidth: 1 },
-  recoQuoteText: { fontSize: 12, lineHeight: 17, fontStyle: 'italic' },
-
-  // Grouped (bulk update) card
-  groupGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
-  groupGridCell: { width: '47.5%', aspectRatio: 0.75, borderRadius: BorderRadius.md, overflow: 'hidden', justifyContent: 'flex-end' },
-  groupCellLabel: { padding: 6 },
-  groupCellTitle: { fontSize: 11, fontWeight: '800', color: '#FFF', lineHeight: 14, marginBottom: 2 },
-  groupCellCh: { fontSize: 10, fontWeight: '700' },
-  moreActivityBtn: { width: '100%', paddingVertical: Spacing.sm, flexDirection: 'row', alignItems: 'center', justifyContent: 'center' },
-  moreActivityText: { fontSize: 12, fontWeight: '700' },
-
-  // Collection card
-  collectionRowCard: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 12, borderRadius: BorderRadius.lg, borderWidth: 1 },
-  collIconBg: { width: 42, height: 42, borderRadius: BorderRadius.md, justifyContent: 'center', alignItems: 'center' },
-
-  // Dev Log card
-  devLogCard: {
-    borderRadius: BorderRadius.xl,
-    padding: Spacing.lg,
-    marginBottom: 12,
-    overflow: 'hidden',
-    borderWidth: 1,
-    ...Shadows.md,
-  },
-  devLogGlow: { position: 'absolute', top: -30, right: -30, width: 80, height: 80, borderRadius: 40, opacity: 0.08 },
-  devLogBadge: { flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 9, paddingVertical: 4, borderRadius: BorderRadius.full },
-  devLogBadgeText: { color: '#FFF', fontSize: 9, fontWeight: '900', letterSpacing: 0.5 },
-  devLogDate: { fontSize: 11, fontWeight: '600' },
-  devLogTitle: { fontSize: 18, fontWeight: '900', letterSpacing: -0.4, marginBottom: 6 },
-  devLogSnippet: { fontSize: 13, lineHeight: 18, marginBottom: 14 },
-  devLogFooter: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingTop: 10, borderTopWidth: 1 },
-  viewDevLogText: { fontSize: 12, fontWeight: '700' },
-
-  dateSeparator: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginTop: Spacing.lg,
-    marginBottom: Spacing.md,
-    gap: Spacing.md,
-  },
-  dateSeparatorLine: {
-    flex: 1,
-    height: 1,
-    backgroundColor: 'rgba(148, 163, 184, 0.1)',
-  },
-  dateSeparatorLabel: {
-    fontSize: 10,
-    fontWeight: '900',
-    letterSpacing: 1.5,
-  },
-
-  meBadge: {
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    borderRadius: 4,
-    borderWidth: 0.5,
-    borderColor: 'transparent',
-  },
-  meBadgeText: {
-    fontSize: 9,
-    fontWeight: '900',
-    letterSpacing: 0.5,
-  },
-  feedReviewText: { fontSize: 13, lineHeight: 19, fontStyle: 'italic', marginTop: 4 },
-  // kept for legacy compat
-  feedStoryCard: { borderRadius: BorderRadius.md, overflow: 'hidden' },
-  feedStoryCover: { width: '100%', height: 160, borderRadius: BorderRadius.sm },
-  feedStoryInfo: { padding: Spacing.sm, gap: 4 },
-  feedStoryTitle: { fontSize: 16, fontWeight: '800' },
-  feedStoryAuthor: { fontSize: 12, fontWeight: '500', color: '#94A3B8', marginBottom: 2 },
-  feedStoryRow: { flexDirection: 'row', borderRadius: BorderRadius.md, padding: Spacing.sm, gap: Spacing.md, alignItems: 'center' },
-  feedStoryThumb: { width: 60, height: 85, borderRadius: BorderRadius.md },
-  feedStoryThumbSmall: { width: '100%', aspectRatio: 0.7, borderRadius: BorderRadius.sm },
-  feedStoryTitleSmall: { fontSize: 13, fontWeight: '800' },
-  feedChapterSmall: { fontSize: 11, fontWeight: '700', marginTop: 1 },
-  typeBadge: { paddingHorizontal: 8, paddingVertical: 2, borderRadius: 4 },
-  typeText: { fontSize: 10, fontWeight: '800' },
-  feedUserName: { fontSize: 14, fontWeight: '700' },
-  feedAction: { fontSize: 12 },
-  feedTime: { fontSize: 11 },
-  feedCard: { padding: Spacing.md, borderRadius: BorderRadius.lg, marginBottom: Spacing.md, borderWidth: 1, overflow: 'hidden' },
-  recoHighlightCard: { borderWidth: 1.5, shadowColor: '#F59E0B', shadowOffset: { width: 0, height: 0 }, shadowOpacity: 0.2, shadowRadius: 10, elevation: 5 },
-  feedHeader: { flexDirection: 'row', alignItems: 'center', gap: Spacing.sm, marginBottom: Spacing.sm },
-  groupedContainer: { marginTop: Spacing.xs, flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between' },
-  groupedStoryRow: { width: '48%', padding: 4, borderRadius: BorderRadius.md, marginBottom: Spacing.sm },
-  feedRecoMessage: { marginTop: 8, padding: 10, borderRadius: BorderRadius.sm, borderWidth: 1, borderStyle: 'dashed', borderColor: 'rgba(245, 158, 11, 0.4)' },
-
-
-
-  // --- User Cards ---
-  userCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    padding: Spacing.md,
-    borderRadius: BorderRadius.lg,
-    marginBottom: Spacing.sm,
-    borderWidth: 1,
-  },
-  avatar: { width: 48, height: 48, borderRadius: BorderRadius.full, justifyContent: 'center', alignItems: 'center' },
-  avatarText: { fontSize: 20, fontWeight: '800' },
-  userInfo: { flex: 1, marginLeft: Spacing.md },
-  userName: { fontSize: 15, fontWeight: '700' },
-  userBio: { fontSize: 12, marginTop: 2, fontWeight: '500' },
-  requestActions: { flexDirection: 'row', gap: Spacing.sm, marginTop: Spacing.sm },
-  actionBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: 14,
-    paddingVertical: 7,
-    borderRadius: BorderRadius.md,
-  },
-  actionBtnText: { color: '#FFF', fontSize: 12, fontWeight: '700' },
-  searchBar: {
-    flexDirection: 'row',
-    alignItems: 'center',
+    alignSelf: 'center',
     paddingHorizontal: Spacing.md,
-    paddingVertical: 12,
-    borderRadius: BorderRadius.lg,
-    borderWidth: 1,
-    gap: Spacing.sm,
-    marginBottom: Spacing.md,
+    paddingTop: 8,
+    paddingBottom: 6,
   },
-  searchInput: { flex: 1, fontSize: 15 },
-  modalOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'flex-end' },
-  modalContent: { height: '80%', borderTopLeftRadius: BorderRadius.xl, borderTopRightRadius: BorderRadius.xl, padding: Spacing.lg },
-  modalHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: Spacing.lg },
-  modalTitle: { fontSize: 24, fontWeight: '800' },
-  modalScroll: { paddingBottom: 40 },
-  modalEmptyText: { textAlign: 'center', marginTop: 40, fontSize: 14 },
-  friendsHeader: { marginBottom: Spacing.md, paddingHorizontal: 4 },
-  friendsCountText: { fontSize: 13, fontWeight: '700', textTransform: 'uppercase', letterSpacing: 0.5 },
-  newBadge: { paddingHorizontal: 6, paddingVertical: 1.5, borderRadius: 4 },
-  newBadgeText: { color: '#FFF', fontSize: 8, fontWeight: '900' },
-  addFriendBtn: {
-    width: 40,
-    height: 40,
-    borderRadius: BorderRadius.full,
-    justifyContent: 'center',
-    alignItems: 'center',
-    ...Shadows.sm,
+  brutalHeaderBox: {
+    borderRadius: 16,
+    borderWidth: 1.5,
+    overflow: 'hidden',
+    shadowOffset: { width: 3, height: 4 },
+    shadowOpacity: 1,
+    shadowRadius: 0,
+    elevation: 6,
   },
-  emptyState: { alignItems: 'center', paddingTop: 60, paddingHorizontal: Spacing.xl },
-  emptyIconBg: {
-    width: 80,
-    height: 80,
-    borderRadius: BorderRadius.xl,
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginBottom: Spacing.md,
-  },
-  emptyTitle: { fontSize: 18, fontWeight: '700', marginBottom: 6 },
-  emptyText: { fontSize: 14, textAlign: 'center', lineHeight: 20 },
-  emptyBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: Spacing.lg,
-    paddingVertical: 10,
-    borderRadius: BorderRadius.md,
-    marginTop: Spacing.lg,
-    ...Shadows.sm,
-  },
-  emptyBtnText: { color: '#FFF', fontWeight: '700', fontSize: 14 },
-  segmentedControl: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    padding: 6,
-    borderRadius: BorderRadius.lg,
-    borderWidth: 1,
-    marginBottom: Spacing.md,
-  },
-  segmentBtn: {
+  brutalHeaderBand: { flexDirection: 'row', borderBottomWidth: 1.5, minHeight: 54 },
+  headerTitleCell: {
     flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 16,
+    borderRightWidth: 1.5,
+  },
+  pageTitle: { fontSize: 22, fontWeight: '900', letterSpacing: -0.5 },
+  countTag: { paddingHorizontal: 9, paddingVertical: 3, borderRadius: 7, borderWidth: 1.5 },
+  countTagText: { fontSize: 10, fontWeight: '900' },
+  inviteCell: { width: 84, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5 },
+  inviteCellText: { color: '#141218', fontSize: 12, fontWeight: '900' },
+  tabsBand: { flexDirection: 'row', height: 42 },
+  tabCell: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 },
+  tabLabel: { fontSize: 12, fontWeight: '900' },
+  tabCounter: { paddingHorizontal: 6, paddingVertical: 1.5, borderRadius: 5 },
+  tabCounterText: { color: '#fff5ff', fontSize: 9.5, fontWeight: '900' },
+
+  // Feed Content
+  content: {
+    maxWidth: 900,
+    width: '100%',
+    alignSelf: 'center',
+    paddingHorizontal: Spacing.md,
+    paddingTop: 8,
+    paddingBottom: 100,
+    gap: 12,
+  },
+  brutalCard: {
+    borderRadius: 16,
+    borderWidth: 1.5,
+    overflow: 'hidden',
+    shadowOffset: { width: 3, height: 4 },
+    shadowOpacity: 1,
+    shadowRadius: 0,
+    elevation: 5,
+  },
+  actHeaderCell: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingHorizontal: 14,
     paddingVertical: 10,
+    borderBottomWidth: 1.5,
+  },
+  feedAvatar: {
+    width: 36,
+    height: 36,
+    borderRadius: 9,
     alignItems: 'center',
-    borderRadius: BorderRadius.md,
-  },
-  segmentBtnText: {
-    fontSize: 13,
-    fontWeight: '700',
-  },
-  removeFriendMiniBtn: {
-    width: 32,
-    height: 32,
-    borderRadius: BorderRadius.sm,
-    borderWidth: 1,
     justifyContent: 'center',
-    alignItems: 'center',
-    marginRight: Spacing.sm,
   },
-  statusTag: {
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    borderRadius: 4,
+  feedAvatarText: { fontSize: 14, fontWeight: '900' },
+  actUsername: { fontSize: 14, fontWeight: '900' },
+  meTag: { paddingHorizontal: 6, paddingVertical: 1.5, borderRadius: 4, borderWidth: 1 },
+  meTagText: { fontSize: 8.5, fontWeight: '900' },
+  actTypeTag: { alignSelf: 'flex-start', paddingHorizontal: 6, paddingVertical: 2, borderRadius: 4, marginTop: 2 },
+  actTypeLabel: { fontSize: 8.5, fontWeight: '900', letterSpacing: 0.5 },
+  actSubline: { fontSize: 12, fontWeight: '600' },
+  actTime: { fontSize: 11, fontWeight: '700' },
+
+  splitStoryBody: { flexDirection: 'row', minHeight: 112 },
+  splitPosterCell: { width: 84, borderRightWidth: 1.5, alignItems: 'center', justifyContent: 'center' },
+  splitInfoCell: { flex: 1, padding: 12, justifyContent: 'center', gap: 5 },
+  miniMetaTag: { paddingHorizontal: 6, paddingVertical: 2, borderRadius: 4, fontSize: 9, fontWeight: '900' },
+  storyCardTitle: { fontSize: 15, fontWeight: '900' },
+  quoteText: { fontSize: 12, fontStyle: 'italic', lineHeight: 17 },
+
+  progressStoryRow: { flexDirection: 'row', alignItems: 'center', padding: 12, gap: 12 },
+  progressCoverBox: { width: 52, height: 72, borderRadius: 8, borderWidth: 1.5, overflow: 'hidden', alignItems: 'center', justifyContent: 'center' },
+  collIconTile: { width: 48, height: 48, borderRadius: 10, borderWidth: 1.5, alignItems: 'center', justifyContent: 'center' },
+  progressInfo: { flex: 1, gap: 4 },
+  statusChip: { paddingHorizontal: 7, paddingVertical: 2, borderRadius: 5, borderWidth: 1 },
+  statusChipText: { fontSize: 9.5, fontWeight: '900' },
+  chText: { fontSize: 11.5, fontWeight: '700' },
+  progressTrack: { height: 5, borderRadius: 3, overflow: 'hidden', marginTop: 2 },
+  progressFill: { height: '100%' },
+
+  // Grouped grid
+  groupGrid: { flexDirection: 'row', flexWrap: 'wrap', padding: 10, gap: 8 },
+  groupGridCell: { width: '48.5%', height: 150, borderRadius: 10, borderWidth: 1.5, overflow: 'hidden' },
+  groupCellFooter: { padding: 7, borderTopWidth: 1.5, gap: 1 },
+  groupCellTitle: { fontSize: 11.5, fontWeight: '900' },
+  groupCellCh: { fontSize: 10, fontWeight: '800' },
+  moreActivityBtn: { paddingVertical: 10, alignItems: 'center', borderTopWidth: 1.5 },
+  moreActivityText: { fontSize: 12, fontWeight: '900' },
+
+  dateSeparator: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 4 },
+  dateSeparatorLabel: { fontSize: 10, fontWeight: '900', letterSpacing: 1 },
+  dateSeparatorLine: { flex: 1, height: 1.5 },
+
+  // Friends & Requests
+  userRowCell: { flexDirection: 'row', alignItems: 'center', padding: 14, gap: 12 },
+  avatar: { width: 44, height: 44, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
+  avatarText: { fontSize: 16, fontWeight: '900' },
+  userName: { fontSize: 14.5, fontWeight: '900' },
+  userBio: { fontSize: 12, fontWeight: '600' },
+  removeMiniBtn: { width: 32, height: 32, borderRadius: 8, borderWidth: 1.5, alignItems: 'center', justifyContent: 'center' },
+
+  segmentedRow: { flexDirection: 'row', height: 42 },
+  segmentCell: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+  segmentText: { fontSize: 12.5, fontWeight: '900' },
+  reqActionBtn: { paddingHorizontal: 14, paddingVertical: 7, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
+  reqActionDarkText: { color: '#141218', fontSize: 12, fontWeight: '900' },
+  reqActionLightText: { fontSize: 12, fontWeight: '800' },
+
+  emptyTitle: { fontSize: 17, fontWeight: '900' },
+  emptyText: { fontSize: 13, textAlign: 'center', lineHeight: 19 },
+  emptyBtn: { marginTop: 6, paddingHorizontal: 16, paddingVertical: 10, borderRadius: 10 },
+  emptyBtnText: { color: '#fff5ff', fontSize: 13, fontWeight: '900' },
+
+  // Invite Modal
+  modalOverlay: { flex: 1, backgroundColor: 'rgba(10, 9, 13, 0.85)', justifyContent: 'center', alignItems: 'center', padding: Spacing.lg },
+  inviteModalCard: {
+    width: '100%',
+    maxWidth: 460,
+    maxHeight: '80%',
+    borderRadius: 16,
+    borderWidth: 1.5,
+    overflow: 'hidden',
+    shadowOffset: { width: 4, height: 5 },
+    shadowOpacity: 1,
+    shadowRadius: 0,
   },
-  statusTagText: {
-    fontSize: 8,
-    fontWeight: '800',
-  },
-  addFriendBtnMini: {
-    width: 32,
-    height: 32,
-    borderRadius: BorderRadius.full,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  confirmOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'center', alignItems: 'center', padding: Spacing.xl },
-  confirmContent: { width: '100%', borderRadius: BorderRadius.xl, padding: Spacing.xl },
-  confirmTitle: { fontSize: 18, fontWeight: '800', marginBottom: Spacing.sm },
-  confirmMessage: { fontSize: 14, lineHeight: 20, marginBottom: Spacing.xl },
-  confirmActions: { flexDirection: 'row', justifyContent: 'flex-end', gap: Spacing.md },
-  confirmBtn: { paddingHorizontal: 16, paddingVertical: 10, borderRadius: BorderRadius.md },
-  confirmBtnDestructive: { borderRadius: BorderRadius.md },
-  confirmBtnText: { fontSize: 14, fontWeight: '600' },
-  confirmBtnTextMain: { color: '#FFF', fontSize: 14, fontWeight: '700' },
+  inviteModalHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', padding: 16, borderBottomWidth: 1.5 },
+  modalTitle: { fontSize: 18, fontWeight: '900' },
+  inviteSearchWell: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 14, height: 46, borderBottomWidth: 1.5 },
+  inviteSearchInput: { flex: 1, fontSize: 14, fontWeight: '600', height: '100%' },
+  searchResultRow: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 10, borderRadius: 12, borderWidth: 1.5 },
 });

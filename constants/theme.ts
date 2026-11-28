@@ -205,6 +205,7 @@ export const Bento = {
     blockRecessed: '#251B2A',
     border: '#4d4351',          // Classy / Grey Friends structural border
     borderStrong: '#695970',
+    cardSlab: '#0D0910',        // Hard offset shadow slab
     ink: '#fff5ff',             // Natural Palette warm white
     inkMuted: '#b3a7b8',        // Classy / Dust Palette lavender-grey
     inkDim: '#8D7E94',
@@ -220,6 +221,7 @@ export const Bento = {
     blockRecessed: '#EDE4F2',
     border: '#D6C8DF',
     borderStrong: '#B592C4',
+    cardSlab: '#CFC3D9',
     ink: '#211825',
     inkMuted: '#4d4351',
     inkDim: '#7E6F85',
