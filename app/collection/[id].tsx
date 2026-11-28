@@ -15,6 +15,8 @@ import {
   StatusBar,
 } from 'react-native';
 import DraggableFlatList, { ScaleDecorator, RenderItemParams } from 'react-native-draggable-flatlist';
+import { FacetedMediaCard, facetStyles } from '@/components/ui/faceted-media-card';
+import { getMatureTone } from '@/constants/theme';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -86,107 +88,67 @@ export default function CollectionDetailScreen() {
   const renderRankedStoryItem = ({ item: story, drag, isActive, getIndex }: RenderItemParams<any>) => {
     const index = getIndex() ?? 0;
     const userProg = userProgressMap[story._id];
-    const sColor = (userProg && StatusColors[userProg.status]) || colors.primary;
+    const tone = getMatureTone(userProg?.status);
 
     return (
       <ScaleDecorator>
-        <View
-          style={[
-            styles.libListCard,
-            { borderColor: colors.border + '20' },
-            isActive && {
-              shadowColor: '#000',
-              shadowOpacity: 0.4,
-              shadowRadius: 10,
-              shadowOffset: { width: 0, height: 6 },
-              elevation: 8,
-            },
-          ]}
-        >
-          {/* Full-bleed cover background */}
-          {story.coverImage ? (
-            <Image
-              source={{ uri: api.resolveImageUrl(story.coverImage) }}
-              style={[StyleSheet.absoluteFillObject, { width: '100%', height: '100%' }]}
-              contentFit="cover"
-              blurRadius={1}
-            />
-          ) : (
-            <View style={[StyleSheet.absoluteFillObject, { backgroundColor: colors.surfaceElevated }]} />
-          )}
-
-          {/* Cinematic gradient */}
-          <LinearGradient
-            colors={['rgba(0,0,0,0.15)', 'rgba(0,0,0,0.55)', 'rgba(0,0,0,0.92)']}
-            start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }}
-            style={[StyleSheet.absoluteFillObject, { width: '100%', height: '100%' }]}
-          />
-
-          {/* Content overlay */}
-          <View style={styles.libListOverlay}>
-            {/* Rank Badge */}
-            <View style={[styles.rankBadge, { backgroundColor: colors.primary }]}>
-              <Text style={styles.rankBadgeText}>#{index + 1}</Text>
+        <FacetedMediaCard
+          coverUri={story.coverImage ? api.resolveImageUrl(story.coverImage) : undefined}
+          tone={tone}
+          style={[{ marginHorizontal: Spacing.lg }, isActive && facetStyles.activeLift]}
+          leading={
+            <View style={[facetStyles.rankBadge, { backgroundColor: tone.highlight }]}>
+              <Text style={facetStyles.rankBadgeText}>#{index + 1}</Text>
             </View>
-
-            {/* Cover thumbnail */}
-            <View style={styles.libListLeft}>
-              {story.coverImage ? (
-                <Image source={{ uri: api.resolveImageUrl(story.coverImage) }} style={styles.libListThumb} contentFit="cover" />
-              ) : (
-                <View style={[styles.libListThumb, { backgroundColor: 'rgba(255,255,255,0.1)', justifyContent: 'center', alignItems: 'center' }]}>
-                  <IconSymbol name="book.fill" size={20} color="rgba(255,255,255,0.5)" />
-                </View>
-              )}
-              <View style={[styles.libListThumbAccent, { backgroundColor: sColor }]} />
-            </View>
-
-            {/* Text info */}
-            <TouchableOpacity
-              style={styles.libListInfo}
-              onPress={() => router.push(`/story/${story._id}` as any)}
-              activeOpacity={0.8}
-            >
-              <Text style={styles.libListTitle} numberOfLines={1}>{story.title}</Text>
-              <Text style={styles.libListAuthor} numberOfLines={1}>
-                {story.author || (story.type || 'Story')}
-              </Text>
-              <View style={styles.libListMeta}>
-                <View style={[styles.libListStatusPill, { backgroundColor: sColor + '50' }]}>
-                  <Text style={styles.libListStatusText}>{(userProg?.status || 'NOT IN LIBRARY').toUpperCase()}</Text>
-                </View>
+          }
+          badges={
+            userProg?.isFavorite ? (
+              <View style={[facetStyles.badge, { backgroundColor: tone.accent }]}>
+                <IconSymbol name="heart.fill" size={10} color="#C85A6A" />
               </View>
-            </TouchableOpacity>
-
-            {/* Remove + Drag Handle */}
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-              {isOwner && (
-                <TouchableOpacity
-                  style={[styles.libListPlusBtn, { backgroundColor: 'rgba(239, 68, 68, 0.2)', borderColor: 'rgba(239, 68, 68, 0.4)', width: 30, height: 30 }]}
-                  onPress={() => handleRemoveFromCollection(story._id)}
-                >
-                  <IconSymbol name="minus" size={14} color="#EF4444" />
-                </TouchableOpacity>
-              )}
-
+            ) : undefined
+          }
+        >
               <TouchableOpacity
-                onLongPress={drag}
-                disabled={isActive}
-                delayLongPress={150}
-                style={{ paddingHorizontal: 8, paddingVertical: 12 }}
+                style={facetStyles.info}
+                onPress={() => router.push(`/story/${story._id}` as any)}
+                activeOpacity={0.8}
               >
-                <IconSymbol name="line.3.horizontal" size={18} color={isActive ? '#FFF' : 'rgba(255,255,255,0.6)'} />
+                <Text style={facetStyles.title} numberOfLines={1}>{story.title}</Text>
+                <Text style={facetStyles.author} numberOfLines={1}>
+                  {story.author || (story.type || 'Story')}
+                </Text>
+                <View style={facetStyles.meta}>
+                  <View style={[facetStyles.statusPill, { backgroundColor: tone.accent }]}>
+                    <View style={[facetStyles.statusDot, { backgroundColor: tone.highlight }]} />
+                    <Text style={[facetStyles.statusText, { color: tone.text }]} numberOfLines={1}>
+                      {(userProg?.status || 'NOT IN LIBRARY').toUpperCase()}
+                    </Text>
+                  </View>
+                </View>
               </TouchableOpacity>
-            </View>
-          </View>
 
-          {/* Badges */}
-          {userProg?.isFavorite && (
-            <View style={styles.libListFavBadge}>
-              <IconSymbol name="heart.fill" size={10} color="#EF4444" />
-            </View>
-          )}
-        </View>
+              {/* Remove + Drag Handle */}
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                {isOwner && (
+                  <TouchableOpacity
+                    style={[facetStyles.actionBtn, { width: 30, height: 30, backgroundColor: '#331D23' }]}
+                    onPress={() => handleRemoveFromCollection(story._id)}
+                  >
+                    <IconSymbol name="minus" size={14} color="#C85A6A" />
+                  </TouchableOpacity>
+                )}
+
+                <TouchableOpacity
+                  onLongPress={drag}
+                  disabled={isActive}
+                  delayLongPress={150}
+                  style={{ paddingHorizontal: 6, paddingVertical: 12 }}
+                >
+                  <IconSymbol name="line.3.horizontal" size={18} color={isActive ? tone.highlight : tone.text} />
+                </TouchableOpacity>
+              </View>
+        </FacetedMediaCard>
       </ScaleDecorator>
     );
   };
@@ -203,9 +165,9 @@ export default function CollectionDetailScreen() {
         api.getCollection(id),
         api.getMyProgress().catch(() => [])
       ]);
-      
+
       setCollection(collData);
-      
+
       // Create a map of storyId -> progress for quick lookup
       const progMap: Record<string, any> = {};
       progData.forEach((p: any) => {
@@ -313,8 +275,8 @@ export default function CollectionDetailScreen() {
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}>
       <StatusBar barStyle="light-content" translucent backgroundColor="transparent" />
-      <ScrollView 
-        showsVerticalScrollIndicator={false} 
+      <ScrollView
+        showsVerticalScrollIndicator={false}
         contentContainerStyle={styles.scrollContent}
         stickyHeaderIndices={[1]}
         style={isRankedMode ? { flexGrow: 0 } : undefined}
@@ -344,7 +306,7 @@ export default function CollectionDetailScreen() {
             <TouchableOpacity style={[styles.headerCircleBtn, { backgroundColor: colors.surface + '80' }]} onPress={() => router.back()}>
               <IconSymbol name="arrow.left" size={20} color={colors.text} />
             </TouchableOpacity>
-            
+
             <View style={{ flexDirection: 'row', gap: 10 }}>
               {isOwner ? (
                 <>
@@ -391,9 +353,9 @@ export default function CollectionDetailScreen() {
           <View style={styles.heroInfoContent}>
             {/* Theme Glow Accent */}
             <View style={[styles.glowAccent, { backgroundColor: collection.color || colors.primary }]} />
-            
+
             <Text style={[styles.heroName, { color: colors.text }]}>{collection.name}</Text>
-            
+
             {collection.description ? (
               <Text style={[styles.heroDescription, { color: colors.textSecondary }]}>
                 {collection.description}
@@ -428,8 +390,8 @@ export default function CollectionDetailScreen() {
         <View style={[styles.stickyToolbar, { backgroundColor: colors.background + 'CC' }]}>
           <View style={styles.toolbarContent}>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-              <TouchableOpacity 
-                style={[styles.minimalControl, { borderColor: colors.border }, isRankedMode && { opacity: 0.4 }]} 
+              <TouchableOpacity
+                style={[styles.minimalControl, { borderColor: colors.border }, isRankedMode && { opacity: 0.4 }]}
                 onPress={isRankedMode ? undefined : toggleSort}
                 activeOpacity={isRankedMode ? 1 : 0.7}
               >
@@ -475,147 +437,121 @@ export default function CollectionDetailScreen() {
 
         {/* Stories list follows header directly */}
         {!isRankedMode && (
-        <View style={{ paddingBottom: 40 }}>
-          {sortedStories.length === 0 ? (
-            <View style={styles.empty}>
-              <View style={[styles.emptyIcon, { backgroundColor: colors.surfaceElevated }]}>
-                <IconSymbol name="folder.fill" size={40} color={colors.textSecondary} />
-              </View>
-              <Text style={[styles.emptyTitle, { color: colors.text }]}>
-                Your collection is empty
-              </Text>
-              <Text style={[styles.emptyText, { color: colors.textSecondary }]}>
-                Tap the "Add Stories" button to start organizing your manga.
-              </Text>
-            </View>
-          ) : (
-          sortedStories.map((story: any) => {
-            const userProg = userProgressMap[story._id];
-            const sColor = (userProg && StatusColors[userProg.status]) || colors.primary;
-
-            return (
-              <TouchableOpacity
-                key={story._id}
-                style={[styles.libListCard, { borderColor: colors.border + '20' }]}
-                onPress={() => router.push(`/story/${story._id}` as any)}
-                activeOpacity={0.8}>
-
-                {/* Full-bleed cover background */}
-                {story.coverImage ? (
-                  <Image
-                    source={{ uri: api.resolveImageUrl(story.coverImage) }}
-                    style={[StyleSheet.absoluteFillObject, { width: '100%', height: '100%' }]}
-                    contentFit="cover"
-                    blurRadius={1}
-                  />
-                ) : (
-                  <View style={[StyleSheet.absoluteFillObject, { backgroundColor: colors.surfaceElevated }]} />
-                )}
-
-                {/* Cinematic gradient */}
-                <LinearGradient
-                  colors={['rgba(0,0,0,0.15)', 'rgba(0,0,0,0.55)', 'rgba(0,0,0,0.92)']}
-                  start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }}
-                  style={[StyleSheet.absoluteFillObject, { width: '100%', height: '100%' }]}
-                />
-
-                {/* Content overlay */}
-                <View style={styles.libListOverlay}>
-                  {/* Left: cover thumbnail + status accent */}
-                  <View style={styles.libListLeft}>
-                    {story.coverImage ? (
-                      <Image source={{ uri: api.resolveImageUrl(story.coverImage) }} style={styles.libListThumb} contentFit="cover" />
-                    ) : (
-                      <View style={[styles.libListThumb, { backgroundColor: 'rgba(255,255,255,0.1)', justifyContent: 'center', alignItems: 'center' }]}>
-                        <IconSymbol name="book.fill" size={20} color="rgba(255,255,255,0.5)" />
-                      </View>
-                    )}
-                    {/* Status accent bar under thumbnail */}
-                    <View style={[styles.libListThumbAccent, { backgroundColor: sColor }]} />
-                  </View>
-
-                  {/* Right: text info */}
-                  <View style={styles.libListInfo}>
-                    <Text style={styles.libListTitle} numberOfLines={1}>
-                      {story.title}
-                    </Text>
-                    <Text style={styles.libListAuthor} numberOfLines={1}>
-                      {story.author || (story.type || 'Story')}
-                    </Text>
-
-                    <View style={styles.libListMeta}>
-                      <View style={[styles.libListStatusPill, { backgroundColor: sColor + '50' }]}>
-                        <Text style={styles.libListStatusText}>{(userProg?.status || 'NOT IN LIBRARY').toUpperCase()}</Text>
-                      </View>
-                      <Text style={styles.libListChapter}>
-                        {story.type === 'Anime' ? `S${userProg?.currentSeason || 1} E${userProg?.currentChapter || 0}` : `Ch. ${userProg?.currentChapter || 0}`}
-                        {story.totalChapters ? ` / ${story.totalChapters}` : ''}
-                      </Text>
-                    </View>
-                  </View>
-
-                  {/* Quick Remove (If owner) / Actions */}
-                  {isOwner && (
-                    <TouchableOpacity
-                      style={[styles.libListPlusBtn, { backgroundColor: 'rgba(239, 68, 68, 0.2)', borderColor: 'rgba(239, 68, 68, 0.4)' }]}
-                      onPress={(e) => {
-                        e.stopPropagation();
-                        handleRemoveFromCollection(story._id);
-                      }}>
-                      <IconSymbol name="minus" size={18} color="#EF4444" />
-                    </TouchableOpacity>
-                  )}
+          <View style={{ paddingBottom: 40 }}>
+            {sortedStories.length === 0 ? (
+              <View style={styles.empty}>
+                <View style={[styles.emptyIcon, { backgroundColor: colors.surfaceElevated }]}>
+                  <IconSymbol name="folder.fill" size={40} color={colors.textSecondary} />
                 </View>
+                <Text style={[styles.emptyTitle, { color: colors.text }]}>
+                  Your collection is empty
+                </Text>
+                <Text style={[styles.emptyText, { color: colors.textSecondary }]}>
+                  Tap the "Add Stories" button to start organizing your manga.
+                </Text>
+              </View>
+            ) : (
+              sortedStories.map((story: any) => {
+                const userProg = userProgressMap[story._id];
+                const tone = getMatureTone(userProg?.status);
 
-                {/* Badges */}
-                {userProg?.isFavorite && (
-                  <View style={styles.libListFavBadge}>
-                    <IconSymbol name="heart.fill" size={10} color="#EF4444" />
-                  </View>
-                )}
-                {userProg?.isPrivate && (
-                  <View style={styles.libListLockBadge}>
-                    <IconSymbol name="lock.fill" size={9} color="rgba(255,255,255,0.8)" />
-                  </View>
-                )}
-              </TouchableOpacity>
-            );
+                return (
+                    <FacetedMediaCard
+                key={story._id}
+                    coverUri={story.coverImage ? api.resolveImageUrl(story.coverImage) : undefined}
+                    tone={tone}
+                    style={{ marginHorizontal: Spacing.lg }}
+                    onPress={() => router.push(`/story/${story._id}` as any)}
+                    badges={
+                      userProg?.isFavorite || userProg?.isPrivate ? (
+                        <>
+                          {userProg?.isPrivate && (
+                            <View style={[facetStyles.badge, { backgroundColor: tone.accent }]}>
+                              <IconSymbol name="lock.fill" size={9} color={tone.text} />
+                            </View>
+                          )}
+                          {userProg?.isFavorite && (
+                            <View style={[facetStyles.badge, { backgroundColor: tone.accent }]}>
+                              <IconSymbol name="heart.fill" size={10} color="#C85A6A" />
+                            </View>
+                          )}
+                        </>
+                      ) : undefined
+                    }
+              >
+                    <View style={facetStyles.info}>
+                      <Text style={facetStyles.title} numberOfLines={1}>
+                        {story.title}
+                      </Text>
+                      <Text style={facetStyles.author} numberOfLines={1}>
+                        {story.author || (story.type || 'Story')}
+                      </Text>
+
+                              <View style={facetStyles.meta}>
+                                <View style={[facetStyles.statusPill, { backgroundColor: tone.accent }]}>
+                                  <View style={[facetStyles.statusDot, { backgroundColor: tone.highlight }]} />
+                                  <Text style={[facetStyles.statusText, { color: tone.text }]} numberOfLines={1}>
+                                    {(userProg?.status || 'NOT IN LIBRARY').toUpperCase()}
+                                  </Text>
+                                </View>
+                                <Text style={facetStyles.chapter} numberOfLines={1}>
+                                  {story.type === 'Anime' ? `S${userProg?.currentSeason || 1} E${userProg?.currentChapter || 0}` : `Ch. ${userProg?.currentChapter || 0}`}
+                                  {story.totalChapters ? ` / ${story.totalChapters}` : ''}
+                                </Text>
+                              </View>
+                          </View>
+
+                {/* Quick Remove (If owner) */}
+                          {isOwner && (
+                            <TouchableOpacity
+                              style={[facetStyles.actionBtn, { backgroundColor: '#331D23' }]}
+                              onPress={(e) => {
+                                e.stopPropagation();
+                                handleRemoveFromCollection(story._id);
+                              }}>
+                              <IconSymbol name="minus" size={16} color="#C85A6A" />
+                            </TouchableOpacity>
+                          )}
+                      </FacetedMediaCard>
+                      );
           })
         )}
-      </View>
+                    </View>
         )}
-      </ScrollView>
+                  </ScrollView>
 
-      {/* Ranked Mode: DraggableFlatList (rendered outside ScrollView) */}
-      {isRankedMode && (
-        <GestureHandlerRootView style={{ flex: 1 }}>
-          {(collection?.stories || []).length === 0 ? (
-            <View style={styles.empty}>
-              <View style={[styles.emptyIcon, { backgroundColor: colors.surfaceElevated }]}>
-                <IconSymbol name="folder.fill" size={40} color={colors.textSecondary} />
-              </View>
-              <Text style={[styles.emptyTitle, { color: colors.text }]}>Your collection is empty</Text>
-              <Text style={[styles.emptyText, { color: colors.textSecondary }]}>
-                Add stories first, then rank them here.
-              </Text>
-            </View>
-          ) : (
-            <DraggableFlatList
-              data={collection.stories}
-              keyExtractor={(item: any) => item._id}
-              renderItem={renderRankedStoryItem}
-              onDragEnd={handleRankedDragEnd}
-              activationDistance={0}
-              contentContainerStyle={{ paddingBottom: 40 }}
-              showsVerticalScrollIndicator={false}
-              autoscrollThreshold={150}
-              autoscrollSpeed={200}
-            />
-          )}
-        </GestureHandlerRootView>
-      )}
+      {/* Ranked Mode: DraggableFlatList (rendered outside ScrollView) */ }
+                {
+                  isRankedMode && (
+                    <GestureHandlerRootView style={{ flex: 1 }}>
+                      {(collection?.stories || []).length === 0 ? (
+                        <View style={styles.empty}>
+                          <View style={[styles.emptyIcon, { backgroundColor: colors.surfaceElevated }]}>
+                            <IconSymbol name="folder.fill" size={40} color={colors.textSecondary} />
+                          </View>
+                          <Text style={[styles.emptyTitle, { color: colors.text }]}>Your collection is empty</Text>
+                          <Text style={[styles.emptyText, { color: colors.textSecondary }]}>
+                            Add stories first, then rank them here.
+                          </Text>
+                        </View>
+                      ) : (
+                        <DraggableFlatList
+                          data={collection.stories}
+                          keyExtractor={(item: any) => item._id}
+                          renderItem={renderRankedStoryItem}
+                          onDragEnd={handleRankedDragEnd}
+                          activationDistance={0}
+                          contentContainerStyle={{ paddingBottom: 40 }}
+                          showsVerticalScrollIndicator={false}
+                          autoscrollThreshold={150}
+                          autoscrollSpeed={200}
+                        />
+                      )}
+                    </GestureHandlerRootView>
+                  )
+                }
 
-      {/* Add Stories Modal */}
+                {/* Add Stories Modal */ }
       <Modal
         visible={isManageModalVisible}
         animationType="slide"
@@ -676,243 +612,243 @@ export default function CollectionDetailScreen() {
         onCancel={() => setIsConfirmVisible(false)}
       />
     </View>
-  );
+        );
 }
 
-const styles = StyleSheet.create({
-  container: { flex: 1 },
-  scrollContent: { paddingBottom: 60 },
-  immersiveHeaderContainer: {
-    paddingTop: 50,
-    overflow: 'hidden',
-    borderBottomLeftRadius: 32,
-    borderBottomRightRadius: 32,
-    marginBottom: Spacing.lg,
+        const styles = StyleSheet.create({
+          container: {flex: 1 },
+        scrollContent: {paddingBottom: 60 },
+        immersiveHeaderContainer: {
+          paddingTop: 50,
+        overflow: 'hidden',
+        borderBottomLeftRadius: 32,
+        borderBottomRightRadius: 32,
+        marginBottom: Spacing.lg,
   },
-  immersiveBackground: {
-    ...StyleSheet.absoluteFillObject,
-    zIndex: -1,
+        immersiveBackground: {
+          ...StyleSheet.absoluteFillObject,
+          zIndex: -1,
   },
-  floatingHeaderActions: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    paddingHorizontal: Spacing.lg,
-    alignItems: 'center',
-    marginBottom: 40,
+        floatingHeaderActions: {
+          flexDirection: 'row',
+        justifyContent: 'space-between',
+        paddingHorizontal: Spacing.lg,
+        alignItems: 'center',
+        marginBottom: 40,
   },
-  headerCircleBtn: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    justifyContent: 'center',
-    alignItems: 'center',
-    ...Shadows.md,
+        headerCircleBtn: {
+          width: 44,
+        height: 44,
+        borderRadius: 22,
+        justifyContent: 'center',
+        alignItems: 'center',
+        ...Shadows.md,
   },
-  heroInfoContent: {
-    paddingHorizontal: Spacing.xl,
-    paddingBottom: 30,
-    alignItems: 'center',
+        heroInfoContent: {
+          paddingHorizontal: Spacing.xl,
+        paddingBottom: 30,
+        alignItems: 'center',
   },
-  glowAccent: {
-    width: 40,
-    height: 6,
-    borderRadius: 3,
-    marginBottom: Spacing.md,
-    opacity: 0.8,
-    ...Shadows.md,
+        glowAccent: {
+          width: 40,
+        height: 6,
+        borderRadius: 3,
+        marginBottom: Spacing.md,
+        opacity: 0.8,
+        ...Shadows.md,
   },
-  heroName: {
-    fontSize: 32,
-    fontWeight: '900',
-    textAlign: 'center',
-    marginBottom: Spacing.xs,
-    letterSpacing: -0.5,
+        heroName: {
+          fontSize: 32,
+        fontWeight: '900',
+        textAlign: 'center',
+        marginBottom: Spacing.xs,
+        letterSpacing: -0.5,
   },
-  heroDescription: {
-    fontSize: 14,
-    textAlign: 'center',
-    lineHeight: 20,
-    paddingHorizontal: Spacing.md,
-    marginBottom: Spacing.xl,
-    opacity: 0.8,
+        heroDescription: {
+          fontSize: 14,
+        textAlign: 'center',
+        lineHeight: 20,
+        paddingHorizontal: Spacing.md,
+        marginBottom: Spacing.xl,
+        opacity: 0.8,
   },
-  glassStatBar: {
-    flexDirection: 'row',
-    gap: 8,
-    flexWrap: 'wrap',
-    justifyContent: 'center',
+        glassStatBar: {
+          flexDirection: 'row',
+        gap: 8,
+        flexWrap: 'wrap',
+        justifyContent: 'center',
   },
-  glassBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.05)',
+        glassBadge: {
+          flexDirection: 'row',
+        alignItems: 'center',
+        gap: 6,
+        paddingHorizontal: 10,
+        paddingVertical: 6,
+        borderRadius: 12,
+        borderWidth: 1,
+        borderColor: 'rgba(255,255,255,0.05)',
   },
-  glassBadgeText: {
-    fontSize: 9,
-    fontWeight: '800',
-    letterSpacing: 0.5,
+        glassBadgeText: {
+          fontSize: 9,
+        fontWeight: '800',
+        letterSpacing: 0.5,
   },
-  stickyToolbar: {
-    paddingHorizontal: Spacing.lg,
-    paddingVertical: 14,
-    marginBottom: Spacing.md,
-    zIndex: 10,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderColor: 'rgba(255,255,255,0.05)',
+        stickyToolbar: {
+          paddingHorizontal: Spacing.lg,
+        paddingVertical: 14,
+        marginBottom: Spacing.md,
+        zIndex: 10,
+        borderBottomWidth: StyleSheet.hairlineWidth,
+        borderColor: 'rgba(255,255,255,0.05)',
   },
-  toolbarContent: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    width: '100%',
+        toolbarContent: {
+          flexDirection: 'row',
+        justifyContent: 'space-between',
+        alignItems: 'center',
+        width: '100%',
   },
-  minimalControl: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 8,
-    borderWidth: 1,
+        minimalControl: {
+          flexDirection: 'row',
+        alignItems: 'center',
+        gap: 8,
+        paddingHorizontal: 12,
+        paddingVertical: 6,
+        borderRadius: 8,
+        borderWidth: 1,
   },
-  minimalText: {
-    fontSize: 10,
-    fontWeight: '900',
-    letterSpacing: 1,
+        minimalText: {
+          fontSize: 10,
+        fontWeight: '900',
+        letterSpacing: 1,
   },
-  premiumAddBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    paddingHorizontal: 20,
-    paddingVertical: 10,
-    borderRadius: 12,
-    ...Shadows.md,
+        premiumAddBtn: {
+          flexDirection: 'row',
+        alignItems: 'center',
+        gap: 8,
+        paddingHorizontal: 20,
+        paddingVertical: 10,
+        borderRadius: 12,
+        ...Shadows.md,
   },
-  premiumAddText: {
-    color: '#FFF',
-    fontSize: 11,
-    fontWeight: '900',
-    letterSpacing: 1,
+        premiumAddText: {
+          color: '#FFF',
+        fontSize: 11,
+        fontWeight: '900',
+        letterSpacing: 1,
   },
-  libListCard: {
-    height: 120,
-    borderRadius: BorderRadius.xl,
-    borderWidth: 1,
-    overflow: 'hidden',
-    marginBottom: Spacing.sm,
-    marginHorizontal: Spacing.lg,
-    position: 'relative',
-    backgroundColor: '#000',
-    ...Shadows.md,
+        libListCard: {
+          height: 120,
+        borderRadius: BorderRadius.xl,
+        borderWidth: 1,
+        overflow: 'hidden',
+        marginBottom: Spacing.sm,
+        marginHorizontal: Spacing.lg,
+        position: 'relative',
+        backgroundColor: '#000',
+        ...Shadows.md,
   },
-  libListOverlay: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    padding: 14,
-    paddingRight: 10,
-    gap: 15,
+        libListOverlay: {
+          flex: 1,
+        flexDirection: 'row',
+        alignItems: 'center',
+        padding: 14,
+        paddingRight: 10,
+        gap: 15,
   },
-  libListLeft: { alignItems: 'center', gap: 6 },
-  libListThumb: { width: 65, height: 90, borderRadius: BorderRadius.md, borderWidth: 1.5, borderColor: 'rgba(255,255,255,0.25)' },
-  libListThumbAccent: { width: 30, height: 4, borderRadius: 2 },
-  libListInfo: { flex: 1, justifyContent: 'center' },
-  libListTitle: { color: '#FFF', fontSize: 16, fontWeight: '900', letterSpacing: -0.3, textShadowColor: 'rgba(0,0,0,0.6)', textShadowOffset: { width: 0, height: 1 }, textShadowRadius: 4 },
-  libListAuthor: { color: 'rgba(255,255,255,0.55)', fontSize: 12, fontWeight: '600', marginTop: 2 },
-  libListMeta: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 8 },
-  libListStatusPill: { paddingHorizontal: 7, paddingVertical: 2, borderRadius: 4 },
-  libListStatusText: { color: '#FFF', fontSize: 8, fontWeight: '900', letterSpacing: 0.5 },
-  libListChapter: { color: 'rgba(255,255,255,0.85)', fontSize: 12, fontWeight: '800' },
-  libListPlusBtn: { width: 40, height: 40, borderRadius: 20, justifyContent: 'center', alignItems: 'center', borderWidth: 1, borderColor: 'rgba(255,255,255,0.1)' },
-  libListFavBadge: { position: 'absolute', top: 8, right: 8, backgroundColor: 'rgba(255,255,255,0.9)', width: 20, height: 20, borderRadius: 10, justifyContent: 'center', alignItems: 'center' },
-  libListLockBadge: { position: 'absolute', top: 8, right: 34, backgroundColor: 'rgba(0,0,0,0.5)', width: 20, height: 20, borderRadius: 10, justifyContent: 'center', alignItems: 'center' },
-  removeBtn: { padding: Spacing.sm },
-  empty: { alignItems: 'center', paddingTop: 50, paddingHorizontal: Spacing.xl },
-  emptyIcon: {
-    width: 80,
-    height: 80,
-    borderRadius: BorderRadius.xl,
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginBottom: Spacing.md,
+        libListLeft: {alignItems: 'center', gap: 6 },
+        libListThumb: {width: 65, height: 90, borderRadius: BorderRadius.md, borderWidth: 1.5, borderColor: 'rgba(255,255,255,0.25)' },
+        libListThumbAccent: {width: 30, height: 4, borderRadius: 2 },
+        libListInfo: {flex: 1, justifyContent: 'center' },
+        libListTitle: {color: '#FFF', fontSize: 16, fontWeight: '900', letterSpacing: -0.3, textShadowColor: 'rgba(0,0,0,0.6)', textShadowOffset: {width: 0, height: 1 }, textShadowRadius: 4 },
+        libListAuthor: {color: 'rgba(255,255,255,0.55)', fontSize: 12, fontWeight: '600', marginTop: 2 },
+        libListMeta: {flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 8 },
+        libListStatusPill: {paddingHorizontal: 7, paddingVertical: 2, borderRadius: 4 },
+        libListStatusText: {color: '#FFF', fontSize: 8, fontWeight: '900', letterSpacing: 0.5 },
+        libListChapter: {color: 'rgba(255,255,255,0.85)', fontSize: 12, fontWeight: '800' },
+        libListPlusBtn: {width: 40, height: 40, borderRadius: 20, justifyContent: 'center', alignItems: 'center', borderWidth: 1, borderColor: 'rgba(255,255,255,0.1)' },
+        libListFavBadge: {position: 'absolute', top: 8, right: 8, backgroundColor: 'rgba(255,255,255,0.9)', width: 20, height: 20, borderRadius: 10, justifyContent: 'center', alignItems: 'center' },
+        libListLockBadge: {position: 'absolute', top: 8, right: 34, backgroundColor: 'rgba(0,0,0,0.5)', width: 20, height: 20, borderRadius: 10, justifyContent: 'center', alignItems: 'center' },
+        removeBtn: {padding: Spacing.sm },
+        empty: {alignItems: 'center', paddingTop: 50, paddingHorizontal: Spacing.xl },
+        emptyIcon: {
+          width: 80,
+        height: 80,
+        borderRadius: BorderRadius.xl,
+        justifyContent: 'center',
+        alignItems: 'center',
+        marginBottom: Spacing.md,
   },
-  emptyTitle: { fontSize: 18, fontWeight: '700', marginBottom: 8 },
-  emptyText: { fontSize: 14, textAlign: 'center', lineHeight: 22 },
+        emptyTitle: {fontSize: 18, fontWeight: '700', marginBottom: 8 },
+        emptyText: {fontSize: 14, textAlign: 'center', lineHeight: 22 },
 
-  // Modal styles
-  modalOverlay: {
-    flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.5)',
-    justifyContent: 'flex-end',
+        // Modal styles
+        modalOverlay: {
+          flex: 1,
+        backgroundColor: 'rgba(0,0,0,0.5)',
+        justifyContent: 'flex-end',
   },
-  modalContent: {
-    height: '70%',
-    borderTopLeftRadius: BorderRadius.xl,
-    borderTopRightRadius: BorderRadius.xl,
-    padding: Spacing.lg,
+        modalContent: {
+          height: '70%',
+        borderTopLeftRadius: BorderRadius.xl,
+        borderTopRightRadius: BorderRadius.xl,
+        padding: Spacing.lg,
   },
-  modalHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: Spacing.lg,
+        modalHeader: {
+          flexDirection: 'row',
+        justifyContent: 'space-between',
+        alignItems: 'center',
+        marginBottom: Spacing.lg,
   },
-  modalTitle: { fontSize: 20, fontWeight: '800' },
-  modalList: { paddingBottom: 40 },
-  modalItem: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingVertical: Spacing.md,
-    borderBottomWidth: 1,
+        modalTitle: {fontSize: 20, fontWeight: '800' },
+        modalList: {paddingBottom: 40 },
+        modalItem: {
+          flexDirection: 'row',
+        alignItems: 'center',
+        paddingVertical: Spacing.md,
+        borderBottomWidth: 1,
   },
-  modalCover: { width: 45, height: 60, borderRadius: BorderRadius.sm },
-  modalItemInfo: { flex: 1, marginLeft: Spacing.md },
-  modalItemTitle: { fontSize: 14, fontWeight: '700' },
-  modalItemSub: { fontSize: 12, marginTop: 2 },
-  modalEmpty: { flex: 1, justifyContent: 'center', alignItems: 'center' },
-  modalEmptyText: { textAlign: 'center', fontSize: 14 },
-  wishlistControls: {
-    flexDirection: 'column',
-    justifyContent: 'center',
-    gap: 4,
-    marginLeft: 6,
+        modalCover: {width: 45, height: 60, borderRadius: BorderRadius.sm },
+        modalItemInfo: {flex: 1, marginLeft: Spacing.md },
+        modalItemTitle: {fontSize: 14, fontWeight: '700' },
+        modalItemSub: {fontSize: 12, marginTop: 2 },
+        modalEmpty: {flex: 1, justifyContent: 'center', alignItems: 'center' },
+        modalEmptyText: {textAlign: 'center', fontSize: 14 },
+        wishlistControls: {
+          flexDirection: 'column',
+        justifyContent: 'center',
+        gap: 4,
+        marginLeft: 6,
   },
-  controlBtn: {
-    width: 26,
-    height: 26,
-    borderRadius: 6,
-    backgroundColor: 'rgba(255,255,255,0.15)',
-    justifyContent: 'center',
-    alignItems: 'center',
+        controlBtn: {
+          width: 26,
+        height: 26,
+        borderRadius: 6,
+        backgroundColor: 'rgba(255,255,255,0.15)',
+        justifyContent: 'center',
+        alignItems: 'center',
   },
-  controlBtnDisabled: {
-    opacity: 0.3,
+        controlBtnDisabled: {
+          opacity: 0.3,
   },
-  rankedBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 8,
-    borderWidth: 1,
+        rankedBtn: {
+          flexDirection: 'row',
+        alignItems: 'center',
+        gap: 6,
+        paddingHorizontal: 12,
+        paddingVertical: 6,
+        borderRadius: 8,
+        borderWidth: 1,
   },
-  rankBadge: {
-    width: 36,
-    height: 36,
-    borderRadius: 10,
-    justifyContent: 'center',
-    alignItems: 'center',
+        rankBadge: {
+          width: 36,
+        height: 36,
+        borderRadius: 10,
+        justifyContent: 'center',
+        alignItems: 'center',
   },
-  rankBadgeText: {
-    color: '#FFF',
-    fontSize: 12,
-    fontWeight: '900',
+        rankBadgeText: {
+          color: '#FFF',
+        fontSize: 12,
+        fontWeight: '900',
   },
 });

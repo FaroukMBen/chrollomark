@@ -15,6 +15,8 @@ import {
   View,
 } from 'react-native';
 import DraggableFlatList, { ScaleDecorator, RenderItemParams } from 'react-native-draggable-flatlist';
+import { FacetedMediaCard, facetStyles } from '@/components/ui/faceted-media-card';
+import { getMatureTone } from '@/constants/theme';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -347,98 +349,64 @@ export default function LibraryScreen() {
     const itemKey = `${viewMode}-${item._id}`;
 
     if (viewMode === 'list') {
-      const sColor = StatusColors[item.status] || colors.primary;
+      const tone = getMatureTone(item.status);
       return (
-        <TouchableOpacity
+        <FacetedMediaCard
           key={itemKey}
-          style={[styles.libListCard, { borderColor: colors.border + '20' }]}
+          coverUri={item.story?.coverImage ? api.resolveImageUrl(item.story.coverImage) : undefined}
+          tone={tone}
           onPress={() => router.push(`/story/${item.story?._id}` as any)}
-          activeOpacity={0.8}>
-
-          {/* Full-bleed cover background */}
-          {item.story?.coverImage ? (
-            <Image
-              source={{ uri: api.resolveImageUrl(item.story?.coverImage) }}
-              style={[StyleSheet.absoluteFillObject, { width: '100%', height: '100%' }]}
-              contentFit="cover"
-              blurRadius={1}
-            />
-          ) : (
-            <View style={[StyleSheet.absoluteFillObject, { backgroundColor: colors.surfaceElevated }]} />
-          )}
-
-          {/* Cinematic gradient — heavier on the right for text readability */}
-          <LinearGradient
-            colors={['rgba(0,0,0,0.15)', 'rgba(0,0,0,0.55)', 'rgba(0,0,0,0.92)']}
-            start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }}
-            style={[StyleSheet.absoluteFillObject, { width: '100%', height: '100%' }]}
-          />
-
-          {/* Content overlay */}
-          <View style={styles.libListOverlay}>
-            {/* Left: cover thumbnail + status accent */}
-            <View style={styles.libListLeft}>
-              {item.story?.coverImage ? (
-                <Image source={{ uri: api.resolveImageUrl(item.story.coverImage) }} style={styles.libListThumb} contentFit="cover" />
-              ) : (
-                <View style={[styles.libListThumb, { backgroundColor: 'rgba(255,255,255,0.1)', justifyContent: 'center', alignItems: 'center' }]}>
-                  <IconSymbol name="book.fill" size={20} color="rgba(255,255,255,0.5)" />
+          badges={
+            <>
+              {item.isPrivate && (
+                <View style={[facetStyles.badge, { backgroundColor: tone.accent }]}>
+                  <IconSymbol name="lock.fill" size={9} color={tone.text} />
                 </View>
               )}
-              {/* Status accent bar under thumbnail */}
-              <View style={[styles.libListThumbAccent, { backgroundColor: sColor }]} />
-            </View>
-
-            {/* Right: text info */}
-            <View style={styles.libListInfo}>
-              <Text style={styles.libListTitle} numberOfLines={1}>
-                {item.story?.title}
-              </Text>
-              <Text style={styles.libListAuthor} numberOfLines={1}>
-                {item.story?.author || (item.story?.type || 'Story')}
-              </Text>
-
-              <View style={styles.libListMeta}>
-                <View style={[styles.libListStatusPill, { backgroundColor: sColor + '50' }]}>
-                  <Text style={styles.libListStatusText}>{item.status.toUpperCase()}</Text>
-                </View>
-                <Text style={styles.libListChapter}>
-                  {item.story?.type === 'Anime' ? `S${item.currentSeason || 1} E${item.currentChapter}` : `Ch. ${item.currentChapter}`}
-                  {item.story?.totalChapters ? ` / ${item.story.totalChapters}` : ''}
-                </Text>
+              <TouchableOpacity
+                style={[facetStyles.badge, { backgroundColor: tone.accent }]}
+                onPress={(e) => {
+                  e.stopPropagation();
+                  handleToggleFavorite(item.story?._id);
+                }}
+              >
+                <IconSymbol name={item.isFavorite ? "heart.fill" : "heart"} size={11} color={item.isFavorite ? "#C85A6A" : tone.text} />
+              </TouchableOpacity>
+            </>
+          }
+        >
+          <View style={facetStyles.info}>
+            <Text style={facetStyles.title} numberOfLines={1}>
+              {item.story?.title}
+            </Text>
+            <Text style={facetStyles.author} numberOfLines={1}>
+              {item.story?.author || (item.story?.type || 'Story')}
+            </Text>
+            <View style={facetStyles.meta}>
+              <View style={[facetStyles.statusPill, { backgroundColor: tone.accent }]}>
+                <View style={[facetStyles.statusDot, { backgroundColor: tone.highlight }]} />
+                <Text style={[facetStyles.statusText, { color: tone.text }]} numberOfLines={1}>{item.status.toUpperCase()}</Text>
               </View>
+              <Text style={facetStyles.chapter} numberOfLines={1}>
+                {item.story?.type === 'Anime' ? `S${item.currentSeason || 1} E${item.currentChapter}` : `Ch. ${item.currentChapter}`}
+                {item.story?.totalChapters ? ` / ${item.story.totalChapters}` : ''}
+              </Text>
             </View>
-
-            {/* Quick increment */}
-            <TouchableOpacity
-              style={[styles.libListPlusBtn, { backgroundColor: 'rgba(255,255,255,0.12)' }]}
-              onPress={async (e) => {
-                e.stopPropagation();
-                try {
-                  const updated = await api.incrementChapter(item._id);
-                  setProgress((prev) => prev.map((p) => (p._id === item._id ? updated : p)));
-                } catch (err) { console.log(err); }
-              }}>
-              <IconSymbol name="plus" size={18} color="#FFF" />
-            </TouchableOpacity>
           </View>
 
-          {/* Badges */}
+          {/* Quick increment */}
           <TouchableOpacity
-            style={styles.libListFavBadge}
-            onPress={(e) => {
+            style={[facetStyles.actionBtn, { backgroundColor: tone.highlight }]}
+            onPress={async (e) => {
               e.stopPropagation();
-              handleToggleFavorite(item.story?._id);
-            }}
-          >
-            <IconSymbol name={item.isFavorite ? "heart.fill" : "heart"} size={12} color={item.isFavorite ? "#EF4444" : "rgba(255,255,255,0.5)"} />
+              try {
+                const updated = await api.incrementChapter(item._id);
+                setProgress((prev) => prev.map((p) => (p._id === item._id ? updated : p)));
+              } catch (err) { console.log(err); }
+            }}>
+            <IconSymbol name="plus" size={16} color="#0B0B10" />
           </TouchableOpacity>
-          {item.isPrivate && (
-            <View style={styles.libListLockBadge}>
-              <IconSymbol name="lock.fill" size={9} color="rgba(255,255,255,0.8)" />
-            </View>
-          )}
-        </TouchableOpacity>
+        </FacetedMediaCard>
       );
     }
 
@@ -540,127 +508,86 @@ export default function LibraryScreen() {
 
   const renderRankedItem = ({ item, drag, isActive, getIndex }: RenderItemParams<any>) => {
     const index = getIndex() ?? 0;
+    const tone = getMatureTone(item.status);
     return (
       <ScaleDecorator>
-        <View
-          style={[
-            styles.libListCard,
-            { borderColor: colors.border + '20' },
-            isActive && {
-              shadowColor: '#000',
-              shadowOpacity: 0.4,
-              shadowRadius: 10,
-              shadowOffset: { width: 0, height: 6 },
-              elevation: 8,
-            },
-          ]}
-        >
-          {/* Full-bleed cover background */}
-          {item.story?.coverImage ? (
-            <Image
-              source={{ uri: api.resolveImageUrl(item.story?.coverImage) }}
-              style={[StyleSheet.absoluteFillObject, { width: '100%', height: '100%' }]}
-              contentFit="cover"
-              blurRadius={1}
-            />
-          ) : (
-            <View style={[StyleSheet.absoluteFillObject, { backgroundColor: colors.surfaceElevated }]} />
-          )}
-
-          {/* Cinematic gradient */}
-          <LinearGradient
-            colors={['rgba(0,0,0,0.25)', 'rgba(0,0,0,0.65)', 'rgba(0,0,0,0.95)']}
-            start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }}
-            style={[StyleSheet.absoluteFillObject, { width: '100%', height: '100%' }]}
-          />
-
-          {/* Content overlay */}
-          <View style={styles.libListOverlay}>
-            {/* Rank Badge on the Left */}
+        <FacetedMediaCard
+          coverUri={item.story?.coverImage ? api.resolveImageUrl(item.story.coverImage) : undefined}
+          tone={tone}
+          style={isActive ? facetStyles.activeLift : undefined}
+          leading={
             <TouchableOpacity
-              style={[styles.rankBadge, { backgroundColor: colors.primary }]}
+              style={[facetStyles.rankBadge, { backgroundColor: tone.highlight }]}
               onPress={() => {
                 setSelectedProgressId(item._id);
                 setRankInputText((index + 1).toString());
                 setIsRankModalVisible(true);
               }}
             >
-              <Text style={styles.rankBadgeText}>#{index + 1}</Text>
+              <Text style={facetStyles.rankBadgeText}>#{index + 1}</Text>
             </TouchableOpacity>
-
-            {/* Cover thumbnail */}
-            <View style={styles.libListLeft}>
-              {item.story?.coverImage ? (
-                <Image source={{ uri: api.resolveImageUrl(item.story.coverImage) }} style={styles.libListThumb} contentFit="cover" />
-              ) : (
-                <View style={[styles.libListThumb, { backgroundColor: 'rgba(255,255,255,0.1)', justifyContent: 'center', alignItems: 'center' }]}>
-                  <IconSymbol name="book.fill" size={20} color="rgba(255,255,255,0.5)" />
-                </View>
-              )}
-            </View>
-
-            {/* Right: text info */}
+          }
+          badges={
             <TouchableOpacity
-              style={styles.libListInfo}
-              onPress={() => router.push(`/story/${item.story?._id}` as any)}
-              activeOpacity={0.8}
+              style={[facetStyles.badge, { backgroundColor: tone.accent }]}
+              onPress={() => handleToggleFavorite(item.story?._id)}
             >
-              <Text style={styles.libListTitle} numberOfLines={1}>
-                {item.story?.title}
-              </Text>
-              <Text style={styles.libListAuthor} numberOfLines={1}>
-                {item.story?.author || (item.story?.type || 'Story')}
-              </Text>
+              <IconSymbol name={item.isFavorite ? "heart.fill" : "heart"} size={11} color={item.isFavorite ? "#C85A6A" : tone.text} />
             </TouchableOpacity>
+          }
+        >
+          <TouchableOpacity
+            style={facetStyles.info}
+            onPress={() => router.push(`/story/${item.story?._id}` as any)}
+            activeOpacity={0.8}
+          >
+            <Text style={facetStyles.title} numberOfLines={1}>
+              {item.story?.title}
+            </Text>
+            <Text style={facetStyles.author} numberOfLines={1}>
+              {item.story?.author || (item.story?.type || 'Story')}
+            </Text>
+          </TouchableOpacity>
 
-            {/* Controls & Drag Grip on the Right */}
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-              <View style={styles.wishlistControls}>
-                <TouchableOpacity
-                  style={[styles.controlBtn, index === 0 && styles.controlBtnDisabled]}
-                  disabled={index === 0}
-                  onPress={() => handleMoveProgress(item._id, 'top')}
-                >
-                  <IconSymbol name="arrow.up.to.line" size={12} color="#FFF" />
-                </TouchableOpacity>
-
-                <TouchableOpacity
-                  style={[styles.controlBtn, index === 0 && styles.controlBtnDisabled]}
-                  disabled={index === 0}
-                  onPress={() => handleMoveProgress(item._id, 'up')}
-                >
-                  <IconSymbol name="arrow.up" size={12} color="#FFF" />
-                </TouchableOpacity>
-
-                <TouchableOpacity
-                  style={[styles.controlBtn, index === progress.length - 1 && styles.controlBtnDisabled]}
-                  disabled={index === progress.length - 1}
-                  onPress={() => handleMoveProgress(item._id, 'down')}
-                >
-                  <IconSymbol name="arrow.down" size={12} color="#FFF" />
-                </TouchableOpacity>
-              </View>
-
-              {/* Drag Handle — long press to activate */}
+          {/* Controls & Drag Grip */}
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+            <View style={styles.wishlistControls}>
               <TouchableOpacity
-                onLongPress={drag}
-                disabled={isActive}
-                delayLongPress={150}
-                style={{ paddingHorizontal: 8, paddingVertical: 12 }}
+                style={[styles.controlBtn, { backgroundColor: tone.accent }, index === 0 && styles.controlBtnDisabled]}
+                disabled={index === 0}
+                onPress={() => handleMoveProgress(item._id, 'top')}
               >
-                <IconSymbol name="line.3.horizontal" size={18} color={isActive ? '#FFF' : 'rgba(255,255,255,0.6)'} />
+                <IconSymbol name="arrow.up.to.line" size={12} color={tone.text} />
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={[styles.controlBtn, { backgroundColor: tone.accent }, index === 0 && styles.controlBtnDisabled]}
+                disabled={index === 0}
+                onPress={() => handleMoveProgress(item._id, 'up')}
+              >
+                <IconSymbol name="arrow.up" size={12} color={tone.text} />
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={[styles.controlBtn, { backgroundColor: tone.accent }, index === progress.length - 1 && styles.controlBtnDisabled]}
+                disabled={index === progress.length - 1}
+                onPress={() => handleMoveProgress(item._id, 'down')}
+              >
+                <IconSymbol name="arrow.down" size={12} color={tone.text} />
               </TouchableOpacity>
             </View>
-          </View>
 
-          {/* Favorite toggler at top-left corner */}
-          <TouchableOpacity
-            style={styles.libListFavLeftBadge}
-            onPress={() => handleToggleFavorite(item.story?._id)}
-          >
-            <IconSymbol name={item.isFavorite ? "heart.fill" : "heart"} size={12} color={item.isFavorite ? "#EF4444" : "rgba(255,255,255,0.5)"} />
-          </TouchableOpacity>
-        </View>
+            {/* Drag Handle — long press to activate */}
+            <TouchableOpacity
+              onLongPress={drag}
+              disabled={isActive}
+              delayLongPress={150}
+              style={{ paddingHorizontal: 6, paddingVertical: 12 }}
+            >
+              <IconSymbol name="line.3.horizontal" size={18} color={isActive ? tone.highlight : tone.text} />
+            </TouchableOpacity>
+          </View>
+        </FacetedMediaCard>
       </ScaleDecorator>
     );
   };

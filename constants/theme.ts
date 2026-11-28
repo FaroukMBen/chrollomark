@@ -158,6 +158,42 @@ export const Genres = [
   'Tragedy',
 ] as const;
 
+/**
+ * Mature, opaque tones used by faceted ("folded") surfaces.
+ * base      → lower facet fill
+ * accent    → pills / secondary blocks
+ * highlight → strong accent (buttons, bars)
+ * text      → tinted text on base/accent
+ * crest     → thin light line on the fold ridge
+ */
+export type MatureTone = {
+  base: string;
+  accent: string;
+  highlight: string;
+  text: string;
+  crest: string;
+};
+
+export const MatureTones = {
+  plum: { base: '#1D1628', accent: '#2A1F3D', highlight: '#8E6CEF', text: '#C8B6FF', crest: 'rgba(200, 182, 255, 0.30)' },
+  mineral: { base: '#141F20', accent: '#1C2D2E', highlight: '#4FA38D', text: '#A3DFCF', crest: 'rgba(163, 223, 207, 0.28)' },
+  slate: { base: '#161922', accent: '#212634', highlight: '#5B86D6', text: '#B6CCF5', crest: 'rgba(182, 204, 245, 0.28)' },
+  umber: { base: '#211A16', accent: '#30241D', highlight: '#D49B54', text: '#F0CFA0', crest: 'rgba(240, 207, 160, 0.28)' },
+  crimson: { base: '#231519', accent: '#331D23', highlight: '#C85A6A', text: '#F2B6BE', crest: 'rgba(242, 182, 190, 0.28)' },
+  graphite: { base: '#14141D', accent: '#1F1F2B', highlight: '#8E92A4', text: '#C9CCD8', crest: 'rgba(255, 255, 255, 0.18)' },
+} satisfies Record<string, MatureTone>;
+
+export const StatusTones: Record<string, MatureTone> = {
+  Reading: MatureTones.plum,
+  Completed: MatureTones.mineral,
+  'Plan to Read': MatureTones.slate,
+  'On Hold': MatureTones.umber,
+  Dropped: MatureTones.crimson,
+};
+
+export const getMatureTone = (status?: string | null): MatureTone =>
+  (status && StatusTones[status]) || MatureTones.graphite;
+
 export const StatusColors: Record<string, string> = {
   Reading: '#8B5CF6',
   Completed: '#10B981',
