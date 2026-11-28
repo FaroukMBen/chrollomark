@@ -1,12 +1,13 @@
 {
-    "version": "3.0.3",
+    "version": "4.0.0",
     "changelog": [
-        "BUILD V3.0.2: FINAL UPDATE SYSTEM STABILIZATION",
-        "Modern API Fix: Resolved APK downloader for SDK 54",
-        "Anime support: tracking for episodes and seasons",
-        "Browser integration: in-app viewing and reading capability",
-        "Layout updates: redesign for collections and user profiles"
+        "Soft-Brutalist Flush-Grid redesign & unified Dark Theme across all screens",
+        "Web Desktop Top Navigation Bar, 2-column Bento dashboards & wider PC media cards",
+        "Movies & TV Series tracking with Watch/Rewatch (×N), optional pause minute & TMDB directors",
+        "ChrolloMark-first Explore with MangaDex, AniList & TMDB import fallback",
+        "Threaded review replies & reactions, GridFS bug screenshots & Expo SDK 58 upgrade",
+        "Overhauled APK & OTA updater with direct GitHub Release APK resolution & live progress"
     ],
     "downloadUrl": "https://github.com/FaroukMBen/chrollomark/releases/latest",
-    "mandatory": true
+    "mandatory": false
 }
