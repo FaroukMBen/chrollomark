@@ -97,6 +97,9 @@ const MAPPING = {
 
   // Alerts
   'exclamationmark.triangle': 'warning',
+  'exclamationmark.triangle.fill': 'warning',
+  'info.circle': 'info-outline',
+  'info.circle.fill': 'info',
 
   // Misc
   'flame.fill': 'whatshot',
@@ -147,6 +150,7 @@ const MAPPING = {
   'arrow.counterclockwise': 'refresh',
   'arrow.clockwise': 'refresh',
   'arrow.down.circle': 'file-download',
+  'arrow.down.circle.fill': 'file-download',
   'shield.fill': 'security',
   'shield': 'security',
   'desktopcomputer': 'computer',

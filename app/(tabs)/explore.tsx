@@ -1,3 +1,4 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Image } from 'expo-image';
 import Animated, { FadeInDown } from 'react-native-reanimated';
 import { useFocusEffect } from 'expo-router';
@@ -96,6 +97,29 @@ export default function ExploreScreen() {
   const [search, setSearch] = useState('');
   const searchRef = useRef('');
   const [source, setSource] = useState<SourceTab>('local');
+  const [lastExternalSource, setLastExternalSource] = useState<Exclude<SourceTab, 'local'>>('mangadex');
+  const [extTipDismissed, setExtTipDismissed] = useState(true);
+  const isExternalMode = source !== 'local';
+
+  useEffect(() => {
+    AsyncStorage.getItem('chrollomark_explore_ext_tip_seen')
+      .then((val) => {
+        if (val !== '1') setExtTipDismissed(false);
+      })
+      .catch(() => {});
+  }, []);
+
+  const dismissExtTip = () => {
+    setExtTipDismissed(true);
+    AsyncStorage.setItem('chrollomark_explore_ext_tip_seen', '1').catch(() => {});
+  };
+
+  const selectSource = (next: SourceTab) => {
+    if (next !== 'local') {
+      setLastExternalSource(next);
+    }
+    setSource(next);
+  };
   const [refreshing, setRefreshing] = useState(false);
 
   // User library lookup
@@ -507,6 +531,7 @@ export default function ExploreScreen() {
   };
 
   const isInLibrary = (item: any, sourceTab: SourceTab) => {
+    if (item.chrollomarkId && userLibraryIds.has(item.chrollomarkId)) return true;
     if (sourceTab === 'mangadex') return userLibraryIds.has(item.id);
     if (sourceTab === 'anilist') return userLibraryIds.has(String(item.id));
     if (sourceTab === 'tmdb') return userLibraryIds.has(`tmdb-${item.id}`);
@@ -597,10 +622,12 @@ export default function ExploreScreen() {
     const year = item.year;
     const tags: string[] = (isMD ? item.tags : item.genres) || [];
     const inLib = isInLibrary(item, source);
-    const storyId = isMD || isAL || isTMDB ? item.id : item._id;
-    const detailRoute = isTMDB
-      ? `/story/${storyId}?source=tmdb&mediaType=${tmdbType}`
-      : `/story/${storyId}?source=${source}`;
+    const storyId = item.chrollomarkId || (isMD || isAL || isTMDB ? item.id : item._id);
+    const detailRoute = item.chrollomarkId
+      ? `/story/${item.chrollomarkId}?source=local`
+      : isTMDB
+        ? `/story/${storyId}?source=tmdb&mediaType=${tmdbType}`
+        : `/story/${storyId}?source=${source}`;
 
     const sourceLabel = isMD
       ? 'MANGADEX'
@@ -635,41 +662,17 @@ export default function ExploreScreen() {
   };
 
   const renderCardActionSlice = (item: any, inLib: boolean, compact = false) => {
-    if (item.chrollomarkId) {
-      const isAlreadyInSync = syncedIds.has(item.chrollomarkId) || item.alreadyInSync;
-      const syncTone = isAlreadyInSync ? MatureTones.mineral : MatureTones.umber;
-      return (
-        <TouchableOpacity
-          style={[
-            styles.cardFooterBtn,
-            compact && styles.cardFooterBtnCompact,
-            {
-              borderTopColor: surface.borderStrong,
-              backgroundColor: isAlreadyInSync ? syncTone.base : syncTone.accent,
-            },
-          ]}
-          onPress={() => handleOpenSyncCheck(item)}
-          activeOpacity={0.85}
-          disabled={syncLoading}>
-          {syncLoading ? (
-            <ActivityIndicator size="small" color={syncTone.text} />
-          ) : (
-            <>
-              <IconSymbol
-                name={isAlreadyInSync ? 'checkmark.circle.fill' : 'arrow.triangle.2.circlepath'}
-                size={13}
-                color={syncTone.text}
-              />
-              <Text
-                style={[styles.bentoActionText, { color: syncTone.text }]}
-                numberOfLines={1}>
-                {isAlreadyInSync ? 'SYNCED' : 'SYNC DATA'}
-              </Text>
-            </>
-          )}
-        </TouchableOpacity>
-      );
-    }
+    const isExistingChrollo = source === 'local' || Boolean(item.chrollomarkId);
+    const targetItem =
+      item.chrollomarkId && source !== 'local'
+        ? { ...item, _id: item.chrollomarkId }
+        : item;
+    const targetSource: SourceTab = item.chrollomarkId ? 'local' : source;
+    const label = inLib
+      ? 'IN LIBRARY'
+      : isExistingChrollo
+        ? 'ADD TO LIBRARY'
+        : 'IMPORT & ADD';
 
     return (
       <TouchableOpacity
@@ -681,11 +684,11 @@ export default function ExploreScreen() {
             backgroundColor: inLib ? MatureTones.mineral.base : activeSourceTone.accent,
           },
         ]}
-        onPress={() => !inLib && handleAddToLibrary(item, source)}
+        onPress={() => !inLib && handleAddToLibrary(targetItem, targetSource)}
         disabled={inLib}
         activeOpacity={inLib ? 1 : 0.85}>
         <IconSymbol
-          name={inLib ? 'checkmark.circle.fill' : 'plus'}
+          name={inLib ? 'checkmark.circle.fill' : isExistingChrollo ? 'plus' : 'arrow.down.circle.fill'}
           size={13}
           color={inLib ? MatureTones.mineral.text : activeSourceTone.text}
         />
@@ -695,7 +698,7 @@ export default function ExploreScreen() {
             { color: inLib ? MatureTones.mineral.text : activeSourceTone.text },
           ]}
           numberOfLines={1}>
-          {inLib ? 'IN LIBRARY' : 'ADD TO LIBRARY'}
+          {label}
         </Text>
       </TouchableOpacity>
     );
@@ -944,6 +947,38 @@ export default function ExploreScreen() {
           <Text style={styles.emptyResetBtnText}>RESET FILTERS</Text>
         </TouchableOpacity>
       )}
+      {source === 'local' && (
+        <View style={[styles.emptyFallbackBox, { borderTopColor: surface.border }]}>
+          <Text style={[styles.emptyFallbackLabel, { color: surface.inkMuted }]}>
+            NOT IN CHROLLOMARK YET? IMPORT FROM EXTERNAL APIS:
+          </Text>
+          <View style={styles.emptyFallbackRow}>
+            {(
+              [
+                { key: 'mangadex' as const, label: 'MANGADEX' },
+                { key: 'anilist' as const, label: 'ANILIST' },
+                { key: 'tmdb' as const, label: 'MOVIES/TV' },
+              ] as const
+            ).map((ext) => (
+              <TouchableOpacity
+                key={ext.key}
+                activeOpacity={0.85}
+                onPress={() => selectSource(ext.key)}
+                style={[
+                  styles.emptyFallbackBtn,
+                  {
+                    backgroundColor: SourceTones[ext.key].accent,
+                    borderColor: SourceTones[ext.key].highlight,
+                  },
+                ]}>
+                <Text style={[styles.emptyFallbackBtnText, { color: SourceTones[ext.key].text }]}>
+                  {ext.label}
+                </Text>
+              </TouchableOpacity>
+            ))}
+          </View>
+        </View>
+      )}
     </View>
   );
 
@@ -986,52 +1021,139 @@ export default function ExploreScreen() {
             </TouchableOpacity>
           </View>
 
-          {/* BAND 2: Flush 4-Cell Source Switcher */}
+          {/* BAND 2: Primary Two-Tier Source Switcher (ChrolloMark First, External APIs Secondary) */}
           <View style={[styles.brutalSourceBand, { borderTopColor: surface.borderStrong }]}>
-            {(
-              [
-                { key: 'local' as SourceTab, label: 'CHROLLO', icon: 'books.vertical.fill' as const },
-                { key: 'mangadex' as SourceTab, label: 'MANGADEX', icon: 'book.fill' as const },
-                { key: 'anilist' as SourceTab, label: 'ANILIST', icon: 'sparkles' as const },
-                { key: 'tmdb' as SourceTab, label: 'MOVIES/TV', icon: 'play.circle.fill' as const },
-              ] as const
-            ).map(({ key, label, icon }, idx) => {
-              const isActive = source === key;
-              const sTone = SourceTones[key];
-              return (
-                <TouchableOpacity
-                  key={key}
-                  activeOpacity={0.85}
-                  onPress={() => setSource(key)}
-                  style={[
-                    styles.brutalSourceCell,
-                    idx < 3 && { borderRightWidth: 1.5, borderRightColor: surface.borderStrong },
-                    isActive
-                      ? {
-                        backgroundColor: sTone.highlight,
-                        borderBottomWidth: 3,
-                        borderBottomColor: sTone.base,
-                      }
-                      : {
-                        backgroundColor: surface.deckBlockRecessed,
-                      },
-                  ]}>
-                  <IconSymbol
-                    name={icon}
-                    size={13}
-                    color={isActive ? '#fff5ff' : surface.inkMuted}
-                  />
-                  <Text
-                    style={[
-                      styles.sourceMosaicText,
-                      { color: isActive ? '#fff5ff' : surface.inkMuted },
-                    ]}>
-                    {label}
-                  </Text>
-                </TouchableOpacity>
-              );
-            })}
+            <TouchableOpacity
+              activeOpacity={0.85}
+              onPress={() => selectSource('local')}
+              style={[
+                styles.brutalSourceCell,
+                { flex: 1.25, borderRightWidth: 1.5, borderRightColor: surface.borderStrong },
+                !isExternalMode
+                  ? {
+                    backgroundColor: SourceTones.local.highlight,
+                    borderBottomWidth: 3,
+                    borderBottomColor: SourceTones.local.base,
+                  }
+                  : {
+                    backgroundColor: surface.deckBlockRecessed,
+                  },
+              ]}>
+              <IconSymbol
+                name="books.vertical.fill"
+                size={13}
+                color={!isExternalMode ? '#fff5ff' : surface.inkMuted}
+              />
+              <Text
+                style={[
+                  styles.sourceMosaicText,
+                  { color: !isExternalMode ? '#fff5ff' : surface.inkMuted },
+                ]}>
+                CHROLLOMARK
+              </Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              activeOpacity={0.85}
+              onPress={() => selectSource(isExternalMode ? source : lastExternalSource)}
+              style={[
+                styles.brutalSourceCell,
+                { flex: 1 },
+                isExternalMode
+                  ? {
+                    backgroundColor: activeSourceTone.highlight,
+                    borderBottomWidth: 3,
+                    borderBottomColor: activeSourceTone.base,
+                  }
+                  : {
+                    backgroundColor: surface.deckBlockRecessed,
+                  },
+              ]}>
+              <IconSymbol
+                name="globe"
+                size={13}
+                color={isExternalMode ? '#fff5ff' : surface.inkMuted}
+              />
+              <Text
+                style={[
+                  styles.sourceMosaicText,
+                  { color: isExternalMode ? '#fff5ff' : surface.inkMuted },
+                ]}>
+                EXTERNAL APIS
+              </Text>
+            </TouchableOpacity>
           </View>
+
+          {/* BAND 2.2: External API Selector (only when in External Search mode) */}
+          {isExternalMode && (
+            <View style={[styles.brutalSourceBand, { borderTopColor: surface.borderStrong }]}>
+              {(
+                [
+                  { key: 'mangadex' as const, label: 'MANGADEX', icon: 'book.fill' as const },
+                  { key: 'anilist' as const, label: 'ANILIST', icon: 'sparkles' as const },
+                  { key: 'tmdb' as const, label: 'MOVIES/TV', icon: 'play.circle.fill' as const },
+                ] as const
+              ).map(({ key, label, icon }, idx) => {
+                const isActive = source === key;
+                const sTone = SourceTones[key];
+                return (
+                  <TouchableOpacity
+                    key={key}
+                    activeOpacity={0.85}
+                    onPress={() => selectSource(key)}
+                    style={[
+                      styles.brutalSubModeCell,
+                      idx < 2 && { borderRightWidth: 1.5, borderRightColor: surface.borderStrong },
+                      isActive
+                        ? {
+                          backgroundColor: sTone.accent,
+                          borderBottomWidth: 2.5,
+                          borderBottomColor: sTone.highlight,
+                        }
+                        : {
+                          backgroundColor: surface.deckBlockRecessed,
+                        },
+                    ]}>
+                    <IconSymbol
+                      name={icon}
+                      size={12}
+                      color={isActive ? sTone.text : surface.inkMuted}
+                    />
+                    <Text
+                      style={[
+                        styles.subModeText,
+                        { color: isActive ? sTone.text : surface.inkMuted },
+                      ]}>
+                      {label}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+          )}
+
+          {/* Dismissible 1-line External Search Callout */}
+          {isExternalMode && !extTipDismissed && (
+            <View
+              style={[
+                styles.extTipBand,
+                {
+                  backgroundColor: surface.blockElevated,
+                  borderTopColor: surface.borderStrong,
+                },
+              ]}>
+              <IconSymbol name="info.circle.fill" size={14} color={activeSourceTone.highlight} />
+              <Text style={[styles.extTipText, { color: surface.inkMuted }]} numberOfLines={2}>
+                External Search — Import missing titles from MangaDex, AniList, or TMDB into Chrollomark.
+              </Text>
+              <TouchableOpacity
+                onPress={dismissExtTip}
+                activeOpacity={0.8}
+                style={[styles.extTipBtn, { borderColor: surface.borderStrong }]}>
+                <Text style={[styles.extTipBtnText, { color: surface.ink }]}>Got it</Text>
+              </TouchableOpacity>
+            </View>
+          )}
 
           {/* BAND 2.5: Flush Sub-Mode Strip for AniList or TMDB */}
           {source === 'anilist' && (
@@ -1763,6 +1885,61 @@ const styles = StyleSheet.create({
   brutalSearchBand: {
     flexDirection: 'row',
     borderTopWidth: 1.5,
+  },
+  extTipBand: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderTopWidth: 1.5,
+  },
+  extTipText: {
+    flex: 1,
+    fontSize: 11.5,
+    fontWeight: '600',
+    lineHeight: 16,
+  },
+  extTipBtn: {
+    borderWidth: 1.5,
+    borderRadius: 6,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+  },
+  extTipBtnText: {
+    fontSize: 11,
+    fontWeight: '800',
+  },
+  emptyFallbackBox: {
+    marginTop: 14,
+    paddingTop: 14,
+    borderTopWidth: 1.5,
+    width: '100%',
+    alignItems: 'center',
+    gap: 10,
+  },
+  emptyFallbackLabel: {
+    fontSize: 10.5,
+    fontWeight: '900',
+    letterSpacing: 0.7,
+    textAlign: 'center',
+  },
+  emptyFallbackRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'center',
+    gap: 8,
+  },
+  emptyFallbackBtn: {
+    borderWidth: 1.5,
+    borderRadius: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+  },
+  emptyFallbackBtnText: {
+    fontSize: 11,
+    fontWeight: '900',
+    letterSpacing: 0.4,
   },
   brutalSearchCell: {
     flex: 1,
