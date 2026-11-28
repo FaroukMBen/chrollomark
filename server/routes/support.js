@@ -3,6 +3,8 @@ const Feedback = require('../models/Feedback');
 const BugReport = require('../models/BugReport');
 const auth = require('../middleware/auth');
 const admin = require('../middleware/admin');
+const upload = require('../middleware/upload');
+const { uploadToGridFS } = require('../utils/imageHandler');
 
 const router = express.Router();
 
@@ -26,14 +28,25 @@ router.post('/feedback', auth, async (req, res) => {
 
 // @route   POST /api/support/bug-report
 // @desc    Submit a bug report
-router.post('/bug-report', auth, async (req, res) => {
+router.post('/bug-report', [auth, upload.array('images', 2)], async (req, res) => {
     try {
-        const { title, description, images, deviceInfo } = req.body;
+        const { title, description, deviceInfo } = req.body;
+        const uploadedImages = [];
+
+        if (req.files && req.files.length > 0) {
+            for (const file of req.files) {
+                const imageId = await uploadToGridFS(file.buffer, file);
+                uploadedImages.push(`/api/images/${imageId}`);
+            }
+        } else if (Array.isArray(req.body.images)) {
+            uploadedImages.push(...req.body.images);
+        }
+
         const bugReport = new BugReport({
             user: req.user._id,
             title,
             description,
-            images,
+            images: uploadedImages,
             deviceInfo
         });
         await bugReport.save();

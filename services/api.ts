@@ -128,6 +128,11 @@ class ApiService {
             body: requestBody,
         };
 
+        if (isFormData && Platform.OS !== 'web') {
+            clearTimeout(timeout);
+            return await this.uploadFormDataNative<T>(url, method, headers, body);
+        }
+
         try {
             const response = await fetch(url, config);
             clearTimeout(timeout);
@@ -136,6 +141,53 @@ class ApiService {
             clearTimeout(timeout);
             return await this.handleError<T>(error, url, method, body, isFormData);
         }
+    }
+
+    private uploadFormDataNative<T>(
+        url: string,
+        method: string,
+        headers: Record<string, string>,
+        body: FormData
+    ): Promise<T> {
+        return new Promise((resolve, reject) => {
+            const xhr = new XMLHttpRequest();
+            xhr.open(method, url);
+            xhr.timeout = 30000;
+
+            Object.entries(headers).forEach(([key, val]) => {
+                if (key.toLowerCase() !== 'content-type') {
+                    xhr.setRequestHeader(key, val);
+                }
+            });
+
+            xhr.onload = async () => {
+                let data: any;
+                try {
+                    data = JSON.parse(xhr.responseText || '{}');
+                } catch {
+                    data = { message: xhr.responseText || `Server returned ${xhr.status}` };
+                }
+
+                if (xhr.status >= 200 && xhr.status < 300) {
+                    resolve(data as T);
+                } else if (xhr.status === 401 && !url.includes('/auth/login')) {
+                    await this.setToken(null);
+                    reject(new Error('Session expired. Please log in again.'));
+                } else {
+                    reject(new Error(data?.message || `Request failed with status ${xhr.status}`));
+                }
+            };
+
+            xhr.onerror = () => {
+                reject(new Error('Cannot connect to the server. Please check your internet connection.'));
+            };
+
+            xhr.ontimeout = () => {
+                reject(new Error('Connection timed out. The server is taking too long to respond.'));
+            };
+
+            xhr.send(body);
+        });
     }
 
     private async handleResponse<T>(response: Response, url: string): Promise<T> {
@@ -559,7 +611,7 @@ class ApiService {
         return this.request<any>('/support/feedback', { method: 'POST', body: data });
     }
 
-    async submitBugReport(data: { title: string; description: string; images?: string[]; deviceInfo?: string }) {
+    async submitBugReport(data: FormData | { title: string; description: string; images?: string[]; deviceInfo?: string }) {
         return this.request<any>('/support/bug-report', { method: 'POST', body: data });
     }
 
