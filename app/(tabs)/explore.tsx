@@ -18,6 +18,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { AuthGateCard } from '@/components/ui/auth-gate-card';
 import { IconSymbol } from '@/components/ui/icon-symbol';
 import {
   Bento,
@@ -1013,35 +1014,6 @@ export default function ExploreScreen() {
     </View>
   );
 
-  if (!isAuthenticated) {
-    return (
-      <SafeAreaView edges={['top', 'left', 'right']} style={[styles.container, { backgroundColor: surface.canvas }]}>
-        <View style={styles.unauthWrapper}>
-          <View style={[styles.unauthBentoTop, { backgroundColor: MatureTones.plum.base, borderColor: MatureTones.plum.accent }]}>
-            <IconSymbol name="magnifyingglass" size={32} color={MatureTones.plum.highlight} />
-            <Text style={styles.unauthEyebrow}>CHROLLOMARK DISCOVERY</Text>
-            <Text style={styles.unauthTitle}>Sign In to Unlock the Multi-Source Catalog</Text>
-            <Text style={styles.unauthSub}>
-              Search and track Manga, Webtoons, Anime, Movies, and TV Series in one unified Bento workspace.
-            </Text>
-          </View>
-          <View style={styles.unauthActionsRow}>
-            <TouchableOpacity
-              style={[styles.unauthActionLeft, { backgroundColor: MatureTones.plum.highlight }]}
-              onPress={() => router.push('/auth/login')}>
-              <Text style={styles.unauthActionPrimaryText}>SIGN IN</Text>
-            </TouchableOpacity>
-            <TouchableOpacity
-              style={[styles.unauthActionRight, { backgroundColor: surface.block, borderColor: surface.border }]}
-              onPress={() => router.push('/auth/register')}>
-              <Text style={[styles.unauthActionSecondaryText, { color: surface.ink }]}>REGISTER</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-      </SafeAreaView>
-    );
-  }
-
   return (
     <SafeAreaView edges={['top', 'left', 'right']} style={[styles.container, { backgroundColor: surface.canvas }]}>
       {/* ──── TOP CONTROL DECK BAND (Distinct Palette Zone: #312238 / #3c2944 / #4d4351) ──── */}
@@ -1534,7 +1506,15 @@ export default function ExploreScreen() {
       </View>
 
       {/* ──── BENTO-MOSAIC RESULTS FEED ──── */}
-      {currentLoading && currentData.length === 0 ? (
+      {!isAuthenticated ? (
+        <AuthGateCard
+          icon="magnifyingglass"
+          eyebrow="CHROLLOMARK DISCOVERY"
+          title="Unlock the Multi-Source Catalog"
+          subtitle="Sign in to search and track Manga, Webtoons, Anime, Movies, and TV Series across Local, MangaDex, AniList & TMDB."
+          tone={MatureTones.terracotta}
+        />
+      ) : currentLoading && currentData.length === 0 ? (
         <View style={styles.loaderCenter}>
           <ActivityIndicator size="large" color={activeSourceTone.highlight} />
           <Text style={[styles.loaderLabel, { color: surface.inkMuted }]}>

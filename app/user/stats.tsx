@@ -12,14 +12,17 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useRouter } from 'expo-router';
+import { AuthGateCard } from '@/components/ui/auth-gate-card';
 import { IconSymbol } from '@/components/ui/icon-symbol';
-import { Colors, BorderRadius, Shadows, Spacing } from '@/constants/theme';
+import { Colors, BorderRadius, MatureTones, Shadows, Spacing } from '@/constants/theme';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import { api } from '@/services/api';
+import { useAuth } from '@/store/AuthContext';
 
 const { width } = Dimensions.get('window');
 
 export default function InsightsScreen() {
+  const { isAuthenticated } = useAuth();
   const router = useRouter();
   const colorScheme = useColorScheme();
   const colors = Colors[colorScheme ?? 'dark'];
@@ -28,6 +31,11 @@ export default function InsightsScreen() {
   const [refreshing, setRefreshing] = useState(false);
 
   const loadStats = async () => {
+    if (!isAuthenticated) {
+      setIsLoading(false);
+      setRefreshing(false);
+      return;
+    }
     try {
       const data = await api.getUserStats();
       setStats(data);
@@ -41,7 +49,21 @@ export default function InsightsScreen() {
 
   useEffect(() => {
     loadStats();
-  }, []);
+  }, [isAuthenticated]);
+
+  if (!isAuthenticated) {
+    return (
+      <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]}>
+        <AuthGateCard
+          icon="chart.bar.fill"
+          eyebrow="READING INSIGHTS"
+          title="Sign In to View Your Stats"
+          subtitle="See your reading streaks, chapters completed, genre breakdown, and personal insights."
+          tone={MatureTones.plum}
+        />
+      </SafeAreaView>
+    );
+  }
 
   const onRefresh = () => {
     setRefreshing(true);

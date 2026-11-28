@@ -16,6 +16,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { AuthGateCard } from '@/components/ui/auth-gate-card';
 import { ConfirmModal } from '@/components/ui/confirm-modal';
 import { IconSymbol } from '@/components/ui/icon-symbol';
 import { Bento, getMatureTone, MatureTone, MatureTones, Spacing } from '@/constants/theme';
@@ -97,7 +98,10 @@ export default function SocialScreen() {
   };
 
   const loadData = useCallback(async () => {
-    if (!isAuthenticated) return;
+    if (!isAuthenticated) {
+      setIsLoading(false);
+      return;
+    }
     try {
       const [friendsData, requestsData, sentRequestsData, feedData] = await Promise.all([
         api.getFriends(),
@@ -204,22 +208,6 @@ export default function SocialScreen() {
       showToast({ message: error.message, type: 'error' });
     }
   };
-
-  if (!isAuthenticated) {
-    return (
-      <SafeAreaView edges={['top', 'left', 'right']} style={[styles.container, { backgroundColor: surface.canvas }]}>
-        <View style={styles.unauthCenter}>
-          <View style={[styles.brutalCard, { backgroundColor: surface.block, borderColor: surface.border, shadowColor: surface.cardSlab, padding: 26, alignItems: 'center', gap: 10 }]}>
-            <IconSymbol name="person.2.fill" size={38} color={MatureTones.mineral.highlight} />
-            <Text style={[styles.emptyTitle, { color: surface.ink }]}>Social Feed</Text>
-            <Text style={[styles.emptyText, { color: surface.inkMuted }]}>
-              Sign in to connect with friends and see live reading updates.
-            </Text>
-          </View>
-        </View>
-      </SafeAreaView>
-    );
-  }
 
   const newFriendsCount = friends.filter((f) => !seenFriendIds.has(f._id)).length;
 
@@ -565,7 +553,7 @@ export default function SocialScreen() {
             </View>
             <TouchableOpacity
               style={[styles.inviteCell, { backgroundColor: MatureTones.mineral.highlight }]}
-              onPress={() => setIsInviteModalVisible(true)}>
+              onPress={() => (isAuthenticated ? setIsInviteModalVisible(true) : router.push('/auth/login'))}>
               <IconSymbol name="person.badge.plus" size={16} color="#141218" />
               <Text style={styles.inviteCellText}>Add</Text>
             </TouchableOpacity>
@@ -601,7 +589,15 @@ export default function SocialScreen() {
         </View>
       </View>
 
-      {isLoading ? (
+      {!isAuthenticated ? (
+        <AuthGateCard
+          icon="person.2.fill"
+          eyebrow="SOCIAL FEED"
+          title="Connect With Friends"
+          subtitle="Sign in to follow friends, share reviews & recommendations, and see live reading updates."
+          tone={MatureTones.mineral}
+        />
+      ) : isLoading ? (
         <ActivityIndicator size="large" color={MatureTones.mineral.highlight} style={{ marginTop: 40 }} />
       ) : (
         <ScrollView
