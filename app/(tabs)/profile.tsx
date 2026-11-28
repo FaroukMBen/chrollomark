@@ -493,30 +493,6 @@ export default function ProfileScreen() {
             <Text style={[styles.sectionHeaderTitle, { color: surface.inkMuted }]}>SETTINGS</Text>
           </View>
 
-          {/* 3-Cell Flush Theme Switcher */}
-          <View style={[styles.themeRow, { borderBottomColor: surface.border }]}>
-            {([['light', 'sun.max.fill', 'Light'], ['dark', 'moon.fill', 'Dark'], ['system', 'gear', 'System']] as const).map(
-              ([mode, icon, label], idx) => {
-                const active = themeMode === mode;
-                return (
-                  <TouchableOpacity
-                    key={mode}
-                    style={[
-                      styles.themeCell,
-                      idx < 2 && { borderRightWidth: 1.5, borderRightColor: surface.border },
-                      active && { backgroundColor: MatureTones.plum.highlight },
-                    ]}
-                    onPress={() => setThemeMode(mode)}>
-                    <IconSymbol name={icon as any} size={15} color={active ? '#fff5ff' : surface.inkMuted} />
-                    <Text style={[styles.themeText, { color: active ? '#fff5ff' : surface.inkMuted }]}>
-                      {label}
-                    </Text>
-                  </TouchableOpacity>
-                );
-              }
-            )}
-          </View>
-
           {Platform.OS === 'web' && (
             <ActionRow
               icon="arrow.down.circle"
