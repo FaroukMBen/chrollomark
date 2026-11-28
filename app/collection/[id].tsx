@@ -1,7 +1,7 @@
 import { Image } from 'expo-image';
 import { useFocusEffect } from '@react-navigation/native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -10,21 +10,19 @@ import {
   ScrollView,
   StyleSheet,
   Text,
+  TextInput,
   TouchableOpacity,
   View,
-  StatusBar,
 } from 'react-native';
-import DraggableFlatList, { ScaleDecorator, RenderItemParams } from 'react-native-draggable-flatlist';
-import { FacetedMediaCard, facetStyles } from '@/components/ui/faceted-media-card';
-import { getMatureTone } from '@/constants/theme';
+import DraggableFlatList, { RenderItemParams, ScaleDecorator } from 'react-native-draggable-flatlist';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { BlurView } from 'expo-blur';
-import { LinearGradient } from 'expo-linear-gradient';
 import { ConfirmModal } from '@/components/ui/confirm-modal';
+import { FacetedMediaCard, facetStyles } from '@/components/ui/faceted-media-card';
 import { IconSymbol } from '@/components/ui/icon-symbol';
-import { BorderRadius, Colors, Shadows, Spacing, StatusColors } from '@/constants/theme';
+import { RankedStoryRow } from '@/components/ui/ranked-story-row';
+import { Bento, getMatureTone, MatureTones, Spacing } from '@/constants/theme';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import { api } from '@/services/api';
 import { useAuth } from '@/store/AuthContext';
@@ -35,9 +33,11 @@ type SortOption = 'custom' | 'newest' | 'oldest' | 'az' | 'za';
 export default function CollectionDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const colorScheme = useColorScheme();
-  const colors = Colors[colorScheme ?? 'dark'];
+  const isDark = (colorScheme ?? 'dark') === 'dark';
+  const surface = isDark ? Bento.dark : Bento.light;
   const router = useRouter();
   const { user } = useAuth();
+  const { showToast } = useToast();
 
   const [collection, setCollection] = useState<any>(null);
   const [userProgressMap, setUserProgressMap] = useState<Record<string, any>>({});
@@ -45,117 +45,16 @@ export default function CollectionDetailScreen() {
   const [sortBy, setSortBy] = useState<SortOption>('custom');
   const [isRankedMode, setIsRankedMode] = useState(false);
 
-  const handleMoveStory = async (storyId: string, direction: 'up' | 'down') => {
-    if (!collection?.stories) return;
-    const stories = [...collection.stories];
-    const index = stories.findIndex((s: any) => s._id === storyId);
-    if (index === -1) return;
-
-    if (direction === 'up' && index > 0) {
-      const temp = stories[index];
-      stories[index] = stories[index - 1];
-      stories[index - 1] = temp;
-    } else if (direction === 'down' && index < stories.length - 1) {
-      const temp = stories[index];
-      stories[index] = stories[index + 1];
-      stories[index + 1] = temp;
-    } else {
-      return;
-    }
-
-    setCollection((prev: any) => ({ ...prev, stories }));
-
-    try {
-      const storyIds = stories.map((s: any) => s._id);
-      await api.updateCollection(id, { stories: storyIds });
-    } catch (err: any) {
-      showToast({ message: 'Failed to update order: ' + err.message, type: 'error' });
-      loadData();
-    }
-  };
-
-  const handleRankedDragEnd = async ({ data }: { data: any[] }) => {
-    setCollection((prev: any) => ({ ...prev, stories: data }));
-    try {
-      const storyIds = data.map((s: any) => s._id);
-      await api.updateCollection(id, { stories: storyIds });
-    } catch (err: any) {
-      showToast({ message: 'Failed to save order: ' + err.message, type: 'error' });
-      loadData();
-    }
-  };
-
-  const renderRankedStoryItem = ({ item: story, drag, isActive, getIndex }: RenderItemParams<any>) => {
-    const index = getIndex() ?? 0;
-    const userProg = userProgressMap[story._id];
-    const tone = getMatureTone(userProg?.status);
-
-    return (
-      <ScaleDecorator>
-        <FacetedMediaCard
-          coverUri={story.coverImage ? api.resolveImageUrl(story.coverImage) : undefined}
-          tone={tone}
-          style={[{ marginHorizontal: Spacing.lg }, isActive && facetStyles.activeLift]}
-          leading={
-            <View style={[facetStyles.rankBadge, { backgroundColor: tone.highlight }]}>
-              <Text style={facetStyles.rankBadgeText}>#{index + 1}</Text>
-            </View>
-          }
-          badges={
-            userProg?.isFavorite ? (
-              <View style={[facetStyles.badge, { backgroundColor: tone.accent }]}>
-                <IconSymbol name="heart.fill" size={10} color="#C85A6A" />
-              </View>
-            ) : undefined
-          }
-        >
-              <TouchableOpacity
-                style={facetStyles.info}
-                onPress={() => router.push(`/story/${story._id}` as any)}
-                activeOpacity={0.8}
-              >
-                <Text style={facetStyles.title} numberOfLines={1}>{story.title}</Text>
-                <Text style={facetStyles.author} numberOfLines={1}>
-                  {story.author || (story.type || 'Story')}
-                </Text>
-                <View style={facetStyles.meta}>
-                  <View style={[facetStyles.statusPill, { backgroundColor: tone.accent }]}>
-                    <View style={[facetStyles.statusDot, { backgroundColor: tone.highlight }]} />
-                    <Text style={[facetStyles.statusText, { color: tone.text }]} numberOfLines={1}>
-                      {(userProg?.status || 'NOT IN LIBRARY').toUpperCase()}
-                    </Text>
-                  </View>
-                </View>
-              </TouchableOpacity>
-
-              {/* Remove + Drag Handle */}
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-                {isOwner && (
-                  <TouchableOpacity
-                    style={[facetStyles.actionBtn, { width: 30, height: 30, backgroundColor: '#331D23' }]}
-                    onPress={() => handleRemoveFromCollection(story._id)}
-                  >
-                    <IconSymbol name="minus" size={14} color="#C85A6A" />
-                  </TouchableOpacity>
-                )}
-
-                <TouchableOpacity
-                  onLongPress={drag}
-                  disabled={isActive}
-                  delayLongPress={150}
-                  style={{ paddingHorizontal: 6, paddingVertical: 12 }}
-                >
-                  <IconSymbol name="line.3.horizontal" size={18} color={isActive ? tone.highlight : tone.text} />
-                </TouchableOpacity>
-              </View>
-        </FacetedMediaCard>
-      </ScaleDecorator>
-    );
-  };
   const [isManageModalVisible, setIsManageModalVisible] = useState(false);
   const [libraryStories, setLibraryStories] = useState<any[]>([]);
   const [isLibraryLoading, setIsLibraryLoading] = useState(false);
-  const { showToast } = useToast();
+  const [modalSearchQuery, setModalSearchQuery] = useState('');
+  const [modalStatusFilter, setModalStatusFilter] = useState<'All' | 'Reading' | 'Completed' | 'Favorites'>('All');
+  const [selectedStoryIds, setSelectedStoryIds] = useState<string[]>([]);
+  const [isAddingSelected, setIsAddingSelected] = useState(false);
+  const [isRankModalVisible, setIsRankModalVisible] = useState(false);
+  const [selectedRankStoryId, setSelectedRankStoryId] = useState<string | null>(null);
+  const [rankInputText, setRankInputText] = useState('');
   const [isConfirmVisible, setIsConfirmVisible] = useState(false);
   const [confirmConfig, setConfirmConfig] = useState<{ title: string; message: string; onConfirm: () => void } | null>(null);
 
@@ -163,12 +62,10 @@ export default function CollectionDetailScreen() {
     try {
       const [collData, progData] = await Promise.all([
         api.getCollection(id),
-        api.getMyProgress().catch(() => [])
+        api.getMyProgress().catch(() => []),
       ]);
-
       setCollection(collData);
 
-      // Create a map of storyId -> progress for quick lookup
       const progMap: Record<string, any> = {};
       progData.forEach((p: any) => {
         if (p.story?._id) progMap[p.story._id] = p;
@@ -189,9 +86,11 @@ export default function CollectionDetailScreen() {
 
   const loadLibrary = async () => {
     setIsLibraryLoading(true);
+    setModalSearchQuery('');
+    setModalStatusFilter('All');
+    setSelectedStoryIds([]);
     try {
       const data = await api.getMyProgress();
-      // Filter out stories already in collection
       const existingIds = new Set((collection?.stories || []).map((s: any) => s._id));
       setLibraryStories(data.filter((p: any) => !existingIds.has(p.story._id)));
     } catch (err) {
@@ -201,48 +100,133 @@ export default function CollectionDetailScreen() {
     }
   };
 
-  const sortedStories = React.useMemo(() => {
-    if (!collection?.stories) return [];
-    const stories = [...collection.stories];
-    switch (sortBy) {
-      case 'az': return stories.sort((a, b) => a.title.localeCompare(b.title));
-      case 'za': return stories.sort((a, b) => b.title.localeCompare(a.title));
-      case 'newest': return stories.reverse();
-      case 'oldest': return stories;
-      case 'custom':
-      default: return stories;
-    }
-  }, [collection?.stories, sortBy]);
-
-  const toggleSort = () => {
-    const options: SortOption[] = ['custom', 'newest', 'oldest', 'az', 'za'];
-    const nextIndex = (options.indexOf(sortBy) + 1) % options.length;
-    setSortBy(options[nextIndex]);
-  };
-
-  const getSortIcon = () => {
-    switch (sortBy) {
-      case 'custom': return 'list.bullet';
-      case 'az': return 'textformat.abc';
-      case 'za': return 'textformat.abc';
-      case 'newest': return 'arrow.down';
-      case 'oldest': return 'arrow.up';
-    }
-  };
-
-  const handleAddToCollection = async (storyId: string) => {
+  const handleRankedDragEnd = async ({ data }: { data: any[] }) => {
+    setCollection((prev: any) => ({ ...prev, stories: data }));
     try {
-      await api.addToCollection(id, storyId);
+      const storyIds = data.map((s: any) => s._id);
+      await api.updateCollection(id, { stories: storyIds });
+    } catch (err: any) {
+      showToast({ message: 'Failed to save order: ' + err.message, type: 'error' });
       loadData();
-      setIsManageModalVisible(false);
-    } catch (error: any) {
-      showToast({ message: error.message, type: 'error' });
+    }
+  };
+
+  const handleMoveCollectionStory = async (storyId: string, direction: 'top' | 'up' | 'down') => {
+    if (!collection?.stories) return;
+    const stories = [...collection.stories];
+    const index = stories.findIndex((s: any) => s._id === storyId);
+    if (index === -1) return;
+
+    if (direction === 'top' && index > 0) {
+      const [item] = stories.splice(index, 1);
+      stories.unshift(item);
+    } else if (direction === 'up' && index > 0) {
+      [stories[index], stories[index - 1]] = [stories[index - 1], stories[index]];
+    } else if (direction === 'down' && index < stories.length - 1) {
+      [stories[index], stories[index + 1]] = [stories[index + 1], stories[index]];
+    } else {
+      return;
+    }
+
+    setCollection((prev: any) => ({ ...prev, stories }));
+    try {
+      await api.updateCollection(id, { stories: stories.map((s: any) => s._id) });
+    } catch (err: any) {
+      showToast({ message: 'Failed to save order: ' + err.message, type: 'error' });
+      loadData();
+    }
+  };
+
+  const handleSaveCollectionRank = async () => {
+    if (!selectedRankStoryId || !collection?.stories) return;
+    const newRank = parseInt(rankInputText, 10);
+    if (isNaN(newRank) || newRank < 1 || newRank > collection.stories.length) return;
+
+    const stories = [...collection.stories];
+    const index = stories.findIndex((s: any) => s._id === selectedRankStoryId);
+    if (index === -1) return;
+
+    const [item] = stories.splice(index, 1);
+    stories.splice(newRank - 1, 0, item);
+
+    setCollection((prev: any) => ({ ...prev, stories }));
+    setIsRankModalVisible(false);
+    setSelectedRankStoryId(null);
+    setRankInputText('');
+
+    try {
+      await api.updateCollection(id, { stories: stories.map((s: any) => s._id) });
+    } catch (err: any) {
+      showToast({ message: 'Failed to save order: ' + err.message, type: 'error' });
+      loadData();
     }
   };
 
   const showConfirm = (title: string, message: string, onConfirm: () => void) => {
     setConfirmConfig({ title, message, onConfirm });
     setIsConfirmVisible(true);
+  };
+
+  const filteredLibraryStories = React.useMemo(() => {
+    let items = libraryStories;
+    if (modalSearchQuery.trim()) {
+      const q = modalSearchQuery.toLowerCase();
+      items = items.filter((p) => p.story?.title?.toLowerCase().includes(q));
+    }
+    if (modalStatusFilter === 'Favorites') {
+      items = items.filter((p) => p.isFavorite === true);
+    } else if (modalStatusFilter !== 'All') {
+      items = items.filter((p) => p.status === modalStatusFilter);
+    }
+    return items;
+  }, [libraryStories, modalSearchQuery, modalStatusFilter]);
+
+  const toggleStorySelection = (storyId: string) => {
+    setSelectedStoryIds((prev) =>
+      prev.includes(storyId) ? prev.filter((idItem) => idItem !== storyId) : [...prev, storyId]
+    );
+  };
+
+  const handleToggleSelectAllVisible = () => {
+    const visibleIds = filteredLibraryStories.map((p) => p.story._id);
+    const allSelected = visibleIds.length > 0 && visibleIds.every((vid) => selectedStoryIds.includes(vid));
+    if (allSelected) {
+      setSelectedStoryIds((prev) => prev.filter((idItem) => !visibleIds.includes(idItem)));
+    } else {
+      setSelectedStoryIds((prev) => Array.from(new Set([...prev, ...visibleIds])));
+    }
+  };
+
+  const handleBatchAddToCollection = async () => {
+    if (selectedStoryIds.length === 0) return;
+    setIsAddingSelected(true);
+    try {
+      const existingIds = (collection?.stories || []).map((s: any) => s._id);
+      const updatedIds = Array.from(new Set([...existingIds, ...selectedStoryIds]));
+      await api.updateCollection(id, { stories: updatedIds });
+      await loadData();
+      showToast({
+        message: `Added ${selectedStoryIds.length} ${selectedStoryIds.length === 1 ? 'story' : 'stories'}`,
+        type: 'success',
+      });
+      setIsManageModalVisible(false);
+    } catch (error: any) {
+      showToast({ message: error.message || 'Failed to add stories', type: 'error' });
+    } finally {
+      setIsAddingSelected(false);
+    }
+  };
+
+  const handleToggleFavorite = async (storyId: string) => {
+    try {
+      const updated = await api.toggleFavorite(storyId);
+      setUserProgressMap((prev) => ({
+        ...prev,
+        [storyId]: updated,
+      }));
+    } catch (error: any) {
+      showToast({ message: error.message, type: 'error' });
+    }
   };
 
   const handleRemoveFromCollection = async (storyId: string) => {
@@ -260,10 +244,47 @@ export default function CollectionDetailScreen() {
     });
   };
 
+  const sortedStories = React.useMemo(() => {
+    if (!collection?.stories) return [];
+    const stories = [...collection.stories];
+    switch (sortBy) {
+      case 'az':
+        return stories.sort((a, b) => a.title.localeCompare(b.title));
+      case 'za':
+        return stories.sort((a, b) => b.title.localeCompare(a.title));
+      case 'newest':
+        return stories.reverse();
+      case 'oldest':
+      case 'custom':
+      default:
+        return stories;
+    }
+  }, [collection?.stories, sortBy]);
+
+  const toggleSort = () => {
+    const options: SortOption[] = ['custom', 'newest', 'oldest', 'az', 'za'];
+    const nextIndex = (options.indexOf(sortBy) + 1) % options.length;
+    setSortBy(options[nextIndex]);
+  };
+
+  const getSortIcon = () => {
+    switch (sortBy) {
+      case 'custom':
+        return 'list.bullet';
+      case 'az':
+      case 'za':
+        return 'textformat.abc';
+      case 'newest':
+        return 'arrow.down';
+      case 'oldest':
+        return 'arrow.up';
+    }
+  };
+
   if (isLoading) {
     return (
-      <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]}>
-        <ActivityIndicator size="large" color={colors.primary} style={{ marginTop: 100 }} />
+      <SafeAreaView style={[styles.container, { backgroundColor: surface.canvas }]}>
+        <ActivityIndicator size="large" color={MatureTones.plum.highlight} style={{ marginTop: 100 }} />
       </SafeAreaView>
     );
   }
@@ -271,332 +292,624 @@ export default function CollectionDetailScreen() {
   if (!collection) return null;
 
   const isOwner = collection.user?._id === user?._id || collection.user === user?._id;
+  const accentColor = collection.color || MatureTones.umber.highlight;
+  const storyCount = collection.stories?.length || 0;
+
+  const renderRankedStoryItem = ({ item: story, drag, isActive, getIndex }: RenderItemParams<any>) => {
+    const index = getIndex() ?? 0;
+    const userProg = userProgressMap[story._id];
+    const tone = getMatureTone(userProg?.status);
+
+    return (
+      <ScaleDecorator>
+        <View style={styles.rankedCardMargin}>
+          <RankedStoryRow
+            index={index}
+            total={storyCount}
+            title={story.title}
+            subtitle={userProg?.status || story.author || story.type || 'Story'}
+            coverUri={story.coverImage ? api.resolveImageUrl(story.coverImage) : undefined}
+            tone={tone}
+            isActive={isActive}
+            onPressStory={() => router.push(`/story/${story._id}` as any)}
+            onPressRank={() => {
+              setSelectedRankStoryId(story._id);
+              setRankInputText((index + 1).toString());
+              setIsRankModalVisible(true);
+            }}
+            onMove={(dir) => handleMoveCollectionStory(story._id, dir)}
+            onRemove={isOwner ? () => handleRemoveFromCollection(story._id) : undefined}
+            drag={drag}
+          />
+        </View>
+      </ScaleDecorator>
+    );
+  };
 
   return (
-    <View style={[styles.container, { backgroundColor: colors.background }]}>
-      <StatusBar barStyle="light-content" translucent backgroundColor="transparent" />
+    <SafeAreaView edges={['top', 'left', 'right']} style={[styles.container, { backgroundColor: surface.canvas }]}>
       <ScrollView
         showsVerticalScrollIndicator={false}
         contentContainerStyle={styles.scrollContent}
-        stickyHeaderIndices={[1]}
-        style={isRankedMode ? { flexGrow: 0 } : undefined}
-      >
-        {/* Cinematic Header Block */}
-        <View style={styles.immersiveHeaderContainer}>
-          {/* Immersive Background */}
-          <View style={styles.immersiveBackground}>
-            {collection.stories?.[0]?.coverImage ? (
-              <Image
-                source={{ uri: api.resolveImageUrl(collection.stories[0].coverImage) }}
-                style={StyleSheet.absoluteFill}
-                contentFit="cover"
-                blurRadius={60}
-              />
-            ) : (
-              <View style={[StyleSheet.absoluteFill, { backgroundColor: collection.color || colors.primary }]} />
-            )}
-            <LinearGradient
-              colors={['transparent', colors.background]}
-              style={StyleSheet.absoluteFill}
-            />
-          </View>
+        style={isRankedMode ? { flexGrow: 0 } : undefined}>
+        <View style={styles.innerColumn}>
+          {/* ─── HEADER BENTO BOX ─── */}
+          <View
+            style={[
+              styles.brutalCard,
+              { backgroundColor: surface.deckSurface, borderColor: surface.border, shadowColor: surface.cardSlab },
+            ]}>
+            {/* Top Bar: Back | Label | Actions */}
+            <View style={[styles.topNavRow, { borderBottomColor: surface.border }]}>
+              <TouchableOpacity
+                activeOpacity={0.8}
+                style={[styles.topNavIconCell, { backgroundColor: surface.blockElevated, borderRightColor: surface.border }]}
+                onPress={() => router.back()}>
+                <IconSymbol name="arrow.left" size={18} color={surface.ink} />
+              </TouchableOpacity>
 
-          {/* Floating Actions Overlay */}
-          <View style={styles.floatingHeaderActions}>
-            <TouchableOpacity style={[styles.headerCircleBtn, { backgroundColor: colors.surface + '80' }]} onPress={() => router.back()}>
-              <IconSymbol name="arrow.left" size={20} color={colors.text} />
-            </TouchableOpacity>
+              <View style={styles.topNavTitleCell}>
+                <View style={[styles.colorDot, { backgroundColor: accentColor }]} />
+                <Text style={[styles.topNavLabel, { color: surface.inkMuted }]} numberOfLines={1}>
+                  COLLECTION
+                </Text>
+              </View>
 
-            <View style={{ flexDirection: 'row', gap: 10 }}>
-              {isOwner ? (
-                <>
+              <View style={styles.topNavRightGroup}>
+                {isOwner ? (
+                  <>
+                    <TouchableOpacity
+                      activeOpacity={0.85}
+                      style={[styles.topNavIconCell, { backgroundColor: MatureTones.slate.highlight, borderLeftWidth: 1.5, borderLeftColor: surface.border }]}
+                      onPress={() => router.push({ pathname: '/collection/edit', params: { id } })}>
+                      <IconSymbol name="pencil" size={16} color="#fff5ff" />
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      activeOpacity={0.85}
+                      style={[styles.topNavIconCell, { backgroundColor: MatureTones.crimson.highlight, borderLeftWidth: 1.5, borderLeftColor: surface.border }]}
+                      onPress={() => {
+                        showConfirm('Delete Collection', 'This action cannot be undone. Are you sure?', async () => {
+                          try {
+                            await api.deleteCollection(id);
+                            showToast({ message: 'Collection deleted', type: 'info' });
+                            router.back();
+                          } catch (error: any) {
+                            showToast({ message: error.message, type: 'error' });
+                          }
+                        });
+                      }}>
+                      <IconSymbol name="trash" size={16} color="#fff5ff" />
+                    </TouchableOpacity>
+                  </>
+                ) : (
                   <TouchableOpacity
-                    style={[styles.headerCircleBtn, { backgroundColor: colors.surface + '80' }]}
-                    onPress={() => router.push({ pathname: '/collection/edit', params: { id } })}>
-                    <IconSymbol name="pencil" size={18} color={colors.text} />
-                  </TouchableOpacity>
-                  <TouchableOpacity
-                    style={[styles.headerCircleBtn, { backgroundColor: colors.surface + '80' }]}
-                    onPress={() => {
-                      showConfirm('Delete Collection', 'This action cannot be undone. Are you sure?', async () => {
-                        try {
-                          await api.deleteCollection(id);
-                          showToast({ message: 'Collection deleted', type: 'info' });
-                          router.back();
-                        } catch (error: any) {
-                          showToast({ message: error.message, type: 'error' });
-                        }
-                      });
+                    activeOpacity={0.8}
+                    style={[styles.topNavCloneCell, { backgroundColor: MatureTones.plum.base, borderLeftColor: surface.border }]}
+                    onPress={async () => {
+                      try {
+                        await api.cloneCollection(id);
+                        showToast({ message: 'Collection cloned successfully!', type: 'success' });
+                        router.push('/(tabs)/library' as any);
+                      } catch (error: any) {
+                        showToast({ message: error.message, type: 'error' });
+                      }
                     }}>
-                    <IconSymbol name="trash" size={18} color={colors.error} />
+                    <IconSymbol name="plus.square.on.square" size={15} color={MatureTones.plum.highlight} />
+                    <Text style={[styles.topNavCloneText, { color: MatureTones.plum.text }]}>CLONE</Text>
                   </TouchableOpacity>
-                </>
-              ) : (
-                <TouchableOpacity
-                  style={[styles.headerCircleBtn, { backgroundColor: colors.surface + '80' }]}
-                  onPress={async () => {
-                    try {
-                      await api.cloneCollection(id);
-                      showToast({ message: 'Collection cloned successfully!', type: 'success' });
-                      router.push('/(tabs)/library' as any);
-                    } catch (error: any) {
-                      showToast({ message: error.message, type: 'error' });
-                    }
-                  }}>
-                  <IconSymbol name="plus.square.on.square" size={18} color={colors.primary} />
-                </TouchableOpacity>
-              )}
+                )}
+              </View>
             </View>
-          </View>
 
-          {/* Core Collection Info */}
-          <View style={styles.heroInfoContent}>
-            {/* Theme Glow Accent */}
-            <View style={[styles.glowAccent, { backgroundColor: collection.color || colors.primary }]} />
+            {/* Hero Split: Cover Mosaic | Title & Description */}
+            <View style={styles.heroSplitRow}>
+              <View style={[styles.heroMosaicCell, { backgroundColor: surface.blockRecessed, borderRightColor: surface.border }]}>
+                {storyCount > 0 ? (
+                  <View style={styles.mosaicGrid}>
+                    {collection.stories.slice(0, 4).map((story: any, idx: number) => (
+                      <Image
+                        key={story._id || idx}
+                        source={{ uri: api.resolveImageUrl(story.coverImage) }}
+                        style={[
+                          styles.mosaicImg,
+                          { borderColor: surface.border },
+                          storyCount === 1 && styles.mosaicImgFull,
+                          storyCount === 2 && styles.mosaicImgHalf,
+                          storyCount === 3 && idx === 0 && styles.mosaicImgHalfHeight,
+                        ]}
+                        contentFit="cover"
+                      />
+                    ))}
+                  </View>
+                ) : (
+                  <View style={styles.centerEmpty}>
+                    <IconSymbol name="folder.fill" size={32} color={accentColor} />
+                  </View>
+                )}
+              </View>
 
-            <Text style={[styles.heroName, { color: colors.text }]}>{collection.name}</Text>
+              <View style={styles.heroInfoCell}>
+                <View style={[styles.heroAccentStrip, { backgroundColor: accentColor }]} />
+                <Text style={[styles.heroName, { color: surface.ink }]} numberOfLines={2}>
+                  {collection.name}
+                </Text>
+                {collection.description ? (
+                  <Text style={[styles.heroDescription, { color: surface.inkMuted }]} numberOfLines={3}>
+                    {collection.description}
+                  </Text>
+                ) : (
+                  <Text style={[styles.heroDescription, { color: surface.inkDim }]} numberOfLines={2}>
+                    No description provided.
+                  </Text>
+                )}
+              </View>
+            </View>
 
-            {collection.description ? (
-              <Text style={[styles.heroDescription, { color: colors.textSecondary }]}>
-                {collection.description}
-              </Text>
-            ) : null}
-
-            {/* Glassmorphic Stats Bar */}
-            <View style={styles.glassStatBar}>
-              <View style={[styles.glassBadge, { backgroundColor: colors.surfaceElevated + '80' }]}>
-                <IconSymbol name={collection.isPublic ? 'globe' : 'lock.fill'} size={12} color={colors.textSecondary} />
-                <Text style={[styles.glassBadgeText, { color: colors.textSecondary }]}>
+            {/* 3-Cell Flush Stats Row */}
+            <View style={[styles.statsRow, { borderTopColor: surface.border }]}>
+              <View style={[styles.statCell, { backgroundColor: surface.block, borderRightColor: surface.border }]}>
+                <IconSymbol name={collection.isPublic ? 'globe' : 'lock.fill'} size={13} color={accentColor} />
+                <Text style={[styles.statText, { color: surface.ink }]}>
                   {collection.isPublic ? 'PUBLIC' : 'PRIVATE'}
                 </Text>
               </View>
-              <View style={[styles.glassBadge, { backgroundColor: colors.surfaceElevated + '80' }]}>
-                <IconSymbol name="books.vertical.fill" size={12} color={colors.textSecondary} />
-                <Text style={[styles.glassBadgeText, { color: colors.textSecondary }]}>
-                  {collection.stories?.length || 0} STORIES
+              <View style={[styles.statCell, { backgroundColor: surface.block, borderRightColor: surface.border }]}>
+                <IconSymbol name="books.vertical.fill" size={13} color={MatureTones.plum.highlight} />
+                <Text style={[styles.statText, { color: surface.ink }]}>
+                  {storyCount} {storyCount === 1 ? 'STORY' : 'STORIES'}
                 </Text>
               </View>
-              <View style={[styles.glassBadge, { backgroundColor: colors.surfaceElevated + '80' }]}>
-                <IconSymbol name="person" size={12} color={colors.textSecondary} />
-                <Text style={[styles.glassBadgeText, { color: colors.textSecondary }]}>
+              <View style={[styles.statCell, { backgroundColor: surface.block }]}>
+                <IconSymbol name="person.fill" size={13} color={MatureTones.mineral.highlight} />
+                <Text style={[styles.statText, { color: surface.ink }]} numberOfLines={1}>
                   {collection.user?.username?.toUpperCase() || 'USER'}
                 </Text>
               </View>
             </View>
           </View>
-        </View>
 
-        {/* Sticky Toolbar Section */}
-        <View style={[styles.stickyToolbar, { backgroundColor: colors.background + 'CC' }]}>
-          <View style={styles.toolbarContent}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+          {/* ─── TOOLBAR BENTO BOX ─── */}
+          <View
+            style={[
+              styles.brutalCard,
+              { backgroundColor: surface.block, borderColor: surface.border, shadowColor: surface.cardSlab },
+            ]}>
+            <View style={styles.toolbarRow}>
               <TouchableOpacity
-                style={[styles.minimalControl, { borderColor: colors.border }, isRankedMode && { opacity: 0.4 }]}
+                style={[
+                  styles.toolbarCell,
+                  { backgroundColor: surface.blockElevated, borderRightColor: surface.border },
+                  isRankedMode && { opacity: 0.4 },
+                ]}
                 onPress={isRankedMode ? undefined : toggleSort}
-                activeOpacity={isRankedMode ? 1 : 0.7}
-              >
-                <IconSymbol name={getSortIcon() as any} size={16} color={colors.textSecondary} />
-                <Text style={[styles.minimalText, { color: colors.textSecondary }]}>
-                  {sortBy.toUpperCase()}
-                </Text>
+                activeOpacity={isRankedMode ? 1 : 0.75}>
+                <IconSymbol name={getSortIcon() as any} size={14} color={surface.inkMuted} />
+                <Text style={[styles.toolbarText, { color: surface.ink }]}>SORT: {sortBy.toUpperCase()}</Text>
               </TouchableOpacity>
 
               {isOwner && (
                 <TouchableOpacity
                   style={[
-                    styles.rankedBtn,
-                    { borderColor: isRankedMode ? colors.primary : colors.border },
-                    isRankedMode && { backgroundColor: colors.primary + '20' },
+                    styles.toolbarCell,
+                    {
+                      backgroundColor: isRankedMode ? MatureTones.plum.base : surface.blockElevated,
+                      borderRightColor: !isRankedMode ? surface.border : 'transparent',
+                    },
                   ]}
                   onPress={() => setIsRankedMode(!isRankedMode)}
-                  activeOpacity={0.7}
-                >
-                  <IconSymbol name="list.number" size={14} color={isRankedMode ? colors.primary : colors.textSecondary} />
-                  <Text style={[styles.minimalText, { color: isRankedMode ? colors.primary : colors.textSecondary }]}>
+                  activeOpacity={0.75}>
+                  <IconSymbol
+                    name="list.number"
+                    size={14}
+                    color={isRankedMode ? MatureTones.plum.highlight : surface.inkMuted}
+                  />
+                  <Text style={[styles.toolbarText, { color: isRankedMode ? MatureTones.plum.text : surface.ink }]}>
                     RANKED
                   </Text>
                 </TouchableOpacity>
               )}
+
+              {isOwner && !isRankedMode && (
+                <TouchableOpacity
+                  style={[styles.toolbarAddCell, { backgroundColor: MatureTones.plum.highlight }]}
+                  onPress={() => {
+                    loadLibrary();
+                    setIsManageModalVisible(true);
+                  }}
+                  activeOpacity={0.85}>
+                  <IconSymbol name="plus" size={14} color="#fff5ff" />
+                  <Text style={styles.toolbarAddText}>ADD STORIES</Text>
+                </TouchableOpacity>
+              )}
             </View>
-
-            {isOwner && !isRankedMode && (
-              <TouchableOpacity
-                style={[styles.premiumAddBtn, { backgroundColor: colors.primary }]}
-                onPress={() => {
-                  loadLibrary();
-                  setIsManageModalVisible(true);
-                }}
-                activeOpacity={0.8}
-              >
-                <IconSymbol name="plus" size={16} color="#FFF" />
-                <Text style={styles.premiumAddText}>ADD STORIES</Text>
-              </TouchableOpacity>
-            )}
           </View>
-        </View>
 
-        {/* Stories list follows header directly */}
-        {!isRankedMode && (
-          <View style={{ paddingBottom: 40 }}>
-            {sortedStories.length === 0 ? (
-              <View style={styles.empty}>
-                <View style={[styles.emptyIcon, { backgroundColor: colors.surfaceElevated }]}>
-                  <IconSymbol name="folder.fill" size={40} color={colors.textSecondary} />
+          {/* ─── STORIES LIST ─── */}
+          {!isRankedMode && (
+            <View style={styles.storiesListWrap}>
+              {sortedStories.length === 0 ? (
+                <View
+                  style={[
+                    styles.emptyBrutalCard,
+                    { backgroundColor: surface.block, borderColor: surface.border, shadowColor: surface.cardSlab },
+                  ]}>
+                  <IconSymbol name="folder.fill" size={34} color={accentColor} />
+                  <Text style={[styles.emptyTitle, { color: surface.ink }]}>Collection is empty</Text>
+                  <Text style={[styles.emptyText, { color: surface.inkMuted }]}>
+                    {isOwner
+                      ? 'Tap "Add Stories" above to start organizing titles in this collection.'
+                      : 'This collection does not have any stories yet.'}
+                  </Text>
                 </View>
-                <Text style={[styles.emptyTitle, { color: colors.text }]}>
-                  Your collection is empty
-                </Text>
-                <Text style={[styles.emptyText, { color: colors.textSecondary }]}>
-                  Tap the "Add Stories" button to start organizing your manga.
-                </Text>
-              </View>
-            ) : (
-              sortedStories.map((story: any) => {
-                const userProg = userProgressMap[story._id];
-                const tone = getMatureTone(userProg?.status);
+              ) : (
+                sortedStories.map((story: any) => {
+                  const userProg = userProgressMap[story._id];
+                  const tone = getMatureTone(userProg?.status);
+                  const isEpisodic = story.type === 'Anime' || story.type === 'Series';
 
-                return (
+                  return (
                     <FacetedMediaCard
-                key={story._id}
-                    coverUri={story.coverImage ? api.resolveImageUrl(story.coverImage) : undefined}
-                    tone={tone}
-                    style={{ marginHorizontal: Spacing.lg }}
-                    onPress={() => router.push(`/story/${story._id}` as any)}
-                    badges={
-                      userProg?.isFavorite || userProg?.isPrivate ? (
-                        <>
+                      key={story._id}
+                      coverUri={story.coverImage ? api.resolveImageUrl(story.coverImage) : undefined}
+                      tone={tone}
+                      onPress={() => router.push(`/story/${story._id}` as any)}
+                      rightRail={
+                        isOwner || userProg ? (
+                          <View style={styles.cardActionRail}>
+                            {userProg && (
+                              <TouchableOpacity
+                                activeOpacity={0.8}
+                                style={[
+                                  styles.cardHeartCell,
+                                  {
+                                    backgroundColor: userProg.isFavorite
+                                      ? 'rgba(200, 90, 106, 0.18)'
+                                      : 'rgba(255, 255, 255, 0.05)',
+                                    borderBottomColor: tone.accent,
+                                    borderBottomWidth: isOwner ? 1.5 : 0,
+                                  },
+                                  !isOwner && { flex: 1, height: undefined },
+                                ]}
+                                onPress={(e) => {
+                                  e.stopPropagation();
+                                  handleToggleFavorite(story._id);
+                                }}>
+                                <IconSymbol
+                                  name={userProg.isFavorite ? 'heart.fill' : 'heart'}
+                                  size={15}
+                                  color={userProg.isFavorite ? '#FF5C77' : tone.text}
+                                />
+                              </TouchableOpacity>
+                            )}
+                            {isOwner && (
+                              <TouchableOpacity
+                                activeOpacity={0.85}
+                                style={[styles.cardRemoveCell, { backgroundColor: MatureTones.crimson.highlight }]}
+                                onPress={(e) => {
+                                  e.stopPropagation();
+                                  handleRemoveFromCollection(story._id);
+                                }}>
+                                <IconSymbol name="minus" size={18} color="#fff5ff" />
+                              </TouchableOpacity>
+                            )}
+                          </View>
+                        ) : undefined
+                      }>
+                      <View style={facetStyles.info}>
+                        <Text style={facetStyles.title} numberOfLines={1}>
+                          {story.title}
+                        </Text>
+                        <Text style={facetStyles.author} numberOfLines={1}>
+                          {story.author || story.type || 'Story'}
+                        </Text>
+                        <View style={facetStyles.meta}>
+                          <View style={[facetStyles.statusPill, { backgroundColor: tone.accent }]}>
+                            <View style={[facetStyles.statusDot, { backgroundColor: tone.highlight }]} />
+                            <Text style={[facetStyles.statusText, { color: tone.text }]} numberOfLines={1}>
+                              {(userProg?.status || 'NOT IN LIBRARY').toUpperCase()}
+                            </Text>
+                          </View>
                           {userProg?.isPrivate && (
-                            <View style={[facetStyles.badge, { backgroundColor: tone.accent }]}>
+                            <View style={[facetStyles.statusPill, { backgroundColor: tone.accent }]}>
                               <IconSymbol name="lock.fill" size={9} color={tone.text} />
                             </View>
                           )}
-                          {userProg?.isFavorite && (
-                            <View style={[facetStyles.badge, { backgroundColor: tone.accent }]}>
-                              <IconSymbol name="heart.fill" size={10} color="#C85A6A" />
-                            </View>
-                          )}
-                        </>
-                      ) : undefined
-                    }
-              >
-                    <View style={facetStyles.info}>
-                      <Text style={facetStyles.title} numberOfLines={1}>
-                        {story.title}
-                      </Text>
-                      <Text style={facetStyles.author} numberOfLines={1}>
-                        {story.author || (story.type || 'Story')}
-                      </Text>
-
-                              <View style={facetStyles.meta}>
-                                <View style={[facetStyles.statusPill, { backgroundColor: tone.accent }]}>
-                                  <View style={[facetStyles.statusDot, { backgroundColor: tone.highlight }]} />
-                                  <Text style={[facetStyles.statusText, { color: tone.text }]} numberOfLines={1}>
-                                    {(userProg?.status || 'NOT IN LIBRARY').toUpperCase()}
-                                  </Text>
-                                </View>
-                                <Text style={facetStyles.chapter} numberOfLines={1}>
-                                  {story.type === 'Anime' ? `S${userProg?.currentSeason || 1} E${userProg?.currentChapter || 0}` : `Ch. ${userProg?.currentChapter || 0}`}
-                                  {story.totalChapters ? ` / ${story.totalChapters}` : ''}
-                                </Text>
-                              </View>
-                          </View>
-
-                {/* Quick Remove (If owner) */}
-                          {isOwner && (
-                            <TouchableOpacity
-                              style={[facetStyles.actionBtn, { backgroundColor: '#331D23' }]}
-                              onPress={(e) => {
-                                e.stopPropagation();
-                                handleRemoveFromCollection(story._id);
-                              }}>
-                              <IconSymbol name="minus" size={16} color="#C85A6A" />
-                            </TouchableOpacity>
-                          )}
-                      </FacetedMediaCard>
-                      );
-          })
-        )}
-                    </View>
-        )}
-                  </ScrollView>
-
-      {/* Ranked Mode: DraggableFlatList (rendered outside ScrollView) */ }
-                {
-                  isRankedMode && (
-                    <GestureHandlerRootView style={{ flex: 1 }}>
-                      {(collection?.stories || []).length === 0 ? (
-                        <View style={styles.empty}>
-                          <View style={[styles.emptyIcon, { backgroundColor: colors.surfaceElevated }]}>
-                            <IconSymbol name="folder.fill" size={40} color={colors.textSecondary} />
-                          </View>
-                          <Text style={[styles.emptyTitle, { color: colors.text }]}>Your collection is empty</Text>
-                          <Text style={[styles.emptyText, { color: colors.textSecondary }]}>
-                            Add stories first, then rank them here.
+                          <Text style={facetStyles.chapter} numberOfLines={1}>
+                            {isEpisodic
+                              ? `S${userProg?.currentSeason || 1} E${userProg?.currentChapter || 0}`
+                              : `Ch. ${userProg?.currentChapter || 0}`}
+                            {story.totalChapters ? ` / ${story.totalChapters}` : ''}
                           </Text>
                         </View>
-                      ) : (
-                        <DraggableFlatList
-                          data={collection.stories}
-                          keyExtractor={(item: any) => item._id}
-                          renderItem={renderRankedStoryItem}
-                          onDragEnd={handleRankedDragEnd}
-                          activationDistance={0}
-                          contentContainerStyle={{ paddingBottom: 40 }}
-                          showsVerticalScrollIndicator={false}
-                          autoscrollThreshold={150}
-                          autoscrollSpeed={200}
-                        />
-                      )}
-                    </GestureHandlerRootView>
-                  )
-                }
+                      </View>
+                    </FacetedMediaCard>
+                  );
+                })
+              )}
+            </View>
+          )}
+        </View>
+      </ScrollView>
 
-                {/* Add Stories Modal */ }
+      {/* ─── RANKED MODE (DraggableFlatList outside ScrollView) ─── */}
+      {isRankedMode && (
+        <GestureHandlerRootView style={{ flex: 1 }}>
+          <View style={styles.rankedOuterWrap}>
+            {storyCount === 0 ? (
+              <View
+                style={[
+                  styles.emptyBrutalCard,
+                  { backgroundColor: surface.block, borderColor: surface.border, shadowColor: surface.cardSlab, marginHorizontal: Spacing.md },
+                ]}>
+                <IconSymbol name="folder.fill" size={34} color={accentColor} />
+                <Text style={[styles.emptyTitle, { color: surface.ink }]}>Collection is empty</Text>
+                <Text style={[styles.emptyText, { color: surface.inkMuted }]}>
+                  Add stories first, then rank them here.
+                </Text>
+              </View>
+            ) : (
+              <>
+                <View style={[styles.rankedHintBar, { backgroundColor: surface.block, borderColor: surface.border }]}>
+                  <IconSymbol name="sparkles" size={12} color={MatureTones.plum.highlight} />
+                  <Text style={[styles.rankedHintText, { color: surface.inkMuted }]}>
+                    Tap <Text style={{ color: surface.ink, fontWeight: '900' }}>#</Text> to jump · Use arrows · Drag <Text style={{ color: surface.ink, fontWeight: '900' }}>≡</Text>
+                  </Text>
+                </View>
+                <DraggableFlatList
+                  data={collection.stories}
+                  keyExtractor={(item: any) => item._id}
+                  renderItem={renderRankedStoryItem}
+                  onDragEnd={handleRankedDragEnd}
+                  activationDistance={0}
+                  contentContainerStyle={{ paddingBottom: 40, paddingTop: 4 }}
+                  showsVerticalScrollIndicator={false}
+                  autoscrollThreshold={150}
+                  autoscrollSpeed={200}
+                />
+              </>
+            )}
+          </View>
+        </GestureHandlerRootView>
+      )}
+
+      {/* ─── ADD STORIES MODAL (Search + Filter + Multi-Select) ─── */}
       <Modal
         visible={isManageModalVisible}
         animationType="slide"
         transparent={true}
         onRequestClose={() => setIsManageModalVisible(false)}>
         <View style={styles.modalOverlay}>
-          <View style={[styles.modalContent, { backgroundColor: colors.surface }]}>
-            <View style={styles.modalHeader}>
-              <Text style={[styles.modalTitle, { color: colors.text }]}>Add to Collection</Text>
-              <TouchableOpacity onPress={() => setIsManageModalVisible(false)}>
-                <IconSymbol name="xmark" size={24} color={colors.text} />
+          <View style={[styles.modalContent, { backgroundColor: surface.block, borderColor: surface.border }]}>
+            {/* Header */}
+            <View style={[styles.modalHeader, { backgroundColor: surface.deckSurface, borderBottomColor: surface.border }]}>
+              <View style={styles.modalTitleGroup}>
+                <Text style={[styles.modalTitle, { color: surface.ink }]}>Add to Collection</Text>
+                {selectedStoryIds.length > 0 && (
+                  <View style={[styles.modalSelBadge, { backgroundColor: MatureTones.plum.highlight }]}>
+                    <Text style={styles.modalSelBadgeText}>{selectedStoryIds.length} SELECTED</Text>
+                  </View>
+                )}
+              </View>
+              <TouchableOpacity
+                style={[styles.modalCloseBtn, { backgroundColor: surface.blockElevated, borderColor: surface.border }]}
+                onPress={() => setIsManageModalVisible(false)}>
+                <IconSymbol name="xmark" size={16} color={surface.ink} />
               </TouchableOpacity>
             </View>
 
+            {/* Search & Quick Filters */}
+            {!isLibraryLoading && libraryStories.length > 0 && (
+              <View style={[styles.modalControlsBox, { backgroundColor: surface.deckSurface, borderBottomColor: surface.border }]}>
+                <View style={[styles.modalSearchRow, { backgroundColor: surface.blockRecessed, borderColor: surface.border }]}>
+                  <IconSymbol name="magnifyingglass" size={15} color={surface.inkMuted} />
+                  <TextInput
+                    style={[styles.modalSearchInput, { color: surface.ink }]}
+                    placeholder="Search your library..."
+                    placeholderTextColor={surface.inkDim}
+                    value={modalSearchQuery}
+                    onChangeText={setModalSearchQuery}
+                  />
+                  {modalSearchQuery.length > 0 && (
+                    <TouchableOpacity onPress={() => setModalSearchQuery('')}>
+                      <IconSymbol name="xmark.circle.fill" size={15} color={surface.inkMuted} />
+                    </TouchableOpacity>
+                  )}
+                </View>
+
+                <View style={[styles.modalFilterTabs, { borderColor: surface.border }]}>
+                  {(['All', 'Reading', 'Completed', 'Favorites'] as const).map((tab, idx) => {
+                    const isActive = modalStatusFilter === tab;
+                    return (
+                      <TouchableOpacity
+                        key={tab}
+                        activeOpacity={0.8}
+                        onPress={() => setModalStatusFilter(tab)}
+                        style={[
+                          styles.modalFilterTab,
+                          idx < 3 && { borderRightWidth: 1.5, borderRightColor: surface.border },
+                          { backgroundColor: isActive ? MatureTones.plum.base : surface.blockRecessed },
+                        ]}>
+                        <Text
+                          style={[
+                            styles.modalFilterTabText,
+                            { color: isActive ? MatureTones.plum.text : surface.inkMuted },
+                          ]}
+                          numberOfLines={1}>
+                          {tab.toUpperCase()}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+
+                <View style={styles.modalSubBar}>
+                  <Text style={[styles.modalAvailText, { color: surface.inkMuted }]}>
+                    {filteredLibraryStories.length} available
+                  </Text>
+                  {filteredLibraryStories.length > 0 && (
+                    <TouchableOpacity onPress={handleToggleSelectAllVisible}>
+                      <Text style={[styles.modalSelectAllText, { color: MatureTones.plum.highlight }]}>
+                        {filteredLibraryStories.every((p) => selectedStoryIds.includes(p.story._id))
+                          ? 'Deselect visible'
+                          : 'Select all visible'}
+                      </Text>
+                    </TouchableOpacity>
+                  )}
+                </View>
+              </View>
+            )}
+
+            {/* List */}
             {isLibraryLoading ? (
-              <ActivityIndicator size="small" color={colors.primary} style={{ margin: 20 }} />
+              <ActivityIndicator size="small" color={MatureTones.plum.highlight} style={{ margin: 28 }} />
             ) : libraryStories.length === 0 ? (
               <View style={styles.modalEmpty}>
-                <Text style={[styles.modalEmptyText, { color: colors.textSecondary }]}>
+                <IconSymbol name="checkmark.circle.fill" size={32} color={MatureTones.mineral.highlight} />
+                <Text style={[styles.modalEmptyText, { color: surface.inkMuted }]}>
                   All stories from your library are already in this collection.
+                </Text>
+              </View>
+            ) : filteredLibraryStories.length === 0 ? (
+              <View style={styles.modalEmpty}>
+                <IconSymbol name="magnifyingglass" size={30} color={surface.inkDim} />
+                <Text style={[styles.modalEmptyText, { color: surface.inkMuted }]}>
+                  No matching stories found in your library.
                 </Text>
               </View>
             ) : (
               <FlatList
-                data={libraryStories}
+                data={filteredLibraryStories}
                 keyExtractor={(item) => item._id}
                 contentContainerStyle={styles.modalList}
-                renderItem={({ item }) => (
-                  <TouchableOpacity
-                    style={[styles.modalItem, { borderColor: colors.border }]}
-                    onPress={() => handleAddToCollection(item.story._id)}>
-                    <Image source={{ uri: api.resolveImageUrl(item.story.coverImage) }} style={styles.modalCover} contentFit="cover" />
-                    <View style={styles.modalItemInfo}>
-                      <Text style={[styles.modalItemTitle, { color: colors.text }]} numberOfLines={1}>
-                        {item.story.title}
-                      </Text>
-                      <Text style={[styles.modalItemSub, { color: colors.textSecondary }]}>
-                        {item.status} • Ch. {item.currentChapter}
-                      </Text>
-                    </View>
-                    <IconSymbol name="plus.circle.fill" size={24} color={colors.primary} />
-                  </TouchableOpacity>
-                )}
+                renderItem={({ item }) => {
+                  const isSelected = selectedStoryIds.includes(item.story._id);
+                  const sTone = getMatureTone(item.status);
+                  const isEpisodic = item.story.type === 'Anime' || item.story.type === 'Series';
+
+                  return (
+                    <TouchableOpacity
+                      activeOpacity={0.82}
+                      style={[
+                        styles.modalItem,
+                        { borderBottomColor: surface.border },
+                        isSelected && { backgroundColor: MatureTones.plum.base },
+                      ]}
+                      onPress={() => toggleStorySelection(item.story._id)}>
+                      <View style={[styles.modalCoverBox, { backgroundColor: surface.blockRecessed, borderColor: surface.border }]}>
+                        <Image
+                          source={{ uri: api.resolveImageUrl(item.story.coverImage) }}
+                          style={StyleSheet.absoluteFill}
+                          contentFit="cover"
+                        />
+                      </View>
+                      <View style={styles.modalItemInfo}>
+                        <Text style={[styles.modalItemTitle, { color: surface.ink }]} numberOfLines={1}>
+                          {item.story.title}
+                        </Text>
+                        <View style={styles.modalItemMetaRow}>
+                          <View style={[styles.modalStatusChip, { backgroundColor: sTone.base, borderColor: surface.border }]}>
+                            <Text style={[styles.modalStatusChipText, { color: sTone.text }]}>{item.status}</Text>
+                          </View>
+                          <Text style={[styles.modalItemSub, { color: surface.inkMuted }]}>
+                            {isEpisodic ? `S${item.currentSeason || 1} E${item.currentChapter}` : `Ch. ${item.currentChapter}`}
+                          </Text>
+                        </View>
+                      </View>
+                      <View
+                        style={[
+                          styles.modalCheckBox,
+                          {
+                            backgroundColor: isSelected ? MatureTones.plum.highlight : surface.blockRecessed,
+                            borderColor: isSelected ? MatureTones.plum.highlight : surface.border,
+                          },
+                        ]}>
+                        {isSelected && <IconSymbol name="checkmark" size={14} color="#fff5ff" />}
+                      </View>
+                    </TouchableOpacity>
+                  );
+                }}
               />
             )}
+
+            {/* Sticky 2-Cell Flush Footer */}
+            {!isLibraryLoading && libraryStories.length > 0 && (
+              <View style={[styles.modalFooterRow, { borderTopColor: surface.border }]}>
+                <TouchableOpacity
+                  activeOpacity={0.8}
+                  style={[styles.modalCancelBtn, { backgroundColor: surface.blockElevated, borderRightColor: surface.border }]}
+                  onPress={() => setIsManageModalVisible(false)}>
+                  <Text style={[styles.modalCancelText, { color: surface.ink }]}>Cancel</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  activeOpacity={0.85}
+                  disabled={selectedStoryIds.length === 0 || isAddingSelected}
+                  style={[
+                    styles.modalConfirmBtn,
+                    {
+                      backgroundColor:
+                        selectedStoryIds.length > 0 ? MatureTones.plum.highlight : surface.blockRecessed,
+                      opacity: selectedStoryIds.length === 0 || isAddingSelected ? 0.5 : 1,
+                    },
+                  ]}
+                  onPress={handleBatchAddToCollection}>
+                  <IconSymbol name="plus" size={14} color="#fff5ff" />
+                  <Text style={styles.modalConfirmText}>
+                    {isAddingSelected
+                      ? 'Adding...'
+                      : selectedStoryIds.length === 0
+                      ? 'Select Stories'
+                      : `Add ${selectedStoryIds.length} ${selectedStoryIds.length === 1 ? 'Story' : 'Stories'}`}
+                  </Text>
+                </TouchableOpacity>
+              </View>
+            )}
+          </View>
+        </View>
+      </Modal>
+
+      {/* ─── JUMP TO RANK MODAL ─── */}
+      <Modal
+        visible={isRankModalVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setIsRankModalVisible(false)}>
+        <View style={styles.rankModalOverlay}>
+          <View
+            style={[
+              styles.rankModalCard,
+              { backgroundColor: surface.block, borderColor: surface.border, shadowColor: surface.cardSlab },
+            ]}>
+            <View style={[styles.rankModalHeader, { backgroundColor: MatureTones.plum.base, borderBottomColor: surface.border }]}>
+              <Text style={[styles.rankModalTitle, { color: MatureTones.plum.text }]}>MOVE TO RANK</Text>
+            </View>
+            <View style={styles.rankModalBody}>
+              <Text style={[styles.rankModalSub, { color: surface.inkMuted }]}>
+                Enter a position between 1 and {storyCount}
+              </Text>
+              <TextInput
+                style={[
+                  styles.rankModalInput,
+                  { backgroundColor: surface.blockRecessed, borderColor: surface.border, color: surface.ink },
+                ]}
+                keyboardType="number-pad"
+                value={rankInputText}
+                onChangeText={setRankInputText}
+                autoFocus
+                selectTextOnFocus
+              />
+            </View>
+            <View style={[styles.rankModalActions, { borderTopColor: surface.border }]}>
+              <TouchableOpacity
+                style={[styles.rankModalBtn, { backgroundColor: surface.blockElevated, borderRightColor: surface.border, borderRightWidth: 1.5 }]}
+                onPress={() => setIsRankModalVisible(false)}>
+                <Text style={[styles.rankModalBtnText, { color: surface.ink }]}>Cancel</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.rankModalBtn, { backgroundColor: MatureTones.plum.highlight }]}
+                onPress={handleSaveCollectionRank}>
+                <Text style={[styles.rankModalBtnText, { color: '#fff5ff' }]}>Move</Text>
+              </TouchableOpacity>
+            </View>
           </View>
         </View>
       </Modal>
@@ -611,244 +924,364 @@ export default function CollectionDetailScreen() {
         }}
         onCancel={() => setIsConfirmVisible(false)}
       />
-    </View>
-        );
+    </SafeAreaView>
+  );
 }
 
-        const styles = StyleSheet.create({
-          container: {flex: 1 },
-        scrollContent: {paddingBottom: 60 },
-        immersiveHeaderContainer: {
-          paddingTop: 50,
-        overflow: 'hidden',
-        borderBottomLeftRadius: 32,
-        borderBottomRightRadius: 32,
-        marginBottom: Spacing.lg,
+const styles = StyleSheet.create({
+  container: { flex: 1 },
+  scrollContent: {
+    paddingHorizontal: Spacing.md,
+    paddingTop: 10,
+    paddingBottom: 60,
   },
-        immersiveBackground: {
-          ...StyleSheet.absoluteFillObject,
-          zIndex: -1,
+  innerColumn: {
+    maxWidth: 1100,
+    width: '100%',
+    alignSelf: 'center',
+    gap: 12,
   },
-        floatingHeaderActions: {
-          flexDirection: 'row',
-        justifyContent: 'space-between',
-        paddingHorizontal: Spacing.lg,
-        alignItems: 'center',
-        marginBottom: 40,
+  brutalCard: {
+    borderRadius: 16,
+    borderWidth: 1.5,
+    overflow: 'hidden',
+    shadowOffset: { width: 3, height: 4 },
+    shadowOpacity: 1,
+    shadowRadius: 0,
+    elevation: 6,
   },
-        headerCircleBtn: {
-          width: 44,
-        height: 44,
-        borderRadius: 22,
-        justifyContent: 'center',
-        alignItems: 'center',
-        ...Shadows.md,
-  },
-        heroInfoContent: {
-          paddingHorizontal: Spacing.xl,
-        paddingBottom: 30,
-        alignItems: 'center',
-  },
-        glowAccent: {
-          width: 40,
-        height: 6,
-        borderRadius: 3,
-        marginBottom: Spacing.md,
-        opacity: 0.8,
-        ...Shadows.md,
-  },
-        heroName: {
-          fontSize: 32,
-        fontWeight: '900',
-        textAlign: 'center',
-        marginBottom: Spacing.xs,
-        letterSpacing: -0.5,
-  },
-        heroDescription: {
-          fontSize: 14,
-        textAlign: 'center',
-        lineHeight: 20,
-        paddingHorizontal: Spacing.md,
-        marginBottom: Spacing.xl,
-        opacity: 0.8,
-  },
-        glassStatBar: {
-          flexDirection: 'row',
-        gap: 8,
-        flexWrap: 'wrap',
-        justifyContent: 'center',
-  },
-        glassBadge: {
-          flexDirection: 'row',
-        alignItems: 'center',
-        gap: 6,
-        paddingHorizontal: 10,
-        paddingVertical: 6,
-        borderRadius: 12,
-        borderWidth: 1,
-        borderColor: 'rgba(255,255,255,0.05)',
-  },
-        glassBadgeText: {
-          fontSize: 9,
-        fontWeight: '800',
-        letterSpacing: 0.5,
-  },
-        stickyToolbar: {
-          paddingHorizontal: Spacing.lg,
-        paddingVertical: 14,
-        marginBottom: Spacing.md,
-        zIndex: 10,
-        borderBottomWidth: StyleSheet.hairlineWidth,
-        borderColor: 'rgba(255,255,255,0.05)',
-  },
-        toolbarContent: {
-          flexDirection: 'row',
-        justifyContent: 'space-between',
-        alignItems: 'center',
-        width: '100%',
-  },
-        minimalControl: {
-          flexDirection: 'row',
-        alignItems: 'center',
-        gap: 8,
-        paddingHorizontal: 12,
-        paddingVertical: 6,
-        borderRadius: 8,
-        borderWidth: 1,
-  },
-        minimalText: {
-          fontSize: 10,
-        fontWeight: '900',
-        letterSpacing: 1,
-  },
-        premiumAddBtn: {
-          flexDirection: 'row',
-        alignItems: 'center',
-        gap: 8,
-        paddingHorizontal: 20,
-        paddingVertical: 10,
-        borderRadius: 12,
-        ...Shadows.md,
-  },
-        premiumAddText: {
-          color: '#FFF',
-        fontSize: 11,
-        fontWeight: '900',
-        letterSpacing: 1,
-  },
-        libListCard: {
-          height: 120,
-        borderRadius: BorderRadius.xl,
-        borderWidth: 1,
-        overflow: 'hidden',
-        marginBottom: Spacing.sm,
-        marginHorizontal: Spacing.lg,
-        position: 'relative',
-        backgroundColor: '#000',
-        ...Shadows.md,
-  },
-        libListOverlay: {
-          flex: 1,
-        flexDirection: 'row',
-        alignItems: 'center',
-        padding: 14,
-        paddingRight: 10,
-        gap: 15,
-  },
-        libListLeft: {alignItems: 'center', gap: 6 },
-        libListThumb: {width: 65, height: 90, borderRadius: BorderRadius.md, borderWidth: 1.5, borderColor: 'rgba(255,255,255,0.25)' },
-        libListThumbAccent: {width: 30, height: 4, borderRadius: 2 },
-        libListInfo: {flex: 1, justifyContent: 'center' },
-        libListTitle: {color: '#FFF', fontSize: 16, fontWeight: '900', letterSpacing: -0.3, textShadowColor: 'rgba(0,0,0,0.6)', textShadowOffset: {width: 0, height: 1 }, textShadowRadius: 4 },
-        libListAuthor: {color: 'rgba(255,255,255,0.55)', fontSize: 12, fontWeight: '600', marginTop: 2 },
-        libListMeta: {flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 8 },
-        libListStatusPill: {paddingHorizontal: 7, paddingVertical: 2, borderRadius: 4 },
-        libListStatusText: {color: '#FFF', fontSize: 8, fontWeight: '900', letterSpacing: 0.5 },
-        libListChapter: {color: 'rgba(255,255,255,0.85)', fontSize: 12, fontWeight: '800' },
-        libListPlusBtn: {width: 40, height: 40, borderRadius: 20, justifyContent: 'center', alignItems: 'center', borderWidth: 1, borderColor: 'rgba(255,255,255,0.1)' },
-        libListFavBadge: {position: 'absolute', top: 8, right: 8, backgroundColor: 'rgba(255,255,255,0.9)', width: 20, height: 20, borderRadius: 10, justifyContent: 'center', alignItems: 'center' },
-        libListLockBadge: {position: 'absolute', top: 8, right: 34, backgroundColor: 'rgba(0,0,0,0.5)', width: 20, height: 20, borderRadius: 10, justifyContent: 'center', alignItems: 'center' },
-        removeBtn: {padding: Spacing.sm },
-        empty: {alignItems: 'center', paddingTop: 50, paddingHorizontal: Spacing.xl },
-        emptyIcon: {
-          width: 80,
-        height: 80,
-        borderRadius: BorderRadius.xl,
-        justifyContent: 'center',
-        alignItems: 'center',
-        marginBottom: Spacing.md,
-  },
-        emptyTitle: {fontSize: 18, fontWeight: '700', marginBottom: 8 },
-        emptyText: {fontSize: 14, textAlign: 'center', lineHeight: 22 },
+  centerEmpty: { flex: 1, justifyContent: 'center', alignItems: 'center' },
 
-        // Modal styles
-        modalOverlay: {
-          flex: 1,
-        backgroundColor: 'rgba(0,0,0,0.5)',
-        justifyContent: 'flex-end',
+  // Top Nav Row
+  topNavRow: {
+    flexDirection: 'row',
+    alignItems: 'stretch',
+    height: 44,
+    borderBottomWidth: 1.5,
   },
-        modalContent: {
-          height: '70%',
-        borderTopLeftRadius: BorderRadius.xl,
-        borderTopRightRadius: BorderRadius.xl,
-        padding: Spacing.lg,
+  topNavIconCell: {
+    width: 46,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRightWidth: 1.5,
   },
-        modalHeader: {
-          flexDirection: 'row',
-        justifyContent: 'space-between',
-        alignItems: 'center',
-        marginBottom: Spacing.lg,
+  topNavTitleCell: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 12,
   },
-        modalTitle: {fontSize: 20, fontWeight: '800' },
-        modalList: {paddingBottom: 40 },
-        modalItem: {
-          flexDirection: 'row',
-        alignItems: 'center',
-        paddingVertical: Spacing.md,
-        borderBottomWidth: 1,
+  colorDot: { width: 8, height: 8, borderRadius: 4 },
+  topNavLabel: { fontSize: 11, fontWeight: '900', letterSpacing: 0.8 },
+  topNavRightGroup: { flexDirection: 'row', alignItems: 'stretch' },
+  topNavCloneCell: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 14,
+    borderLeftWidth: 1.5,
   },
-        modalCover: {width: 45, height: 60, borderRadius: BorderRadius.sm },
-        modalItemInfo: {flex: 1, marginLeft: Spacing.md },
-        modalItemTitle: {fontSize: 14, fontWeight: '700' },
-        modalItemSub: {fontSize: 12, marginTop: 2 },
-        modalEmpty: {flex: 1, justifyContent: 'center', alignItems: 'center' },
-        modalEmptyText: {textAlign: 'center', fontSize: 14 },
-        wishlistControls: {
-          flexDirection: 'column',
-        justifyContent: 'center',
-        gap: 4,
-        marginLeft: 6,
+  topNavCloneText: { fontSize: 10.5, fontWeight: '900', letterSpacing: 0.5 },
+
+  // Hero Split
+  heroSplitRow: {
+    flexDirection: 'row',
+    minHeight: 116,
   },
-        controlBtn: {
-          width: 26,
-        height: 26,
-        borderRadius: 6,
-        backgroundColor: 'rgba(255,255,255,0.15)',
-        justifyContent: 'center',
-        alignItems: 'center',
+  heroMosaicCell: {
+    width: 116,
+    borderRightWidth: 1.5,
   },
-        controlBtnDisabled: {
-          opacity: 0.3,
+  mosaicGrid: { flex: 1, flexDirection: 'row', flexWrap: 'wrap' },
+  mosaicImg: { width: '50%', height: '50%', borderWidth: 0.5 },
+  mosaicImgFull: { width: '100%', height: '100%' },
+  mosaicImgHalf: { width: '50%', height: '100%' },
+  mosaicImgHalfHeight: { width: '100%', height: '50%' },
+  heroInfoCell: {
+    flex: 1,
+    padding: 14,
+    justifyContent: 'center',
+    gap: 6,
   },
-        rankedBtn: {
-          flexDirection: 'row',
-        alignItems: 'center',
-        gap: 6,
-        paddingHorizontal: 12,
-        paddingVertical: 6,
-        borderRadius: 8,
-        borderWidth: 1,
+  heroAccentStrip: {
+    width: 32,
+    height: 4,
+    borderRadius: 2,
   },
-        rankBadge: {
-          width: 36,
-        height: 36,
-        borderRadius: 10,
-        justifyContent: 'center',
-        alignItems: 'center',
+  heroName: {
+    fontSize: 21,
+    fontWeight: '900',
+    letterSpacing: -0.4,
+    lineHeight: 25,
   },
-        rankBadgeText: {
-          color: '#FFF',
-        fontSize: 12,
-        fontWeight: '900',
+  heroDescription: {
+    fontSize: 12.5,
+    fontWeight: '600',
+    lineHeight: 17,
   },
+
+  // 3-Cell Stats Row
+  statsRow: {
+    flexDirection: 'row',
+    borderTopWidth: 1.5,
+    height: 36,
+  },
+  statCell: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingHorizontal: 6,
+    borderRightWidth: 1.5,
+  },
+  statText: { fontSize: 10, fontWeight: '900', letterSpacing: 0.4 },
+
+  // Toolbar Row
+  toolbarRow: {
+    flexDirection: 'row',
+    height: 42,
+  },
+  toolbarCell: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    borderRightWidth: 1.5,
+    paddingHorizontal: 8,
+  },
+  toolbarText: { fontSize: 10.5, fontWeight: '900', letterSpacing: 0.5 },
+  toolbarAddCell: {
+    flex: 1.2,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingHorizontal: 10,
+  },
+  toolbarAddText: { color: '#fff5ff', fontSize: 11, fontWeight: '900', letterSpacing: 0.5 },
+
+  // Stories List & Ranked
+  storiesListWrap: { gap: 2 },
+  cardActionRail: {
+    flex: 1,
+    width: '100%',
+  },
+  cardHeartCell: {
+    height: 46,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  cardRemoveCell: {
+    flex: 1,
+    width: '100%',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  rankedOuterWrap: {
+    maxWidth: 1100,
+    width: '100%',
+    alignSelf: 'center',
+    flex: 1,
+  },
+  rankedHintBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    marginHorizontal: Spacing.md,
+    paddingVertical: 7,
+    paddingHorizontal: 12,
+    borderRadius: 10,
+    borderWidth: 1.5,
+    marginBottom: 8,
+  },
+  rankedHintText: { fontSize: 11, fontWeight: '700' },
+  rankedCardMargin: { marginHorizontal: Spacing.md },
+  rankModalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(13, 9, 16, 0.72)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: Spacing.lg,
+  },
+  rankModalCard: {
+    width: '100%',
+    maxWidth: 340,
+    borderRadius: 16,
+    borderWidth: 1.5,
+    overflow: 'hidden',
+    shadowOffset: { width: 3, height: 4 },
+    shadowOpacity: 1,
+    shadowRadius: 0,
+    elevation: 10,
+  },
+  rankModalHeader: { paddingHorizontal: 14, paddingVertical: 10, borderBottomWidth: 1.5 },
+  rankModalTitle: { fontSize: 11, fontWeight: '900', letterSpacing: 0.7 },
+  rankModalBody: { padding: 16, gap: 10 },
+  rankModalSub: { fontSize: 13, fontWeight: '600' },
+  rankModalInput: {
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderRadius: 10,
+    borderWidth: 1.5,
+    fontSize: 16,
+    fontWeight: '900',
+    textAlign: 'center',
+  },
+  rankModalActions: { flexDirection: 'row', height: 44, borderTopWidth: 1.5 },
+  rankModalBtn: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+  rankModalBtnText: { fontSize: 13, fontWeight: '900' },
+  rankedRightControls: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  removePillBtn: {
+    width: 30,
+    height: 30,
+    borderRadius: 8,
+    borderWidth: 1.5,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  dragHandleBtn: { paddingHorizontal: 6, paddingVertical: 12 },
+
+  // Empty
+  emptyBrutalCard: {
+    borderRadius: 16,
+    borderWidth: 1.5,
+    padding: 28,
+    alignItems: 'center',
+    gap: 8,
+    shadowOffset: { width: 3, height: 4 },
+    shadowOpacity: 1,
+    shadowRadius: 0,
+  },
+  emptyTitle: { fontSize: 16, fontWeight: '900' },
+  emptyText: { fontSize: 13, textAlign: 'center', lineHeight: 19 },
+
+  // Modal
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(13, 9, 16, 0.72)',
+    justifyContent: 'flex-end',
+  },
+  modalContent: {
+    height: '80%',
+    borderTopLeftRadius: 20,
+    borderTopRightRadius: 20,
+    borderTopWidth: 1.5,
+    borderLeftWidth: 1.5,
+    borderRightWidth: 1.5,
+    overflow: 'hidden',
+  },
+  modalHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingHorizontal: 16,
+    paddingVertical: 13,
+    borderBottomWidth: 1.5,
+  },
+  modalTitleGroup: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  modalTitle: { fontSize: 17, fontWeight: '900' },
+  modalSelBadge: { paddingHorizontal: 8, paddingVertical: 3, borderRadius: 6 },
+  modalSelBadgeText: { color: '#fff5ff', fontSize: 9.5, fontWeight: '900', letterSpacing: 0.4 },
+  modalCloseBtn: {
+    width: 32,
+    height: 32,
+    borderRadius: 8,
+    borderWidth: 1.5,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  modalControlsBox: {
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderBottomWidth: 1.5,
+    gap: 8,
+  },
+  modalSearchRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 12,
+    height: 38,
+    borderRadius: 9,
+    borderWidth: 1.5,
+  },
+  modalSearchInput: { flex: 1, fontSize: 13.5, fontWeight: '700' },
+  modalFilterTabs: {
+    flexDirection: 'row',
+    height: 32,
+    borderRadius: 8,
+    borderWidth: 1.5,
+    overflow: 'hidden',
+  },
+  modalFilterTab: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 4,
+  },
+  modalFilterTabText: { fontSize: 9.5, fontWeight: '900', letterSpacing: 0.4 },
+  modalSubBar: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingHorizontal: 2,
+  },
+  modalAvailText: { fontSize: 11, fontWeight: '700' },
+  modalSelectAllText: { fontSize: 11.5, fontWeight: '900' },
+  modalList: { paddingBottom: 16 },
+  modalItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderBottomWidth: 1.5,
+    gap: 12,
+  },
+  modalCoverBox: {
+    width: 42,
+    height: 58,
+    borderRadius: 8,
+    borderWidth: 1.5,
+    overflow: 'hidden',
+  },
+  modalItemInfo: { flex: 1, gap: 4 },
+  modalItemTitle: { fontSize: 14, fontWeight: '900' },
+  modalItemMetaRow: { flexDirection: 'row', alignItems: 'center', gap: 7 },
+  modalStatusChip: { paddingHorizontal: 6, paddingVertical: 1.5, borderRadius: 4, borderWidth: 1 },
+  modalStatusChipText: { fontSize: 9.5, fontWeight: '900', textTransform: 'uppercase' },
+  modalItemSub: { fontSize: 11.5, fontWeight: '700' },
+  modalCheckBox: {
+    width: 26,
+    height: 26,
+    borderRadius: 7,
+    borderWidth: 1.5,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  modalFooterRow: {
+    flexDirection: 'row',
+    height: 48,
+    borderTopWidth: 1.5,
+  },
+  modalCancelBtn: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRightWidth: 1.5,
+  },
+  modalCancelText: { fontSize: 13, fontWeight: '800' },
+  modalConfirmBtn: {
+    flex: 1.6,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+  },
+  modalConfirmText: { color: '#fff5ff', fontSize: 13, fontWeight: '900' },
+  modalEmpty: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: 24, gap: 10 },
+  modalEmptyText: { textAlign: 'center', fontSize: 13.5, lineHeight: 19 },
 });
