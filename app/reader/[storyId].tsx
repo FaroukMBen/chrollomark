@@ -199,9 +199,17 @@ export default function ReaderScreen() {
     }
   };
 
+  const triggerHaptic = useCallback((style: Haptics.ImpactFeedbackStyle) => {
+    if (Platform.OS !== 'web') {
+      Haptics.impactAsync(style).catch(() => {});
+    }
+  }, []);
+
   const toggleUi = useCallback(() => {
     isUiVisible.value = isUiVisible.value === 0 ? 1 : 0;
-    Haptics.selectionAsync().catch(() => { });
+    if (Platform.OS !== 'web') {
+      Haptics.selectionAsync().catch(() => { });
+    }
   }, []);
 
   const handleNextChapter = () => {
@@ -237,7 +245,7 @@ export default function ReaderScreen() {
 
   const pinchGesture = Gesture.Pinch()
     .onStart(() => {
-      runOnJS(Haptics.impactAsync)(Haptics.ImpactFeedbackStyle.Light);
+      runOnJS(triggerHaptic)(Haptics.ImpactFeedbackStyle.Light);
     })
     .onUpdate((e) => {
       const nextScale = Math.max(1, savedScale.value * e.scale);
@@ -291,7 +299,7 @@ export default function ReaderScreen() {
         translateX.value = withSpring(0);
         savedTranslateX.value = 0;
         runOnJS(setDisplayScale)(150);
-        runOnJS(Haptics.impactAsync)(Haptics.ImpactFeedbackStyle.Medium);
+        runOnJS(triggerHaptic)(Haptics.ImpactFeedbackStyle.Medium);
       }
     });
 

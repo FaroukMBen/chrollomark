@@ -15,6 +15,7 @@ import {
   Alert,
   Modal,
   ScrollView,
+  Linking,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Image } from 'expo-image';
@@ -335,35 +336,62 @@ export default function NavigatorScreen() {
             ]}
           >
             {tab.url ? (
-              <WebView
-                ref={el => { webViewRefs.current[tab.id] = el; }}
-                source={{ uri: tab.url }}
-                style={{ flex: 1, backgroundColor: colors.background }}
-                onNavigationStateChange={(s) => {
-                  if (tab.id === activeTabId) {
-                      updateTab(tab.id, { 
-                          canGoBack: s.canGoBack, 
-                          canGoForward: s.canGoForward, 
-                          title: s.title || tab.title 
-                      });
-                      setInputUrl(s.url);
-                  }
-                }}
-                onLoadStart={() => updateTab(tab.id, { isLoading: true, progress: 0 })}
-                onLoadProgress={(e) => updateTab(tab.id, { progress: e.nativeEvent.progress })}
-                onLoadEnd={() => updateTab(tab.id, { isLoading: false })}
-                onShouldStartLoadWithRequest={(request) => {
-                  if (!isAdBlockEnabled) return true;
-                  const isAd = ADBLOCK_DOMAIN_LIST.some(d => request.url.includes(d));
-                  return !isAd;
-                }}
-                setSupportMultipleWindows={true}
-                javaScriptCanOpenWindowsAutomatically={true}
-                onOpenWindow={handleOpenWindow}
-                injectedJavaScript={isAdBlockEnabled ? ADBLOCK_INJECTED_JS : ""}
-                allowsBackForwardNavigationGestures={true}
-                userAgent="Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1"
-              />
+              Platform.OS === 'web' ? (
+                <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center', padding: Spacing.xl, backgroundColor: colors.background }}>
+                  <View style={{ maxWidth: 460, width: '100%', padding: Spacing.xl, borderRadius: BorderRadius.xl, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.cardBorder, alignItems: 'center', gap: 16 }}>
+                    <View style={{ width: 64, height: 64, borderRadius: 32, backgroundColor: colors.primary + '15', justifyContent: 'center', alignItems: 'center' }}>
+                      <IconSymbol name="globe" size={32} color={colors.primary} />
+                    </View>
+                    <Text style={{ fontSize: 18, fontWeight: '800', color: colors.text, textAlign: 'center' }}>
+                      External Reader Link
+                    </Text>
+                    <Text style={{ fontSize: 13, color: colors.textSecondary, textAlign: 'center', lineHeight: 20 }} numberOfLines={2}>
+                      {tab.url}
+                    </Text>
+                    <TouchableOpacity
+                      style={{ width: '100%', paddingVertical: 14, borderRadius: BorderRadius.lg, backgroundColor: colors.primary, alignItems: 'center', flexDirection: 'row', justifyContent: 'center', gap: 8 }}
+                      onPress={() => Linking.openURL(tab.url)}>
+                      <IconSymbol name="arrow.up.right" size={16} color="#FFF" />
+                      <Text style={{ color: '#FFF', fontWeight: '700', fontSize: 15 }}>Open in New Browser Tab</Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      style={{ paddingVertical: 8 }}
+                      onPress={() => updateTab(tab.id, { url: '' })}>
+                      <Text style={{ color: colors.textSecondary, fontWeight: '600', fontSize: 13 }}>Back to Speed Dial</Text>
+                    </TouchableOpacity>
+                  </View>
+                </View>
+              ) : (
+                <WebView
+                  ref={el => { webViewRefs.current[tab.id] = el; }}
+                  source={{ uri: tab.url }}
+                  style={{ flex: 1, backgroundColor: colors.background }}
+                  onNavigationStateChange={(s) => {
+                    if (tab.id === activeTabId) {
+                        updateTab(tab.id, { 
+                            canGoBack: s.canGoBack, 
+                            canGoForward: s.canGoForward, 
+                            title: s.title || tab.title 
+                        });
+                        setInputUrl(s.url);
+                    }
+                  }}
+                  onLoadStart={() => updateTab(tab.id, { isLoading: true, progress: 0 })}
+                  onLoadProgress={(e) => updateTab(tab.id, { progress: e.nativeEvent.progress })}
+                  onLoadEnd={() => updateTab(tab.id, { isLoading: false })}
+                  onShouldStartLoadWithRequest={(request) => {
+                    if (!isAdBlockEnabled) return true;
+                    const isAd = ADBLOCK_DOMAIN_LIST.some(d => request.url.includes(d));
+                    return !isAd;
+                  }}
+                  setSupportMultipleWindows={true}
+                  javaScriptCanOpenWindowsAutomatically={true}
+                  onOpenWindow={handleOpenWindow}
+                  injectedJavaScript={isAdBlockEnabled ? ADBLOCK_INJECTED_JS : ""}
+                  allowsBackForwardNavigationGestures={true}
+                  userAgent="Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1"
+                />
+              )
             ) : (
                 /* Speed Dial View */
                 <View style={styles.homeContent}>

@@ -5,6 +5,7 @@ import { useRouter } from 'expo-router';
 import React, { useCallback, useEffect, useState } from 'react';
 import {
     ActivityIndicator,
+    Platform,
     RefreshControl,
     ScrollView,
     StyleSheet,
@@ -16,6 +17,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { AppLogo } from '@/components/ui/app-logo';
 import { IconSymbol } from '@/components/ui/icon-symbol';
+import { LandingPage } from '@/components/web/LandingPage';
 import { BorderRadius, Colors, Shadows, Spacing, StatusColors } from '@/constants/theme';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import { api } from '@/services/api';
@@ -83,6 +85,14 @@ export default function HomeScreen() {
   };
 
   if (!isAuthenticated) {
+    if (Platform.OS === 'web') {
+      return (
+        <SafeAreaView edges={['top', 'left', 'right']} style={[styles.container, { backgroundColor: colors.background }]}>
+          <LandingPage />
+        </SafeAreaView>
+      );
+    }
+
     return (
       <SafeAreaView edges={['top', 'left', 'right']} style={[styles.container, { backgroundColor: colors.background }]}>
         <View style={styles.welcomeContainer}>
@@ -261,6 +271,16 @@ export default function HomeScreen() {
             </View>
             <Text style={[styles.quickActionText, { color: colors.text }]}>Friends</Text>
           </TouchableOpacity>
+          {Platform.OS === 'web' && (
+            <TouchableOpacity
+              style={[styles.quickActionBtn, { backgroundColor: colors.surface, borderColor: colors.cardBorder }]}
+              onPress={() => router.push('/welcome' as any)}>
+              <View style={[styles.quickActionCircle, { backgroundColor: colors.success + '15' }]}>
+                <IconSymbol name="arrow.down.circle" size={16} color={colors.success} />
+              </View>
+              <Text style={[styles.quickActionText, { color: colors.text }]}>Android APK</Text>
+            </TouchableOpacity>
+          )}
         </View>
 
         {/* Trending on Chrollomark */}
@@ -441,7 +461,10 @@ export default function HomeScreen() {
 
 const styles = StyleSheet.create({
   container: { flex: 1 },
-  scrollContent: { paddingBottom: 40 },
+  scrollContent: {
+    paddingBottom: 40,
+    ...(Platform.OS === 'web' ? { maxWidth: 1100, width: '100%', alignSelf: 'center' as const } : {}),
+  },
   heroSection: {
     paddingBottom: Spacing.lg,
   },

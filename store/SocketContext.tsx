@@ -1,7 +1,7 @@
 import React, { createContext, useContext, useEffect, useRef } from 'react';
 import { io, Socket } from 'socket.io-client';
 import { useAuth } from './AuthContext';
-import Constants from 'expo-constants';
+import { BASE_URL } from '@/services/api';
 
 interface SocketContextType {
   socket: Socket | null;
@@ -17,7 +17,7 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
   useEffect(() => {
     if (isAuthenticated && user) {
-      const apiUrl = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:5000';
+      const apiUrl = process.env.EXPO_PUBLIC_API_URL || BASE_URL;
       // Socket.io host should be the same as API but without /api suffix if it has one
       const socketHost = apiUrl.replace(/\/api$/, '');
       
