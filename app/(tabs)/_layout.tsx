@@ -1,4 +1,3 @@
-import { BottomTabBarProps } from '@react-navigation/bottom-tabs';
 import { Tabs, useSegments } from 'expo-router';
 import React from 'react';
 import { Platform, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
@@ -20,7 +19,7 @@ const TAB_META: Record<
   profile: { label: 'Profile', icon: 'person.crop.circle', tone: MatureTones.umber },
 };
 
-function BrutalTabBar({ state, descriptors, navigation }: BottomTabBarProps) {
+function BrutalTabBar({ state, descriptors, navigation, emitter, navigateToTab }: any) {
   const colorScheme = useColorScheme();
   const isDark = (colorScheme ?? 'dark') === 'dark';
   const surface = isDark ? Bento.dark : Bento.light;
@@ -52,7 +51,7 @@ function BrutalTabBar({ state, descriptors, navigation }: BottomTabBarProps) {
             shadowColor: surface.cardSlab,
           },
         ]}>
-        {state.routes.map((route, index) => {
+        {state.routes.map((route: any, index: number) => {
           const { options } = descriptors[route.key];
           const isFocused = state.index === index;
           const meta = TAB_META[route.name] || {
@@ -62,18 +61,24 @@ function BrutalTabBar({ state, descriptors, navigation }: BottomTabBarProps) {
           };
 
           const onPress = () => {
-            const event = navigation.emit({
+            const emitFn = emitter?.emit ?? navigation?.emit;
+            const event = emitFn?.({
               type: 'tabPress',
               target: route.key,
               canPreventDefault: true,
             });
-            if (!isFocused && !event.defaultPrevented) {
-              navigation.navigate(route.name, route.params);
+            if (!isFocused && !event?.defaultPrevented) {
+              if (navigateToTab) {
+                navigateToTab(route.key);
+              } else {
+                navigation?.navigate(route.name, route.params);
+              }
             }
           };
 
           const onLongPress = () => {
-            navigation.emit({
+            const emitFn = emitter?.emit ?? navigation?.emit;
+            emitFn?.({
               type: 'tabLongPress',
               target: route.key,
             });

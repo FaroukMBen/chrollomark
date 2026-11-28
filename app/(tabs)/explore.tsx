@@ -1,6 +1,6 @@
 import { Image } from 'expo-image';
 import Animated, { FadeInDown } from 'react-native-reanimated';
-import { useFocusEffect } from '@react-navigation/native';
+import { useFocusEffect } from 'expo-router';
 import { useRouter } from 'expo-router';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -1569,7 +1569,7 @@ export default function ExploreScreen() {
                 color={activeSourceTone.highlight}
                 style={{ padding: Spacing.lg }}
               />
-            ) : null
+            ) : undefined
           }
         />
       )}
@@ -2584,7 +2584,11 @@ const styles = StyleSheet.create({
 
   // ─── Sliced Bento Modals ───
   solidBackdrop: {
-    ...StyleSheet.absoluteFillObject,
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
     backgroundColor: 'rgba(6, 6, 10, 0.88)',
   },
   modalCenter: {
