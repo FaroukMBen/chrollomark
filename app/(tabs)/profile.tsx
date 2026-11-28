@@ -44,10 +44,12 @@ export default function ProfileScreen() {
   const [editUsername, setEditUsername] = useState('');
   const [editBio, setEditBio] = useState('');
   const [editAvatar, setEditAvatar] = useState<string | null>(null);
+  const [editAvatarMeta, setEditAvatarMeta] = useState<{ name?: string; mimeType?: string } | null>(null);
   const [isSaving, setIsSaving] = useState(false);
 
   const {
     updateInfo,
+    releaseInfo,
     checkingUpdate,
     applyingUpdate,
     downloadProgress,
@@ -58,11 +60,14 @@ export default function ProfileScreen() {
 
   const [isLogoutConfirmVisible, setIsLogoutConfirmVisible] = useState(false);
 
+  const [avatarError, setAvatarError] = useState(false);
+
   useEffect(() => {
     if (user) {
       setEditUsername(user.username);
       setEditBio(user.bio || '');
       setEditAvatar(user.avatar || null);
+      setAvatarError(false);
     }
   }, [user]);
 
@@ -111,8 +116,13 @@ export default function ProfileScreen() {
       aspect: [1, 1],
       quality: 0.8,
     });
-    if (!result.canceled) {
-      setEditAvatar(result.assets[0].uri);
+    if (!result.canceled && result.assets[0]) {
+      const asset = result.assets[0];
+      setEditAvatar(asset.uri);
+      setEditAvatarMeta({
+        name: asset.fileName || undefined,
+        mimeType: asset.mimeType || undefined,
+      });
     }
   };
 
@@ -124,10 +134,17 @@ export default function ProfileScreen() {
       if (editBio !== user?.bio) formData.append('bio', editBio.trim());
 
       if (editAvatar && editAvatar !== user?.avatar) {
-        if (editAvatar.startsWith('file://') || editAvatar.startsWith('content://')) {
-          const filename = editAvatar.split('/').pop() || 'avatar.jpg';
-          const match = /\.(\w+)$/.exec(filename);
-          const fileType = match ? `image/${match[1]}` : 'image';
+        if (Platform.OS === 'web' && (editAvatar.startsWith('blob:') || editAvatar.startsWith('data:'))) {
+          const blob = await fetch(editAvatar).then((r) => r.blob());
+          const ext = (blob.type && blob.type.split('/')[1]) || 'jpeg';
+          formData.append('avatar', blob, editAvatarMeta?.name || `avatar.${ext}`);
+        } else if (editAvatar.startsWith('file://') || editAvatar.startsWith('content://')) {
+          const rawName = editAvatarMeta?.name || editAvatar.split('/').pop() || 'avatar.jpg';
+          const match = /\.(\w+)$/.exec(rawName);
+          let fileType = editAvatarMeta?.mimeType || (match ? `image/${match[1].toLowerCase()}` : 'image/jpeg');
+          if (fileType === 'image/jpg') fileType = 'image/jpeg';
+          if (!fileType.startsWith('image/')) fileType = 'image/jpeg';
+          const filename = match ? rawName : `${rawName}.jpg`;
           formData.append('avatar', { uri: editAvatar, name: filename, type: fileType } as any);
         } else {
           formData.append('avatar', editAvatar.trim());
@@ -136,6 +153,7 @@ export default function ProfileScreen() {
 
       const updatedUser = await api.updateProfile(formData);
       updateUser(updatedUser);
+      setEditAvatarMeta(null);
       setIsEditing(false);
       showToast({ message: 'Profile updated!', type: 'success' });
     } catch (error: any) {
@@ -193,8 +211,13 @@ export default function ProfileScreen() {
               </TouchableOpacity>
             ) : (
               <View style={[styles.avatar, { backgroundColor: colors.primary }]}>
-                {user?.avatar ? (
-                  <Image source={{ uri: api.resolveImageUrl(user.avatar) }} style={styles.avatarImage} contentFit="cover" />
+                {user?.avatar && !avatarError ? (
+                  <Image
+                    source={{ uri: api.resolveImageUrl(user.avatar) }}
+                    style={styles.avatarImage}
+                    contentFit="cover"
+                    onError={() => setAvatarError(true)}
+                  />
                 ) : (
                   <Text style={styles.avatarText}>{user?.username?.[0]?.toUpperCase()}</Text>
                 )}
@@ -447,6 +470,23 @@ export default function ProfileScreen() {
               ))}
             </View>
           </View>
+
+          {/* Check for Updates / Web Android APK Presentation */}
+          {Platform.OS === 'web' && (
+            <TouchableOpacity
+              style={[styles.settingCard, styles.actionCard, { backgroundColor: colors.surface, borderColor: colors.cardBorder }]}
+              onPress={() => router.push('/welcome' as any)}>
+              <View style={styles.settingHeader}>
+                <IconSymbol name="arrow.down.circle" size={15} color={colors.success} />
+                <Text style={[styles.settingLabel, { color: colors.text }]}>
+                  App Presentation & Android APK
+                </Text>
+              </View>
+              <Text style={[styles.versionLabel, { color: colors.success }]}>
+                v{releaseInfo?.version || APP_VERSION}
+              </Text>
+            </TouchableOpacity>
+          )}
 
           {/* Check for Updates */}
           <TouchableOpacity
