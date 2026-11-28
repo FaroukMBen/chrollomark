@@ -4,8 +4,8 @@ import { LinearGradient } from 'expo-linear-gradient';
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   Animated as RNAnimated,
+  FlatList,
   Platform,
-  ScrollView,
   StyleSheet,
   Text,
   TouchableOpacity,
@@ -481,6 +481,7 @@ export function DraggableRankedList({
   const floatingTop = useSharedValue(0);
 
   const scrollRef = useRef<any>(null);
+  const outerRef = useRef<any>(null);
   const scrollOffsetRef = useRef(0);
   const viewportHeightRef = useRef(0);
   const contentHeightRef = useRef(0);
@@ -541,7 +542,7 @@ export function DraggableRankedList({
       if (nextOffset === scrollOffsetRef.current) return;
 
       scrollOffsetRef.current = nextOffset;
-      scrollRef.current?.scrollTo({ y: nextOffset, animated: false });
+      scrollRef.current?.scrollToOffset({ offset: nextOffset, animated: false });
       updateTargetFromScreenY(lastAbsYRef.current);
     }, 16);
   }, [isAutoScrolling, updateTargetFromScreenY]);
@@ -556,7 +557,7 @@ export function DraggableRankedList({
       // Set exact initial card Y synchronously before mounting the floating overlay (zero teleport)
       floatingTop.value = initialCardTop;
       setDraggingIdx(idx);
-      scrollRef.current?.measureInWindow((_x: number, y: number) => {
+      outerRef.current?.measureInWindow((_x: number, y: number) => {
         containerTopYRef.current = y;
       });
     },
@@ -618,42 +619,73 @@ export function DraggableRankedList({
   const activeItem = draggingIdx !== null ? items[draggingIdx] : null;
   const horizontalPad = contentContainerStyle?.paddingHorizontal ?? 16;
 
+  const renderRankedRow = useCallback(
+    ({ item, index }: { item: RankedItemData; index: number }) => (
+      <DraggableRankedRow
+        item={item}
+        index={index}
+        total={items.length}
+        isSaving={savingItemId === item.id}
+        activeIndex={activeIndex}
+        targetIndex={targetIndex}
+        isAutoScrolling={isAutoScrolling}
+        onDragStart={handleDragStart}
+        onDragUpdate={handleDragUpdate}
+        onDragFinish={handleDragFinish}
+      />
+    ),
+    [
+      items.length,
+      savingItemId,
+      activeIndex,
+      targetIndex,
+      isAutoScrolling,
+      handleDragStart,
+      handleDragUpdate,
+      handleDragFinish,
+    ]
+  );
+
+  const getItemLayout = useCallback(
+    (_: any, index: number) => ({
+      length: ITEM_STRIDE,
+      offset: ITEM_STRIDE * index,
+      index,
+    }),
+    []
+  );
+
   return (
-    <View style={styles.outerWrap}>
-      <ScrollView
+    <View
+      ref={outerRef}
+      style={styles.outerWrap}
+      onLayout={(e) => {
+        viewportHeightRef.current = e.nativeEvent.layout.height;
+        outerRef.current?.measureInWindow((_x: number, y: number) => {
+          containerTopYRef.current = y;
+        });
+      }}>
+      <FlatList
         ref={scrollRef}
+        data={items}
+        keyExtractor={(item) => item.id}
+        renderItem={renderRankedRow}
+        getItemLayout={getItemLayout}
+        initialNumToRender={8}
+        maxToRenderPerBatch={6}
+        windowSize={5}
+        removeClippedSubviews={false}
         scrollEnabled={draggingIdx === null}
         showsVerticalScrollIndicator={false}
         scrollEventThrottle={16}
-        onLayout={(e) => {
-          viewportHeightRef.current = e.nativeEvent.layout.height;
-          scrollRef.current?.measureInWindow((_x: number, y: number) => {
-            containerTopYRef.current = y;
-          });
-        }}
         onContentSizeChange={(_w, h) => {
           contentHeightRef.current = h;
         }}
         onScroll={(e) => {
           scrollOffsetRef.current = e.nativeEvent.contentOffset.y;
         }}
-        contentContainerStyle={contentContainerStyle}>
-        {items.map((item, idx) => (
-          <DraggableRankedRow
-            key={item.id}
-            item={item}
-            index={idx}
-            total={items.length}
-            isSaving={savingItemId === item.id}
-            activeIndex={activeIndex}
-            targetIndex={targetIndex}
-            isAutoScrolling={isAutoScrolling}
-            onDragStart={handleDragStart}
-            onDragUpdate={handleDragUpdate}
-            onDragFinish={handleDragFinish}
-          />
-        ))}
-      </ScrollView>
+        contentContainerStyle={contentContainerStyle}
+      />
 
       {/* Pinned Floating Active Card (immune to ScrollView scroll jitter) */}
       {activeItem && draggingIdx !== null && (
@@ -700,6 +732,8 @@ const styles = StyleSheet.create({
   outerWrap: {
     flex: 1,
     position: 'relative',
+    overflow: 'hidden',
+    zIndex: 1,
   },
   floatingCard: {
     position: 'absolute',

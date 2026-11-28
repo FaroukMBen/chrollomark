@@ -1,7 +1,7 @@
 import { Image } from 'expo-image';
 import { useFocusEffect } from 'expo-router';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useState, useTransition } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -12,6 +12,7 @@ import {
   Text,
   TextInput,
   TouchableOpacity,
+  useWindowDimensions,
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -20,6 +21,7 @@ import { ConfirmModal } from '@/components/ui/confirm-modal';
 import { DraggableRankedList, RankedItemData } from '@/components/ui/draggable-ranked-list';
 import { FacetedMediaCard, facetStyles } from '@/components/ui/faceted-media-card';
 import { IconSymbol } from '@/components/ui/icon-symbol';
+import { LibrarySkeleton } from '@/components/ui/library-skeleton';
 import { Bento, getMatureTone, MatureTones, Spacing } from '@/constants/theme';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import { api } from '@/services/api';
@@ -36,12 +38,17 @@ export default function CollectionDetailScreen() {
   const router = useRouter();
   const { user } = useAuth();
   const { showToast } = useToast();
+  const { width } = useWindowDimensions();
+  const isWide = width >= 900;
 
   const [collection, setCollection] = useState<any>(null);
   const [userProgressMap, setUserProgressMap] = useState<Record<string, any>>({});
   const [isLoading, setIsLoading] = useState(true);
   const [sortBy, setSortBy] = useState<SortOption>('custom');
+  const [viewMode, setViewMode] = useState<'list' | 'grid' | 'compact'>('list');
   const [isRankedMode, setIsRankedMode] = useState(false);
+  const [renderedRankedMode, setRenderedRankedMode] = useState(false);
+  const [isPendingRanked, startTransition] = useTransition();
 
   const [isManageModalVisible, setIsManageModalVisible] = useState(false);
   const [libraryStories, setLibraryStories] = useState<any[]>([]);
@@ -291,19 +298,9 @@ export default function CollectionDetailScreen() {
     }
   };
 
-  if (isLoading) {
-    return (
-      <SafeAreaView style={[styles.container, { backgroundColor: surface.canvas }]}>
-        <ActivityIndicator size="large" color={MatureTones.plum.highlight} style={{ marginTop: 100 }} />
-      </SafeAreaView>
-    );
-  }
-
-  if (!collection) return null;
-
-  const isOwner = collection.user?._id === user?._id || collection.user === user?._id;
-  const accentColor = collection.color || MatureTones.umber.highlight;
-  const storyCount = collection.stories?.length || 0;
+  const isOwner = Boolean(
+    collection && (collection.user?._id === user?._id || collection.user === user?._id)
+  );
 
   const rankedCollectionItems: RankedItemData[] = React.useMemo(
     () =>
@@ -329,12 +326,30 @@ export default function CollectionDetailScreen() {
     [collection?.stories, userProgressMap, isOwner]
   );
 
+  if (isLoading) {
+    return (
+      <SafeAreaView style={[styles.container, { backgroundColor: surface.canvas }]}>
+        <ActivityIndicator size="large" color={MatureTones.plum.highlight} style={{ marginTop: 100 }} />
+      </SafeAreaView>
+    );
+  }
+
+  if (!collection) return null;
+
+  const accentColor = collection.color || MatureTones.umber.highlight;
+  const storyCount = collection.stories?.length || 0;
+  const numColumns =
+    viewMode === 'list' ? 1 : viewMode === 'grid' ? (isWide ? 4 : 2) : isWide ? 6 : 3;
+  const contentContainerWidth = Math.min(width, 1100) - Spacing.md * 2;
+  const cardWidth =
+    numColumns > 1 ? Math.floor((contentContainerWidth - 10 * (numColumns - 1)) / numColumns) : undefined;
+
   return (
     <SafeAreaView edges={['top', 'left', 'right']} style={[styles.container, { backgroundColor: surface.canvas }]}>
       <ScrollView
         showsVerticalScrollIndicator={false}
-        contentContainerStyle={styles.scrollContent}
-        style={isRankedMode ? { flexGrow: 0 } : undefined}>
+        contentContainerStyle={[styles.scrollContent, isRankedMode && { paddingBottom: 10 }]}
+        style={isRankedMode ? { flexGrow: 0, zIndex: 50, elevation: 50 } : undefined}>
         <View style={styles.innerColumn}>
           {/* ─── HEADER BENTO BOX ─── */}
           <View
@@ -471,48 +486,105 @@ export default function CollectionDetailScreen() {
             </View>
           </View>
 
-          {/* ─── TOOLBAR BENTO BOX ─── */}
+          {/* ─── CONTROLS BENTO BOX (Mode Tabs + Sort / Add) ─── */}
           <View
             style={[
               styles.brutalCard,
               { backgroundColor: surface.block, borderColor: surface.border, shadowColor: surface.cardSlab },
             ]}>
-            <View style={styles.toolbarRow}>
-              <TouchableOpacity
-                style={[
-                  styles.toolbarCell,
-                  { backgroundColor: surface.blockElevated, borderRightColor: surface.border },
-                  isRankedMode && { opacity: 0.4 },
-                ]}
-                onPress={isRankedMode ? undefined : toggleSort}
-                activeOpacity={isRankedMode ? 1 : 0.75}>
-                <IconSymbol name={getSortIcon() as any} size={14} color={surface.inkMuted} />
-                <Text style={[styles.toolbarText, { color: surface.ink }]}>SORT: {sortBy.toUpperCase()}</Text>
-              </TouchableOpacity>
-
-              {isOwner && (
+            {isOwner && (
+              <View style={[styles.modeTabsRow, { borderBottomColor: surface.border }]}>
                 <TouchableOpacity
+                  activeOpacity={0.85}
+                  onPress={() => {
+                    if (!isRankedMode) return;
+                    setIsRankedMode(false);
+                    startTransition(() => setRenderedRankedMode(false));
+                  }}
                   style={[
-                    styles.toolbarCell,
-                    {
-                      backgroundColor: isRankedMode ? MatureTones.plum.base : surface.blockElevated,
-                      borderRightColor: !isRankedMode ? surface.border : 'transparent',
-                    },
-                  ]}
-                  onPress={() => setIsRankedMode(!isRankedMode)}
-                  activeOpacity={0.75}>
+                    styles.modeTabCell,
+                    { borderRightColor: surface.border },
+                    { backgroundColor: !isRankedMode ? MatureTones.slate.highlight : surface.deckSurface },
+                  ]}>
                   <IconSymbol
-                    name="list.number"
-                    size={14}
-                    color={isRankedMode ? MatureTones.plum.highlight : surface.inkMuted}
+                    name="books.vertical.fill"
+                    size={13}
+                    color={!isRankedMode ? '#fff5ff' : surface.inkMuted}
                   />
-                  <Text style={[styles.toolbarText, { color: isRankedMode ? MatureTones.plum.text : surface.ink }]}>
-                    RANKED
+                  <Text style={[styles.modeTabText, { color: !isRankedMode ? '#fff5ff' : surface.inkMuted }]}>
+                    Stories
                   </Text>
                 </TouchableOpacity>
+
+                <TouchableOpacity
+                  activeOpacity={0.85}
+                  onPress={() => {
+                    if (isRankedMode) return;
+                    setIsRankedMode(true);
+                    startTransition(() => setRenderedRankedMode(true));
+                  }}
+                  style={[
+                    styles.modeTabCell,
+                    { borderRightWidth: 0 },
+                    { backgroundColor: isRankedMode ? MatureTones.umber.highlight : surface.deckSurface },
+                  ]}>
+                  <IconSymbol
+                    name="list.number"
+                    size={13}
+                    color={isRankedMode ? '#141218' : surface.inkMuted}
+                  />
+                  <Text style={[styles.modeTabText, { color: isRankedMode ? '#141218' : surface.inkMuted }]}>
+                    Reorder
+                  </Text>
+                </TouchableOpacity>
+              </View>
+            )}
+
+            <View style={styles.toolbarRow}>
+              {!isRankedMode && (
+                <>
+                  <TouchableOpacity
+                    style={[
+                      styles.toolbarCell,
+                      { backgroundColor: surface.blockElevated, borderRightWidth: 1.5, borderRightColor: surface.border },
+                    ]}
+                    onPress={toggleSort}
+                    activeOpacity={0.8}>
+                    <IconSymbol name={getSortIcon() as any} size={13} color={MatureTones.slate.highlight} />
+                    <Text style={[styles.toolbarText, { color: surface.ink }]}>
+                      {sortBy === 'az' ? 'A–Z' : sortBy === 'za' ? 'Z–A' : sortBy.charAt(0).toUpperCase() + sortBy.slice(1)}
+                    </Text>
+                  </TouchableOpacity>
+
+                  {(['list', 'grid', 'compact'] as const).map((mode, idx) => {
+                    const isModeActive = viewMode === mode;
+                    const modeIcons = {
+                      list: 'list.bullet',
+                      grid: 'square.grid.2x2.fill',
+                      compact: 'square.grid.3x3.fill',
+                    };
+                    return (
+                      <TouchableOpacity
+                        key={mode}
+                        activeOpacity={0.85}
+                        onPress={() => setViewMode(mode)}
+                        style={[
+                          styles.toolbarIconCell,
+                          (idx < 2 || isOwner) && { borderRightWidth: 1.5, borderRightColor: surface.border },
+                          { backgroundColor: isModeActive ? MatureTones.plum.highlight : surface.blockElevated },
+                        ]}>
+                        <IconSymbol
+                          name={modeIcons[mode] as any}
+                          size={14}
+                          color={isModeActive ? '#fff5ff' : surface.inkMuted}
+                        />
+                      </TouchableOpacity>
+                    );
+                  })}
+                </>
               )}
 
-              {isOwner && !isRankedMode && (
+              {isOwner && (
                 <TouchableOpacity
                   style={[styles.toolbarAddCell, { backgroundColor: MatureTones.plum.highlight }]}
                   onPress={() => {
@@ -521,7 +593,7 @@ export default function CollectionDetailScreen() {
                   }}
                   activeOpacity={0.85}>
                   <IconSymbol name="plus" size={14} color="#fff5ff" />
-                  <Text style={styles.toolbarAddText}>ADD STORIES</Text>
+                  <Text style={styles.toolbarAddText}>Add Stories</Text>
                 </TouchableOpacity>
               )}
             </View>
@@ -529,12 +601,12 @@ export default function CollectionDetailScreen() {
 
           {/* ─── STORIES LIST ─── */}
           {!isRankedMode && (
-            <View style={styles.storiesListWrap}>
+            <View style={viewMode !== 'list' ? styles.gridContainer : styles.storiesListWrap}>
               {sortedStories.length === 0 ? (
                 <View
                   style={[
                     styles.emptyBrutalCard,
-                    { backgroundColor: surface.block, borderColor: surface.border, shadowColor: surface.cardSlab },
+                    { width: '100%', backgroundColor: surface.block, borderColor: surface.border, shadowColor: surface.cardSlab },
                   ]}>
                   <IconSymbol name="folder.fill" size={34} color={accentColor} />
                   <Text style={[styles.emptyTitle, { color: surface.ink }]}>Collection is empty</Text>
@@ -549,6 +621,117 @@ export default function CollectionDetailScreen() {
                   const userProg = userProgressMap[story._id];
                   const tone = getMatureTone(userProg?.status);
                   const isEpisodic = story.type === 'Anime' || story.type === 'Series';
+
+                  if (viewMode === 'grid') {
+                    return (
+                      <View
+                        key={story._id}
+                        style={[
+                          styles.brutalGridCard,
+                          cardWidth ? { width: cardWidth } : undefined,
+                          { backgroundColor: surface.block, borderColor: surface.border, shadowColor: surface.cardSlab },
+                        ]}>
+                        <TouchableOpacity
+                          activeOpacity={0.9}
+                          onPress={() => router.push(`/story/${story._id}` as any)}
+                          style={[styles.brutalGridCover, { backgroundColor: surface.blockRecessed, borderBottomColor: surface.border }]}>
+                          {story.coverImage ? (
+                            <Image
+                              source={{ uri: api.resolveImageUrl(story.coverImage) }}
+                              style={StyleSheet.absoluteFill}
+                              contentFit="cover"
+                            />
+                          ) : (
+                            <View style={styles.centerEmpty}>
+                              <IconSymbol name="book.fill" size={28} color={surface.inkDim} />
+                            </View>
+                          )}
+                          {userProg && (
+                            <TouchableOpacity
+                              style={[styles.gridFavTag, { backgroundColor: tone.base, borderColor: surface.cardSlab }]}
+                              onPress={() => handleToggleFavorite(story._id)}>
+                              <IconSymbol
+                                name={userProg.isFavorite ? 'heart.fill' : 'heart'}
+                                size={11}
+                                color={userProg.isFavorite ? '#ff4b7b' : '#fff5ff'}
+                              />
+                            </TouchableOpacity>
+                          )}
+                        </TouchableOpacity>
+
+                        <View style={[styles.brutalSplitStrip, { borderBottomColor: surface.border }]}>
+                          <View style={[styles.splitCellLeft, { backgroundColor: tone.base, borderRightColor: surface.border }]}>
+                            <Text style={[styles.splitCellText, { color: tone.text }]} numberOfLines={1}>
+                              {(userProg?.status || story.type || 'STORY').toUpperCase()}
+                            </Text>
+                          </View>
+                          <View style={[styles.splitCellRight, { backgroundColor: surface.blockElevated }]}>
+                            <Text style={[styles.splitCellText, { color: surface.inkMuted }]} numberOfLines={1}>
+                              {userProg
+                                ? isEpisodic
+                                  ? `S${userProg.currentSeason || 1} E${userProg.currentChapter || 0}`
+                                  : `CH.${userProg.currentChapter || 0}`
+                                : story.totalChapters
+                                ? `${story.totalChapters} CH`
+                                : '—'}
+                            </Text>
+                          </View>
+                        </View>
+
+                        <TouchableOpacity
+                          activeOpacity={0.9}
+                          onPress={() => router.push(`/story/${story._id}` as any)}
+                          style={styles.brutalGridBody}>
+                          <Text style={[styles.gridTitle, { color: surface.ink }]} numberOfLines={2}>
+                            {story.title}
+                          </Text>
+                        </TouchableOpacity>
+
+                        {isOwner && (
+                          <TouchableOpacity
+                            activeOpacity={0.85}
+                            onPress={() => handleRemoveFromCollection(story._id)}
+                            style={[styles.gridRemoveCell, { backgroundColor: MatureTones.crimson.highlight, borderTopColor: surface.border }]}>
+                            <IconSymbol name="minus" size={13} color="#fff5ff" />
+                            <Text style={styles.gridRemoveText}>Remove</Text>
+                          </TouchableOpacity>
+                        )}
+                      </View>
+                    );
+                  }
+
+                  if (viewMode === 'compact') {
+                    return (
+                      <TouchableOpacity
+                        key={story._id}
+                        activeOpacity={0.85}
+                        onPress={() => router.push(`/story/${story._id}` as any)}
+                        style={[
+                          styles.compactBrutalCard,
+                          cardWidth ? { width: cardWidth } : undefined,
+                          { backgroundColor: surface.block, borderColor: surface.border, shadowColor: surface.cardSlab },
+                        ]}>
+                        <View style={[styles.compactCoverCell, { backgroundColor: surface.blockRecessed, borderBottomColor: surface.border }]}>
+                          {story.coverImage ? (
+                            <Image
+                              source={{ uri: api.resolveImageUrl(story.coverImage) }}
+                              style={StyleSheet.absoluteFill}
+                              contentFit="cover"
+                            />
+                          ) : (
+                            <View style={styles.centerEmpty}>
+                              <IconSymbol name="book.fill" size={20} color={surface.inkDim} />
+                            </View>
+                          )}
+                        </View>
+                        <View style={styles.compactBody}>
+                          <Text style={[styles.compactTitle, { color: surface.ink }]} numberOfLines={1}>
+                            {story.title}
+                          </Text>
+                        </View>
+                      </TouchableOpacity>
+                    );
+                  }
 
                   return (
                     <FacetedMediaCard
@@ -636,9 +819,11 @@ export default function CollectionDetailScreen() {
 
       {/* ─── RANKED MODE (outside ScrollView) ─── */}
       {isRankedMode && (
-        <View style={{ flex: 1 }}>
+        <View style={{ flex: 1, overflow: 'hidden', zIndex: 1 }}>
           <View style={styles.rankedOuterWrap}>
-            {storyCount === 0 ? (
+            {isPendingRanked || isRankedMode !== renderedRankedMode ? (
+              <LibrarySkeleton section="Ranked" />
+            ) : storyCount === 0 ? (
               <View
                 style={[
                   styles.emptyBrutalCard,
@@ -1051,7 +1236,24 @@ const styles = StyleSheet.create({
   },
   statText: { fontSize: 10, fontWeight: '900', letterSpacing: 0.4 },
 
-  // Toolbar Row
+  // Controls Bento Box (Mode Tabs + Action Bar)
+  modeTabsRow: {
+    flexDirection: 'row',
+    height: 40,
+    borderBottomWidth: 1.5,
+  },
+  modeTabCell: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    borderRightWidth: 1.5,
+  },
+  modeTabText: {
+    fontSize: 12.5,
+    fontWeight: '900',
+  },
   toolbarRow: {
     flexDirection: 'row',
     height: 42,
@@ -1062,19 +1264,119 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 6,
-    borderRightWidth: 1.5,
-    paddingHorizontal: 8,
+    paddingHorizontal: 10,
   },
-  toolbarText: { fontSize: 10.5, fontWeight: '900', letterSpacing: 0.5 },
+  toolbarText: { fontSize: 12, fontWeight: '800' },
+  toolbarIconCell: {
+    width: 38,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   toolbarAddCell: {
-    flex: 1.2,
+    flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 6,
     paddingHorizontal: 10,
   },
-  toolbarAddText: { color: '#fff5ff', fontSize: 11, fontWeight: '900', letterSpacing: 0.5 },
+  toolbarAddText: { color: '#fff5ff', fontSize: 12, fontWeight: '900' },
+
+  // Grid & Compact Cards
+  gridContainer: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 10,
+  },
+  brutalGridCard: {
+    borderRadius: 16,
+    borderWidth: 1.5,
+    overflow: 'hidden',
+    shadowOffset: { width: 3, height: 4 },
+    shadowOpacity: 1,
+    shadowRadius: 0,
+    elevation: 2,
+  },
+  brutalGridCover: {
+    width: '100%',
+    height: 184,
+    borderBottomWidth: 1.5,
+  },
+  gridFavTag: {
+    position: 'absolute',
+    top: 7,
+    right: 7,
+    width: 26,
+    height: 26,
+    borderRadius: 7,
+    borderWidth: 1.5,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  brutalSplitStrip: {
+    flexDirection: 'row',
+    height: 28,
+    borderBottomWidth: 1.5,
+  },
+  splitCellLeft: {
+    flex: 1,
+    justifyContent: 'center',
+    paddingHorizontal: 8,
+    borderRightWidth: 1.5,
+  },
+  splitCellRight: {
+    justifyContent: 'center',
+    paddingHorizontal: 8,
+  },
+  splitCellText: {
+    fontSize: 9,
+    fontWeight: '900',
+  },
+  brutalGridBody: {
+    padding: 10,
+    minHeight: 54,
+    justifyContent: 'center',
+  },
+  gridTitle: {
+    fontSize: 13.5,
+    fontWeight: '900',
+    lineHeight: 17.5,
+  },
+  gridRemoveCell: {
+    height: 32,
+    borderTopWidth: 1.5,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 5,
+  },
+  gridRemoveText: {
+    color: '#fff5ff',
+    fontSize: 11,
+    fontWeight: '900',
+  },
+  compactBrutalCard: {
+    borderRadius: 12,
+    borderWidth: 1.5,
+    overflow: 'hidden',
+    shadowOffset: { width: 2, height: 3 },
+    shadowOpacity: 1,
+    shadowRadius: 0,
+  },
+  compactCoverCell: {
+    width: '100%',
+    height: 136,
+    borderBottomWidth: 1.5,
+  },
+  compactBody: {
+    padding: 6,
+    alignItems: 'center',
+  },
+  compactTitle: {
+    fontSize: 10.5,
+    fontWeight: '800',
+    textAlign: 'center',
+  },
 
   // Stories List & Ranked
   storiesListWrap: { gap: 2 },
