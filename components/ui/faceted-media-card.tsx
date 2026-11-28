@@ -113,7 +113,7 @@ export const facetStyles = StyleSheet.create({
   info: { flex: 1, justifyContent: 'center' },
   title: { color: '#ECEEF4', fontSize: 16, fontWeight: '900', letterSpacing: -0.3 },
   author: { color: '#8E92A4', fontSize: 12, fontWeight: '700', marginTop: 2 },
-  meta: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 8 },
+  meta: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 8, rowGap: 4, marginTop: 6 },
   statusPill: { flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 7, paddingVertical: 3, borderRadius: 4 },
   statusDot: { width: 5, height: 5, borderRadius: 2.5 },
   statusText: { fontSize: 8, fontWeight: '900', letterSpacing: 0.5 },

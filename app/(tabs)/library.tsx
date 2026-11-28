@@ -1,7 +1,7 @@
 import { Image } from 'expo-image';
 import { useFocusEffect } from 'expo-router';
 import { useRouter } from 'expo-router';
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useRef, useState, useTransition } from 'react';
 import {
   ActivityIndicator,
   FlatList,
@@ -22,6 +22,7 @@ import { AuthGateCard } from '@/components/ui/auth-gate-card';
 import { DraggableRankedList, RankedItemData } from '@/components/ui/draggable-ranked-list';
 import { FacetedMediaCard, facetStyles } from '@/components/ui/faceted-media-card';
 import { IconSymbol } from '@/components/ui/icon-symbol';
+import { LibrarySkeleton } from '@/components/ui/library-skeleton';
 import { Bento, getMatureTone, MatureTones, ReadingStatuses, Spacing } from '@/constants/theme';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import { api } from '@/services/api';
@@ -42,6 +43,10 @@ export default function LibraryScreen() {
   const [isLoading, setIsLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [activeSection, setActiveSection] = useState<'Stories' | 'Collections' | 'Ranked'>('Stories');
+  const [renderedSection, setRenderedSection] = useState<'Stories' | 'Collections' | 'Ranked'>('Stories');
+  const [isPendingTab, startTransition] = useTransition();
+  const activeSectionRef = useRef(activeSection);
+  activeSectionRef.current = activeSection;
   const [statusFilter, setStatusFilter] = useState<string>('All');
   const [mediaTypeFilter, setMediaTypeFilter] = useState<'All' | 'Manga' | 'Anime' | 'Movie' | 'Series'>('All');
   const [viewMode, setViewMode] = useState<'list' | 'grid' | 'compact'>('list');
@@ -61,20 +66,23 @@ export default function LibraryScreen() {
   const contentContainerWidth = Math.min(width, 1100) - Spacing.md * 2;
   const cardWidth =
     numColumns > 1 ? Math.floor((contentContainerWidth - 10 * (numColumns - 1)) / numColumns) : undefined;
+  const collColumns = isWide ? 3 : 2;
+  const collCardWidth = Math.floor((contentContainerWidth - 10 * (collColumns - 1)) / collColumns);
 
   const loadData = useCallback(async () => {
     if (!isAuthenticated) {
       setIsLoading(false);
       return;
     }
+    const requestSection = activeSection;
     try {
-      if (activeSection === 'Collections') {
+      if (requestSection === 'Collections') {
         const collectionsData = await api.getMyCollections();
+        if (activeSectionRef.current !== requestSection) return;
         setCollections(collectionsData);
-        setProgress([]);
       } else {
         const params: any = {};
-        if (activeSection === 'Ranked') params.sort = 'preferenceOrder';
+        if (requestSection === 'Ranked') params.sort = 'preferenceOrder';
         if (statusFilter !== 'All') params.status = statusFilter;
         if (mediaTypeFilter !== 'All') params.type = mediaTypeFilter;
 
@@ -82,15 +90,17 @@ export default function LibraryScreen() {
           api.getMyProgress(Object.keys(params).length > 0 ? params : undefined),
           api.getProgressStats(),
         ]);
+        if (activeSectionRef.current !== requestSection) return;
 
         setProgress(progressData);
         setStats(statsData);
-        setCollections([]);
       }
     } catch (error) {
       console.log('Error:', error);
     } finally {
-      setIsLoading(false);
+      if (activeSectionRef.current === requestSection) {
+        setIsLoading(false);
+      }
     }
   }, [isAuthenticated, activeSection, statusFilter, mediaTypeFilter]);
 
@@ -260,7 +270,7 @@ export default function LibraryScreen() {
         onPress={() => router.push(`/collection/${coll._id}` as any)}
         style={[
           styles.brutalCollCard,
-          isWide && { width: '31.8%' },
+          { width: collCardWidth },
           { backgroundColor: surface.block, borderColor: surface.border, shadowColor: surface.cardSlab },
         ]}>
         {/* Cover Mosaic Cell */}
@@ -584,12 +594,12 @@ export default function LibraryScreen() {
           ? 'No results found'
           : 'No collections yet'
         : isPrivateEmpty
-          ? 'No private media registered'
-          : isSearch
-            ? 'No results found'
-            : statusFilter === 'All'
-              ? 'Library is empty'
-              : `No titles in "${statusFilter}"`;
+        ? 'No private media registered'
+        : isSearch
+        ? 'No results found'
+        : statusFilter === 'All'
+        ? 'Library is empty'
+        : `No titles in "${statusFilter}"`;
 
     const subtitle =
       type === 'Collections'
@@ -597,12 +607,12 @@ export default function LibraryScreen() {
           ? `No collection matches "${librarySearchQuery}"`
           : 'Create collections to organize your stories'
         : isPrivateEmpty
-          ? 'Private mode hides selected titles from your public profile, friends’ activity feeds, and standard library views. Open any story and mark it as Private to keep it visible only to you here.'
-          : isSearch
-            ? `No stories match "${librarySearchQuery}"`
-            : statusFilter === 'All'
-              ? 'Start by exploring and adding stories'
-              : `You don't have any stories with "${statusFilter}" status`;
+        ? 'Private mode hides selected titles from your public profile, friends’ activity feeds, and standard library views. Open any story and mark it as Private to keep it visible only to you here.'
+        : isSearch
+        ? `No stories match "${librarySearchQuery}"`
+        : statusFilter === 'All'
+        ? 'Start by exploring and adding stories'
+        : `You don't have any stories with "${statusFilter}" status`;
 
     return (
       <View
@@ -635,8 +645,8 @@ export default function LibraryScreen() {
     activeSection === 'Collections'
       ? filteredCollections.length
       : activeSection === 'Ranked'
-        ? progress.length
-        : sortedProgress.length;
+      ? progress.length
+      : sortedProgress.length;
 
   return (
     <SafeAreaView edges={['top', 'left', 'right']} style={[styles.container, { backgroundColor: surface.canvas }]}>
@@ -683,7 +693,15 @@ export default function LibraryScreen() {
                     { borderRightColor: surface.border },
                     showPrivateOnly && { backgroundColor: MatureTones.umber.base },
                   ]}
-                  onPress={() => setShowPrivateOnly(!showPrivateOnly)}>
+                  onPress={() => {
+                    if (activeSection !== 'Stories') {
+                      setShowPrivateOnly(true);
+                      setActiveSection('Stories');
+                      startTransition(() => setRenderedSection('Stories'));
+                    } else {
+                      setShowPrivateOnly(!showPrivateOnly);
+                    }
+                  }}>
                   <IconSymbol
                     name={showPrivateOnly ? 'eye.slash.fill' : 'eye.fill'}
                     size={18}
@@ -707,7 +725,7 @@ export default function LibraryScreen() {
           </View>
 
           {/* Band 2: 3 Flush Section Tabs */}
-          <View style={[styles.sectionTabsBand, activeSection !== 'Collections' && { borderBottomWidth: 1.5, borderBottomColor: surface.border }]}>
+          <View style={[styles.sectionTabsBand, activeSection === 'Stories' && { borderBottomWidth: 1.5, borderBottomColor: surface.border }]}>
             {(['Stories', 'Collections', 'Ranked'] as const).map((section, idx) => {
               const isActive = activeSection === section;
               const sTone = SECTION_TONES[section];
@@ -717,8 +735,11 @@ export default function LibraryScreen() {
                   key={section}
                   activeOpacity={0.85}
                   onPress={() => {
+                    if (section === activeSection) return;
                     setActiveSection(section);
-                    setIsLoading(true);
+                    startTransition(() => {
+                      setRenderedSection(section);
+                    });
                   }}
                   style={[
                     styles.sectionTabCell,
@@ -738,8 +759,8 @@ export default function LibraryScreen() {
             })}
           </View>
 
-          {/* Band 3: Flush Toolbar (Filters | Fav | Sort | ViewMode) */}
-          {activeSection !== 'Collections' && (
+          {/* Band 3: Flush Toolbar (Filters | Fav | Sort | ViewMode) — Stories tab only */}
+          {activeSection === 'Stories' && (
             <View style={styles.toolbarBand}>
               <TouchableOpacity
                 style={[
@@ -772,45 +793,41 @@ export default function LibraryScreen() {
                 />
               </TouchableOpacity>
 
-              {activeSection !== 'Ranked' && (
-                <>
+              <TouchableOpacity
+                style={[styles.toolbarIconCell, { borderRightColor: surface.border }]}
+                onPress={toggleSort}>
+                <IconSymbol
+                  name={getSortIcon() as any}
+                  size={14}
+                  color={surface.ink}
+                  style={sortBy === 'za' ? { transform: [{ rotate: '180deg' }] } : undefined}
+                />
+              </TouchableOpacity>
+
+              {(['list', 'grid', 'compact'] as const).map((mode, idx) => {
+                const isModeActive = viewMode === mode;
+                const modeIcons = {
+                  list: 'list.bullet',
+                  grid: 'square.grid.2x2.fill',
+                  compact: 'square.grid.3x3.fill',
+                };
+                return (
                   <TouchableOpacity
-                    style={[styles.toolbarIconCell, { borderRightColor: surface.border }]}
-                    onPress={toggleSort}>
+                    key={mode}
+                    onPress={() => setViewMode(mode)}
+                    style={[
+                      styles.toolbarIconCell,
+                      idx < 2 && { borderRightWidth: 1.5, borderRightColor: surface.border },
+                      isModeActive && { backgroundColor: MatureTones.plum.highlight },
+                    ]}>
                     <IconSymbol
-                      name={getSortIcon() as any}
+                      name={modeIcons[mode] as any}
                       size={14}
-                      color={surface.ink}
-                      style={sortBy === 'za' ? { transform: [{ rotate: '180deg' }] } : undefined}
+                      color={isModeActive ? '#fff5ff' : surface.inkMuted}
                     />
                   </TouchableOpacity>
-
-                  {(['list', 'grid', 'compact'] as const).map((mode, idx) => {
-                    const isModeActive = viewMode === mode;
-                    const modeIcons = {
-                      list: 'list.bullet',
-                      grid: 'square.grid.2x2.fill',
-                      compact: 'square.grid.3x3.fill',
-                    };
-                    return (
-                      <TouchableOpacity
-                        key={mode}
-                        onPress={() => setViewMode(mode)}
-                        style={[
-                          styles.toolbarIconCell,
-                          idx < 2 && { borderRightWidth: 1.5, borderRightColor: surface.border },
-                          isModeActive && { backgroundColor: MatureTones.plum.highlight },
-                        ]}>
-                        <IconSymbol
-                          name={modeIcons[mode] as any}
-                          size={14}
-                          color={isModeActive ? '#fff5ff' : surface.inkMuted}
-                        />
-                      </TouchableOpacity>
-                    );
-                  })}
-                </>
-              )}
+                );
+              })}
             </View>
           )}
         </View>
@@ -825,13 +842,17 @@ export default function LibraryScreen() {
           subtitle="Track your reading & watch progress, organize custom collections, and build your ranked list."
           tone={MatureTones.slate}
         />
-      ) : isLoading ? (
-        <ActivityIndicator size="large" color={MatureTones.slate.highlight} style={{ marginTop: 40 }} />
-      ) : activeSection === 'Ranked' ? (
+      ) : isPendingTab ||
+        activeSection !== renderedSection ||
+        (isLoading &&
+          ((renderedSection === 'Collections' && collections.length === 0) ||
+            (renderedSection !== 'Collections' && progress.length === 0))) ? (
+        <LibrarySkeleton section={activeSection} viewMode={viewMode} />
+      ) : renderedSection === 'Ranked' ? (
         progress.length === 0 ? (
           <View style={styles.listWrapper}>{renderEmptyState('Stories')}</View>
         ) : (
-          <View style={{ flex: 1 }}>
+          <View style={styles.rankedWrapper}>
             <View
               style={[
                 styles.rankedHintBar,
@@ -861,7 +882,7 @@ export default function LibraryScreen() {
             />
           </View>
         )
-      ) : activeSection === 'Collections' ? (
+      ) : renderedSection === 'Collections' ? (
         <ScrollView
           showsVerticalScrollIndicator={false}
           refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={MatureTones.slate.highlight} />}
@@ -1031,6 +1052,9 @@ const styles = StyleSheet.create({
 
   // Header Bento Box
   headerOuterWrapper: {
+    position: 'relative',
+    zIndex: 50,
+    elevation: 50,
     maxWidth: 1100,
     width: '100%',
     alignSelf: 'center',
@@ -1393,6 +1417,11 @@ const styles = StyleSheet.create({
   collOpenText: { fontSize: 11, fontWeight: '900' },
 
   // Ranked Controls
+  rankedWrapper: {
+    flex: 1,
+    overflow: 'hidden',
+    zIndex: 1,
+  },
   rankedHintBar: {
     flexDirection: 'row',
     alignItems: 'stretch',
