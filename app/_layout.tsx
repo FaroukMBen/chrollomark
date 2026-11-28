@@ -10,6 +10,7 @@ import { SocketProvider, useSocket } from '@/store/SocketContext';
 import { ThemeProvider } from '@/store/ThemeContext';
 import { ToastProvider, useToast } from '@/store/ToastContext';
 import { UpdateProvider } from '@/store/UpdateContext';
+import { UpdateModal } from '@/components/UpdateModal';
 
 import { useEffect, useMemo } from 'react';
 import { ActivityIndicator, View, StyleSheet, Text, Platform } from 'react-native';
@@ -159,6 +160,7 @@ function RootLayoutInner() {
           <ToastProvider>
             <UpdateProvider>
               <GlobalSocketListener />
+              <UpdateModal />
 
               <Stack screenOptions={{
                 headerShown: false,
