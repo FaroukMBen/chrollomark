@@ -7,6 +7,10 @@ const TMDB_BASE = 'https://api.themoviedb.org/3';
 const TMDB_IMG_BASE = 'https://image.tmdb.org/t/p/w500';
 const TMDB_BACKDROP_BASE = 'https://image.tmdb.org/t/p/w780';
 
+// Lightweight in-memory cache for TMDB detail/credits lookups (1 hour TTL)
+const tmdbDetailCache = new Map();
+const TMDB_CACHE_TTL_MS = 60 * 60 * 1000;
+
 // Standard TMDB genre ID -> name map (Movies & TV combined)
 const TMDB_GENRE_MAP = {
   28: 'Action',
@@ -86,13 +90,21 @@ const normalizeTmdbItem = (item, mediaType) => {
     ? item.genres.map((g) => g.name).filter(Boolean)
     : (item.genre_ids || []).map((id) => TMDB_GENRE_MAP[id]).filter(Boolean);
 
-  // Extract director (for Movie) or creator (for Series) when credits are present
+  // Extract director (for Movie) or creator (for Series) when credits/details are present
   let author = 'Unknown';
   if (!isMovie && Array.isArray(item.created_by) && item.created_by.length > 0) {
     author = item.created_by.map((c) => c.name).filter(Boolean).join(', ');
-  } else if (item.credits?.crew) {
-    const director = item.credits.crew.find((c) => c.job === 'Director');
-    if (director?.name) author = director.name;
+  } else if (Array.isArray(item.credits?.crew) && item.credits.crew.length > 0) {
+    const directors = item.credits.crew.filter((c) => c.job === 'Director' || c.job === 'Series Director');
+    if (directors.length > 0) {
+      author = directors.slice(0, 2).map((d) => d.name).filter(Boolean).join(', ');
+    } else {
+      const exec = item.credits.crew.find((c) => c.job === 'Executive Producer' || c.job === 'Producer');
+      if (exec?.name) author = exec.name;
+    }
+  }
+  if (author === 'Unknown' && Array.isArray(item.production_companies) && item.production_companies.length > 0) {
+    author = item.production_companies[0].name || 'Unknown';
   }
 
   return {
@@ -144,6 +156,26 @@ router.get('/search', auth, async (req, res) => {
 
     let results = (data.results || []).map((item) => normalizeTmdbItem(item, mediaType));
 
+    // Enrich search/discover results in parallel with director/creator & season counts
+    const enriched = await Promise.allSettled(
+      results.map(async (r) => {
+        try {
+          const detail = await fetchTmdbDetail(mediaType, r.id);
+          if (!detail) return r;
+          return {
+            ...r,
+            author: detail.author && detail.author !== 'Unknown' ? detail.author : r.author,
+            totalChapters: detail.totalChapters ?? r.totalChapters,
+            totalSeasons: detail.totalSeasons ?? r.totalSeasons,
+            status: detail.status || r.status,
+          };
+        } catch {
+          return r;
+        }
+      })
+    );
+    results = enriched.map((entry, idx) => (entry.status === 'fulfilled' ? entry.value : results[idx]));
+
     // Fusion logic with local Story collection
     const mongoose = require('mongoose');
     const Story = mongoose.model('Story');
@@ -182,28 +214,47 @@ router.get('/search', auth, async (req, res) => {
   }
 });
 
+async function fetchTmdbDetail(mediaType, id) {
+  const normalizedType = mediaType === 'tv' || mediaType === 'Series' ? 'tv' : 'movie';
+  const cacheKey = `${normalizedType}:${id}`;
+  const cached = tmdbDetailCache.get(cacheKey);
+  if (cached && Date.now() - cached.ts < TMDB_CACHE_TTL_MS) {
+    return cached.data;
+  }
+
+  const { url, headers, hasCredentials } = getTmdbRequest(`/${normalizedType}/${id}`, {
+    append_to_response: 'credits',
+  });
+  if (!hasCredentials) return null;
+
+  const response = await fetch(url, { headers, signal: AbortSignal.timeout(10000) });
+  const data = await response.json();
+  if (!response.ok) {
+    throw new Error(data.status_message || `TMDB API Error (${response.status})`);
+  }
+  const normalized = normalizeTmdbItem(data, normalizedType);
+  if (tmdbDetailCache.size >= 500) {
+    const oldestKey = tmdbDetailCache.keys().next().value;
+    if (oldestKey) tmdbDetailCache.delete(oldestKey);
+  }
+  tmdbDetailCache.set(cacheKey, { data: normalized, ts: Date.now() });
+  return normalized;
+}
+
 // @route   GET /api/tmdb/media/:type/:id
 // @desc    Get detailed Movie or Series info from TMDB
 router.get('/media/:type/:id', auth, async (req, res) => {
   try {
     const mediaType = req.params.type === 'tv' ? 'tv' : 'movie';
-    const { url, headers, hasCredentials } = getTmdbRequest(`/${mediaType}/${req.params.id}`, {
-      append_to_response: 'credits',
-    });
+    const media = await fetchTmdbDetail(mediaType, req.params.id);
 
-    if (!hasCredentials) {
+    if (!media) {
       return res.status(503).json({
         message: 'TMDB_API_KEY or TMDB_ACCESS_TOKEN is not configured in server/.env',
       });
     }
 
-    const response = await fetch(url, { headers, signal: AbortSignal.timeout(10000) });
-    const data = await response.json();
-    if (!response.ok) {
-      throw new Error(data.status_message || `TMDB API Error (${response.status})`);
-    }
-
-    res.json({ media: normalizeTmdbItem(data, mediaType) });
+    res.json({ media });
   } catch (error) {
     console.error('TMDB Detail Error:', error.message);
     res.status(500).json({ message: error.message });
@@ -211,3 +262,4 @@ router.get('/media/:type/:id', auth, async (req, res) => {
 });
 
 module.exports = router;
+module.exports.fetchTmdbDetail = fetchTmdbDetail;

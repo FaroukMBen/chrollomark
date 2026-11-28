@@ -505,24 +505,63 @@ router.post('/clone-tmdb', auth, async (req, res) => {
         }
 
         const storyType = type === 'Series' ? 'Series' : 'Movie';
+
+        // Enrich with full TMDB detail (director/creator, seasons, episodes) if search payload lacked them
+        let resolvedAuthor = author;
+        let resolvedChapters = totalChapters;
+        let resolvedSeasons = totalSeasons;
+        let resolvedStatus = status;
+        let resolvedGenres = genres;
+        let resolvedDescription = description;
+        let resolvedCover = coverImage;
+
+        const needsEnrichment =
+            !resolvedAuthor ||
+            resolvedAuthor === 'Unknown' ||
+            (storyType === 'Series' && (!resolvedSeasons || !resolvedChapters));
+
+        if (needsEnrichment) {
+            try {
+                const { fetchTmdbDetail } = require('./tmdb');
+                const detail = await fetchTmdbDetail(storyType === 'Series' ? 'tv' : 'movie', tmdbId);
+                if (detail) {
+                    if ((!resolvedAuthor || resolvedAuthor === 'Unknown') && detail.author && detail.author !== 'Unknown') {
+                        resolvedAuthor = detail.author;
+                    }
+                    if (!resolvedChapters && detail.totalChapters) resolvedChapters = detail.totalChapters;
+                    if (!resolvedSeasons && detail.totalSeasons) resolvedSeasons = detail.totalSeasons;
+                    if (detail.status) resolvedStatus = detail.status;
+                    if ((!resolvedGenres || resolvedGenres.length === 0) && detail.genres?.length) resolvedGenres = detail.genres;
+                    if (!resolvedDescription && detail.description) resolvedDescription = detail.description;
+                    if (!resolvedCover && detail.coverUrl) resolvedCover = detail.coverUrl;
+                }
+            } catch (enrichErr) {
+                console.warn('TMDB enrichment fallback skipped:', enrichErr.message);
+            }
+        }
+
         let story = await Story.findOne({ tmdbId: parseInt(tmdbId, 10), type: storyType });
 
         if (story) {
             let updated = false;
-            if (totalChapters && totalChapters !== story.totalChapters) {
-                story.totalChapters = totalChapters;
+            if ((!story.author || story.author === 'Unknown') && resolvedAuthor && resolvedAuthor !== 'Unknown') {
+                story.author = resolvedAuthor;
                 updated = true;
             }
-            if (totalSeasons && totalSeasons !== story.totalSeasons) {
-                story.totalSeasons = totalSeasons;
+            if (resolvedChapters && resolvedChapters !== story.totalChapters) {
+                story.totalChapters = resolvedChapters;
                 updated = true;
             }
-            if (status && status !== story.status) {
-                story.status = status;
+            if (resolvedSeasons && resolvedSeasons !== story.totalSeasons) {
+                story.totalSeasons = resolvedSeasons;
                 updated = true;
             }
-            if (coverImage && coverImage.startsWith('http') && !story.coverImage.startsWith('/api/images/')) {
-                const imageId = await saveExternalImage(coverImage);
+            if (resolvedStatus && resolvedStatus !== story.status) {
+                story.status = resolvedStatus;
+                updated = true;
+            }
+            if (resolvedCover && resolvedCover.startsWith('http') && !story.coverImage.startsWith('/api/images/')) {
+                const imageId = await saveExternalImage(resolvedCover);
                 if (imageId) {
                     story.coverImage = `/api/images/${imageId}`;
                     updated = true;
@@ -532,9 +571,9 @@ router.post('/clone-tmdb', auth, async (req, res) => {
             return res.json({ story, created: false, updated });
         }
 
-        let localCover = coverImage;
-        if (coverImage && coverImage.startsWith('http')) {
-            const imageId = await saveExternalImage(coverImage);
+        let localCover = resolvedCover;
+        if (resolvedCover && resolvedCover.startsWith('http')) {
+            const imageId = await saveExternalImage(resolvedCover);
             if (imageId) {
                 localCover = `/api/images/${imageId}`;
             }
@@ -543,13 +582,13 @@ router.post('/clone-tmdb', auth, async (req, res) => {
         story = new Story({
             title,
             coverImage: localCover || '',
-            description: description || '',
+            description: resolvedDescription || '',
             type: storyType,
-            genres: genres || [],
-            author: author || 'Unknown',
-            status: status || (storyType === 'Movie' ? 'Completed' : 'Ongoing'),
-            totalChapters: totalChapters ? Number.parseInt(totalChapters, 10) : null,
-            totalSeasons: totalSeasons ? Number.parseInt(totalSeasons, 10) : null,
+            genres: resolvedGenres || [],
+            author: resolvedAuthor || 'Unknown',
+            status: resolvedStatus || (storyType === 'Movie' ? 'Completed' : 'Ongoing'),
+            totalChapters: resolvedChapters ? Number.parseInt(resolvedChapters, 10) : null,
+            totalSeasons: resolvedSeasons ? Number.parseInt(resolvedSeasons, 10) : null,
             addedBy: req.user._id,
             tmdbId: parseInt(tmdbId, 10),
             year: year || null,
