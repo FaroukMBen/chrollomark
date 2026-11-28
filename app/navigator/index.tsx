@@ -18,24 +18,13 @@ import {
   Linking,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Image } from 'expo-image';
-import { LinearGradient } from 'expo-linear-gradient';
-import { BlurView } from 'expo-blur';
-import Animated, { 
-  FadeIn, 
-  FadeOut, 
-  SlideInDown, 
-  SlideOutDown, 
-  useAnimatedStyle, 
-  withSpring, 
-  withTiming,
-  withRepeat,
-  withSequence,
-  useSharedValue
+import Animated, {
+  SlideInDown,
+  SlideOutDown,
 } from 'react-native-reanimated';
 
 import { IconSymbol } from '@/components/ui/icon-symbol';
-import { BorderRadius, Colors, Shadows, Spacing } from '@/constants/theme';
+import { Bento, BorderRadius, Colors, MatureTones, Spacing } from '@/constants/theme';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import { api } from '@/services/api';
 import { ADBLOCK_DOMAIN_LIST, ADBLOCK_INJECTED_JS } from '@/services/adblock';
@@ -65,6 +54,7 @@ interface Bookmark {
 export default function NavigatorScreen() {
   const colorScheme = useColorScheme();
   const colors = Colors[colorScheme ?? 'dark'];
+  const surface = Bento[colorScheme ?? 'dark'];
   const router = useRouter();
   const { showToast } = useToast();
   const { user, updateUser } = useAuth();
@@ -87,33 +77,6 @@ export default function NavigatorScreen() {
   const [bookmarks, setBookmarks] = useState<Bookmark[]>([]);
   const [isSyncingBookmarks, setIsSyncingBookmarks] = useState(false);
   const [isAdBlockEnabled, setIsAdBlockEnabled] = useState(true);
-  
-  const shieldPulse = useSharedValue(1);
-  const coreScale = useSharedValue(1);
-
-  useEffect(() => {
-    if (isAdBlockEnabled) {
-        shieldPulse.value = withRepeat(
-            withSequence(
-                withTiming(1.2, { duration: 1500 }),
-                withTiming(1, { duration: 1500 })
-            ),
-            -1,
-            true
-        );
-    } else {
-        shieldPulse.value = withTiming(1);
-    }
-  }, [isAdBlockEnabled]);
-
-  const auraStyle = useAnimatedStyle(() => ({
-    transform: [{ scale: shieldPulse.value }],
-    opacity: withTiming(isAdBlockEnabled ? 0.4 : 0),
-  }));
-
-  const coreAnimatedStyle = useAnimatedStyle(() => ({
-    transform: [{ scale: coreScale.value }],
-  }));
 
   // Pop-up Shield State
   const [popupRequest, setPopupRequest] = useState<{ url: string; origin: string } | null>(null);
@@ -276,52 +239,72 @@ export default function NavigatorScreen() {
   const webViewRefs = useRef<Record<string, any>>({});
 
   return (
-    <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]}>
-      {/* ─── Browser Header ─── */}
-      <View style={styles.header}>
-        <TouchableOpacity style={styles.iconBtn} onPress={() => activeTab.url ? updateTab(activeTabId, { url: '' }) : router.back()}>
-          <IconSymbol name={activeTab.url ? "xmark" : "chevron.left"} size={20} color={colors.text} />
-        </TouchableOpacity>
+    <SafeAreaView edges={['top', 'left', 'right']} style={[styles.container, { backgroundColor: surface.canvas }]}>
+      {/* ─── Soft-Brutalist Flush Browser Header ─── */}
+      <View style={styles.headerWrap}>
+        <View
+          style={[
+            styles.brutalHeaderBox,
+            {
+              backgroundColor: surface.deckBlock,
+              borderColor: surface.borderStrong,
+              shadowColor: surface.cardSlab,
+            },
+          ]}>
+          <TouchableOpacity
+            style={[styles.headerActionCell, { borderRightColor: surface.borderStrong }]}
+            onPress={() => (activeTab.url ? updateTab(activeTabId, { url: '' }) : router.back())}>
+            <IconSymbol name={activeTab.url ? 'xmark' : 'chevron.left'} size={18} color={surface.ink} />
+          </TouchableOpacity>
 
-        <TouchableOpacity 
-          style={[styles.shieldToggle, { backgroundColor: isAdBlockEnabled ? colors.primary + '20' : colors.border }]} 
-          onPress={() => {
-            setIsAdBlockEnabled(!isAdBlockEnabled);
-            showToast({ 
-                message: isAdBlockEnabled ? 'Ad-Shield Disabled' : 'Ad-Shield Enabled', 
-                type: isAdBlockEnabled ? 'info' : 'success' 
-            });
-          }}>
-          <IconSymbol 
-            name={isAdBlockEnabled ? "shield.fill" : "shield"} 
-            size={18} 
-            color={isAdBlockEnabled ? colors.primary : colors.textSecondary} 
-          />
-        </TouchableOpacity>
+          <TouchableOpacity
+            style={[
+              styles.headerActionCell,
+              {
+                borderRightColor: surface.borderStrong,
+                backgroundColor: isAdBlockEnabled ? MatureTones.mineral.base : surface.deckBlockRecessed,
+              },
+            ]}
+            onPress={() => {
+              setIsAdBlockEnabled(!isAdBlockEnabled);
+              showToast({
+                message: isAdBlockEnabled ? 'Ad-Shield Disabled' : 'Ad-Shield Enabled',
+                type: isAdBlockEnabled ? 'info' : 'success',
+              });
+            }}>
+            <IconSymbol
+              name={isAdBlockEnabled ? 'shield.fill' : 'shield'}
+              size={17}
+              color={isAdBlockEnabled ? MatureTones.mineral.highlight : surface.inkMuted}
+            />
+          </TouchableOpacity>
 
-        <View style={[styles.urlBarContainer, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-          <IconSymbol name="lock.fill" size={10} color={colors.success} style={{ marginRight: 8 }} />
-          <TextInput
-            style={[styles.urlInput, { color: colors.text }]}
-            value={inputUrl}
-            onChangeText={setInputUrl}
-            onSubmitEditing={handleUrlSubmit}
-            placeholder="Search with Google"
-            placeholderTextColor={colors.textSecondary}
-            autoCapitalize="none"
-            autoCorrect={false}
-            keyboardType="url"
-            selectTextOnFocus
-          />
+          <View style={[styles.urlBarCell, { backgroundColor: surface.deckBlockRecessed }]}>
+            <IconSymbol name="lock.fill" size={11} color={MatureTones.mineral.highlight} />
+            <TextInput
+              style={[styles.urlInput, { color: surface.ink }]}
+              value={inputUrl}
+              onChangeText={setInputUrl}
+              onSubmitEditing={handleUrlSubmit}
+              placeholder="Search or enter URL..."
+              placeholderTextColor={surface.inkMuted}
+              autoCapitalize="none"
+              autoCorrect={false}
+              keyboardType="url"
+              selectTextOnFocus
+            />
+          </View>
+
+          <TouchableOpacity
+            style={[styles.headerActionCellRight, { borderLeftColor: surface.borderStrong }]}
+            onPress={handleAddBookmark}>
+            <IconSymbol
+              name={isBookmarked ? 'star.fill' : 'star'}
+              size={18}
+              color={isBookmarked ? MatureTones.umber.highlight : surface.inkMuted}
+            />
+          </TouchableOpacity>
         </View>
-
-        <TouchableOpacity style={styles.iconBtn} onPress={handleAddBookmark}>
-          <IconSymbol 
-            name={isBookmarked ? "star.fill" : "star"} 
-            size={20} 
-            color={isBookmarked ? colors.primary : colors.textSecondary} 
-          />
-        </TouchableOpacity>
       </View>
 
       {/* ─── WebView Stack (Multi-Tab) ─── */}
@@ -337,35 +320,50 @@ export default function NavigatorScreen() {
           >
             {tab.url ? (
               Platform.OS === 'web' ? (
-                <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center', padding: Spacing.xl, backgroundColor: colors.background }}>
-                  <View style={{ maxWidth: 460, width: '100%', padding: Spacing.xl, borderRadius: BorderRadius.xl, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.cardBorder, alignItems: 'center', gap: 16 }}>
-                    <View style={{ width: 64, height: 64, borderRadius: 32, backgroundColor: colors.primary + '15', justifyContent: 'center', alignItems: 'center' }}>
-                      <IconSymbol name="globe" size={32} color={colors.primary} />
+                <View style={[styles.webFallbackWrap, { backgroundColor: surface.canvas }]}>
+                  <View
+                    style={[
+                      styles.webFallbackCard,
+                      {
+                        backgroundColor: surface.block,
+                        borderColor: surface.borderStrong,
+                        shadowColor: surface.cardSlab,
+                      },
+                    ]}>
+                    <View style={styles.webFallbackBody}>
+                      <IconSymbol name="globe" size={32} color={MatureTones.mineral.highlight} />
+                      <Text style={[styles.webFallbackTitle, { color: surface.ink }]}>
+                        External Reader Link
+                      </Text>
+                      <Text style={[styles.webFallbackUrl, { color: surface.inkMuted }]} numberOfLines={2}>
+                        {tab.url}
+                      </Text>
                     </View>
-                    <Text style={{ fontSize: 18, fontWeight: '800', color: colors.text, textAlign: 'center' }}>
-                      External Reader Link
-                    </Text>
-                    <Text style={{ fontSize: 13, color: colors.textSecondary, textAlign: 'center', lineHeight: 20 }} numberOfLines={2}>
-                      {tab.url}
-                    </Text>
-                    <TouchableOpacity
-                      style={{ width: '100%', paddingVertical: 14, borderRadius: BorderRadius.lg, backgroundColor: colors.primary, alignItems: 'center', flexDirection: 'row', justifyContent: 'center', gap: 8 }}
-                      onPress={() => Linking.openURL(tab.url)}>
-                      <IconSymbol name="arrow.up.right" size={16} color="#FFF" />
-                      <Text style={{ color: '#FFF', fontWeight: '700', fontSize: 15 }}>Open in New Browser Tab</Text>
-                    </TouchableOpacity>
-                    <TouchableOpacity
-                      style={{ paddingVertical: 8 }}
-                      onPress={() => updateTab(tab.id, { url: '' })}>
-                      <Text style={{ color: colors.textSecondary, fontWeight: '600', fontSize: 13 }}>Back to Speed Dial</Text>
-                    </TouchableOpacity>
+                    <View style={[styles.webFallbackFooter, { borderTopColor: surface.borderStrong }]}>
+                      <TouchableOpacity
+                        style={[
+                          styles.webFallbackBtn,
+                          { borderRightWidth: 1.5, borderRightColor: surface.borderStrong, backgroundColor: surface.blockRecessed },
+                        ]}
+                        onPress={() => updateTab(tab.id, { url: '' })}>
+                        <Text style={[styles.webFallbackBtnText, { color: surface.ink }]}>Speed Dial</Text>
+                      </TouchableOpacity>
+                      <TouchableOpacity
+                        style={[styles.webFallbackBtn, { backgroundColor: MatureTones.mineral.base }]}
+                        onPress={() => Linking.openURL(tab.url)}>
+                        <IconSymbol name="arrow.up.right" size={14} color={MatureTones.mineral.text} />
+                        <Text style={[styles.webFallbackBtnText, { color: MatureTones.mineral.text }]}>
+                          Open Tab
+                        </Text>
+                      </TouchableOpacity>
+                    </View>
                   </View>
                 </View>
               ) : (
                 <WebView
                   ref={el => { webViewRefs.current[tab.id] = el; }}
                   source={{ uri: tab.url }}
-                  style={{ flex: 1, backgroundColor: colors.background }}
+                  style={{ flex: 1, backgroundColor: surface.canvas }}
                   onNavigationStateChange={(s) => {
                     if (tab.id === activeTabId) {
                         updateTab(tab.id, { 
@@ -393,98 +391,108 @@ export default function NavigatorScreen() {
                 />
               )
             ) : (
-                /* Speed Dial View */
-                <View style={styles.homeContent}>
-                <View style={styles.homeHero}>
-                  <View style={styles.homeHeroRow}>
-                    <TouchableOpacity 
-                        onPressIn={() => coreScale.value = withSpring(0.9)}
-                        onPressOut={() => coreScale.value = withSpring(1)}
-                        onPress={() => setIsAdBlockEnabled(!isAdBlockEnabled)}
-                        style={styles.shieldCoreAnchor}
-                        activeOpacity={1}>
-                        
-                        <Animated.View style={[
-                            styles.shieldAura, 
-                            { backgroundColor: colors.primary },
-                            auraStyle
-                        ]} />
-
-                        <Animated.View style={[
-                            styles.shieldCore,
-                            { 
-                                backgroundColor: isAdBlockEnabled ? colors.primary : colors.surfaceElevated,
-                                borderColor: isAdBlockEnabled ? colors.primaryLight + '50' : colors.border
-                            },
-                            coreAnimatedStyle
-                        ]}>
-                            <IconSymbol 
-                                name={isAdBlockEnabled ? "shield.fill" : "shield"} 
-                                size={32} 
-                                color={isAdBlockEnabled ? '#FFF' : colors.textSecondary} 
-                            />
-                        </Animated.View>
-                    </TouchableOpacity>
-
+              /* Soft-Brutalist Speed Dial View */
+              <View style={styles.homeContent}>
+                <View
+                  style={[
+                    styles.heroCard,
+                    {
+                      backgroundColor: surface.block,
+                      borderColor: surface.borderStrong,
+                      shadowColor: surface.cardSlab,
+                    },
+                  ]}>
+                  <View style={styles.heroTopBand}>
                     <View style={styles.heroTextContainer}>
-                         <Text style={[styles.homeTitle, { color: colors.text }]}>Safe Navigator</Text>
-                         <View style={[styles.shieldStatusBadge, { backgroundColor: isAdBlockEnabled ? colors.success + '20' : colors.border + '40' }]}>
-                            <Text style={[styles.shieldStatusText, { color: isAdBlockEnabled ? colors.success : colors.textSecondary }]}>
-                                {isAdBlockEnabled ? 'ACTIVE' : 'DORMANT'}
-                            </Text>
-                        </View>
+                      <Text style={[styles.homeTitle, { color: surface.ink }]}>Safe Navigator</Text>
+                      <Text style={[styles.heroSubtitle, { color: isAdBlockEnabled ? MatureTones.mineral.highlight : surface.inkMuted }]}>
+                        {isAdBlockEnabled ? 'Ad-Shield Active · Blocking trackers' : 'Ad-Shield Dormant · Tap shield to enable'}
+                      </Text>
                     </View>
+
+                    <TouchableOpacity
+                      activeOpacity={0.85}
+                      onPress={() => setIsAdBlockEnabled(!isAdBlockEnabled)}
+                      style={[
+                        styles.heroShieldCell,
+                        {
+                          borderLeftColor: surface.borderStrong,
+                          backgroundColor: isAdBlockEnabled ? MatureTones.mineral.base : surface.blockRecessed,
+                        },
+                      ]}>
+                      <IconSymbol
+                        name={isAdBlockEnabled ? 'shield.fill' : 'shield'}
+                        size={26}
+                        color={isAdBlockEnabled ? MatureTones.mineral.highlight : surface.inkMuted}
+                      />
+                    </TouchableOpacity>
                   </View>
 
-                  {/* Quick Actions Row */}
-                  <View style={styles.quickActionsRow}>
-                    <TouchableOpacity style={styles.quickActionBtn} onPress={() => router.push('/(tabs)/library')}>
-                        <View style={[styles.quickActionIcon, { backgroundColor: colors.surfaceElevated }]}>
-                            <IconSymbol name="book.fill" size={24} color={colors.primary} />
-                        </View>
-                        <Text style={[styles.quickActionLabel, { color: colors.textSecondary }]}>Library</Text>
-                    </TouchableOpacity>
-
-                    <TouchableOpacity style={styles.quickActionBtn} onPress={() => router.push('/(tabs)/social')}>
-                        <View style={[styles.quickActionIcon, { backgroundColor: colors.surfaceElevated }]}>
-                            <IconSymbol name="person.2.fill" size={24} color={colors.primary} />
-                        </View>
-                        <Text style={[styles.quickActionLabel, { color: colors.textSecondary }]}>Social</Text>
-                    </TouchableOpacity>
-
-                    <TouchableOpacity style={styles.quickActionBtn} onPress={() => router.push('/(tabs)/profile')}>
-                        <View style={[styles.quickActionIcon, { backgroundColor: colors.surfaceElevated }]}>
-                            <IconSymbol name="person.crop.circle" size={24} color={colors.primary} />
-                        </View>
-                        <Text style={[styles.quickActionLabel, { color: colors.textSecondary }]}>Profile</Text>
-                    </TouchableOpacity>
+                  {/* Flush Quick Navigation Band */}
+                  <View style={[styles.quickActionsBand, { borderTopColor: surface.borderStrong }]}>
+                    {(
+                      [
+                        { label: 'Library', icon: 'books.vertical.fill' as const, route: '/(tabs)/library' },
+                        { label: 'Explore', icon: 'magnifyingglass' as const, route: '/(tabs)/explore' },
+                        { label: 'Profile', icon: 'person.crop.circle' as const, route: '/(tabs)/profile' },
+                      ] as const
+                    ).map((q, idx) => (
+                      <TouchableOpacity
+                        key={q.label}
+                        activeOpacity={0.85}
+                        onPress={() => router.push(q.route as any)}
+                        style={[
+                          styles.quickActionCell,
+                          idx < 2 && { borderRightWidth: 1.5, borderRightColor: surface.borderStrong },
+                        ]}>
+                        <IconSymbol name={q.icon} size={18} color={MatureTones.mineral.highlight} />
+                        <Text style={[styles.quickActionLabel, { color: surface.ink }]}>{q.label}</Text>
+                      </TouchableOpacity>
+                    ))}
                   </View>
                 </View>
 
                 <View style={styles.bookmarkSection}>
-                    <FlatList
-                        data={bookmarks}
-                        keyExtractor={item => item._id}
-                        numColumns={4}
-                        columnWrapperStyle={styles.bookmarkRow}
-                        renderItem={({ item }) => (
-                        <TouchableOpacity style={styles.bookmarkItem} onPress={() => navigateTo(item.url)} activeOpacity={0.7}>
-                            <View style={[styles.bookmarkIconContainer, { backgroundColor: colors.surfaceElevated, borderColor: colors.cardBorder }]}>
-                                <Text style={[styles.bookmarkInitial, { color: colors.primary }]}>{item.title.charAt(0).toUpperCase()}</Text>
-                            </View>
-                            <Text style={[styles.bookmarkTitle, { color: colors.text }]} numberOfLines={1}>{item.title}</Text>
-                        </TouchableOpacity>
-                        )}
-                        ListHeaderComponent={<Text style={[styles.sectionTitle, { color: colors.textSecondary }]}>SPEED DIAL</Text>}
-                    />
+                  <FlatList
+                    data={bookmarks}
+                    keyExtractor={item => item._id}
+                    numColumns={4}
+                    columnWrapperStyle={styles.bookmarkRow}
+                    renderItem={({ item }) => (
+                      <TouchableOpacity
+                        style={styles.bookmarkItem}
+                        onPress={() => navigateTo(item.url)}
+                        activeOpacity={0.8}>
+                        <View
+                          style={[
+                            styles.bookmarkIconContainer,
+                            {
+                              backgroundColor: surface.block,
+                              borderColor: surface.borderStrong,
+                              shadowColor: surface.cardSlab,
+                            },
+                          ]}>
+                          <Text style={[styles.bookmarkInitial, { color: MatureTones.mineral.highlight }]}>
+                            {item.title.charAt(0).toUpperCase()}
+                          </Text>
+                        </View>
+                        <Text style={[styles.bookmarkTitle, { color: surface.ink }]} numberOfLines={1}>
+                          {item.title}
+                        </Text>
+                      </TouchableOpacity>
+                    )}
+                    ListHeaderComponent={
+                      <Text style={[styles.sectionTitle, { color: surface.inkMuted }]}>SPEED DIAL</Text>
+                    }
+                  />
                 </View>
               </View>
             )}
             
             {/* Progress bar per tab */}
             {tab.isLoading && tab.url && tab.id === activeTabId && (
-              <View style={[styles.progressBarContainer, { backgroundColor: colors.border }]}>
-                <View style={[styles.progressBar, { width: `${tab.progress * 100}%`, backgroundColor: colors.primary }]} />
+              <View style={[styles.progressBarContainer, { backgroundColor: surface.border }]}>
+                <View style={[styles.progressBar, { width: `${tab.progress * 100}%`, backgroundColor: MatureTones.mineral.highlight }]} />
               </View>
             )}
           </View>
@@ -493,99 +501,167 @@ export default function NavigatorScreen() {
 
       {/* ─── Tab Manager Modal ─── */}
       <Modal visible={showTabManager} transparent animationType="none">
-        <BlurView intensity={20} tint={colorScheme === 'dark' ? 'dark' : 'light'} style={StyleSheet.absoluteFill}>
+        <View style={styles.modalBackdrop}>
           <SafeAreaView style={styles.tabManagerOverlay}>
-            <Animated.View entering={SlideInDown} exiting={SlideOutDown} style={[styles.tabManagerContainer, { backgroundColor: colors.surface }]}>
-              <View style={styles.tabManagerHeader}>
-                <Text style={[styles.tabManagerTitle, { color: colors.text }]}>Tabs ({tabs.length}/5)</Text>
-                <TouchableOpacity onPress={() => setShowTabManager(false)}>
-                  <IconSymbol name="xmark" size={24} color={colors.text} />
+            <Animated.View
+              entering={SlideInDown}
+              exiting={SlideOutDown}
+              style={[
+                styles.tabManagerContainer,
+                { backgroundColor: surface.canvas, borderColor: surface.borderStrong },
+              ]}>
+              <View style={[styles.tabManagerHeader, { borderBottomColor: surface.borderStrong }]}>
+                <Text style={[styles.tabManagerTitle, { color: surface.ink }]}>
+                  Tabs ({tabs.length}/{MAX_TABS})
+                </Text>
+                <TouchableOpacity onPress={() => setShowTabManager(false)} hitSlop={8}>
+                  <IconSymbol name="xmark" size={22} color={surface.ink} />
                 </TouchableOpacity>
               </View>
 
               <ScrollView contentContainerStyle={styles.tabGrid}>
-                {tabs.map((tab) => (
-                  <TouchableOpacity 
-                    key={tab.id} 
-                    style={[styles.tabCard, { borderColor: tab.id === activeTabId ? colors.primary : colors.border }]}
-                    onPress={() => { setActiveTabId(tab.id); setShowTabManager(false); }}>
-                    <View style={[styles.tabCardHeader, { backgroundColor: colors.surfaceElevated }]}>
-                        <Text style={[styles.tabCardTitle, { color: colors.text }]} numberOfLines={1}>{tab.title}</Text>
-                        <TouchableOpacity onPress={() => closeTab(tab.id)}>
-                            <IconSymbol name="xmark.circle.fill" size={16} color={colors.textSecondary} />
+                {tabs.map((tab) => {
+                  const isCurrent = tab.id === activeTabId;
+                  return (
+                    <TouchableOpacity
+                      key={tab.id}
+                      style={[
+                        styles.tabCard,
+                        {
+                          backgroundColor: surface.block,
+                          borderColor: isCurrent ? MatureTones.mineral.highlight : surface.borderStrong,
+                          shadowColor: surface.cardSlab,
+                        },
+                      ]}
+                      onPress={() => { setActiveTabId(tab.id); setShowTabManager(false); }}>
+                      <View
+                        style={[
+                          styles.tabCardHeader,
+                          {
+                            backgroundColor: isCurrent ? MatureTones.mineral.base : surface.deckBlock,
+                            borderBottomColor: surface.borderStrong,
+                          },
+                        ]}>
+                        <Text
+                          style={[
+                            styles.tabCardTitle,
+                            { color: isCurrent ? MatureTones.mineral.text : surface.ink },
+                          ]}
+                          numberOfLines={1}>
+                          {tab.title}
+                        </Text>
+                        <TouchableOpacity onPress={() => closeTab(tab.id)} hitSlop={6}>
+                          <IconSymbol
+                            name="xmark.circle.fill"
+                            size={16}
+                            color={isCurrent ? MatureTones.mineral.text : surface.inkMuted}
+                          />
                         </TouchableOpacity>
-                    </View>
-                    <View style={[styles.tabCardPreview, { backgroundColor: colors.background }]}>
-                        <IconSymbol name="globe" size={32} color={colors.textSecondary} />
-                        <Text style={[styles.tabCardUrl, { color: colors.textSecondary }]} numberOfLines={1}>{tab.url || 'Speed Dial'}</Text>
-                    </View>
-                  </TouchableOpacity>
-                ))}
+                      </View>
+                      <View style={styles.tabCardPreview}>
+                        <IconSymbol name="globe" size={28} color={surface.inkMuted} />
+                        <Text style={[styles.tabCardUrl, { color: surface.inkMuted }]} numberOfLines={1}>
+                          {tab.url || 'Speed Dial'}
+                        </Text>
+                      </View>
+                    </TouchableOpacity>
+                  );
+                })}
                 
                 {tabs.length < MAX_TABS && (
-                    <TouchableOpacity style={[styles.newTabCard, { borderColor: colors.border }]} onPress={() => createTab()}>
-                        <IconSymbol name="plus" size={32} color={colors.primary} />
-                        <Text style={[styles.newTabText, { color: colors.primary }]}>New Tab</Text>
-                    </TouchableOpacity>
+                  <TouchableOpacity
+                    style={[styles.newTabCard, { borderColor: surface.borderStrong, backgroundColor: surface.blockRecessed }]}
+                    onPress={() => createTab()}>
+                    <IconSymbol name="plus" size={28} color={MatureTones.mineral.highlight} />
+                    <Text style={[styles.newTabText, { color: surface.ink }]}>New Tab</Text>
+                  </TouchableOpacity>
                 )}
               </ScrollView>
             </Animated.View>
           </SafeAreaView>
-        </BlurView>
+        </View>
       </Modal>
 
       {/* ─── Pop-up Confirmation Modal ─── */}
       <Modal visible={!!popupRequest} transparent animationType="fade">
         <View style={styles.popupOverlay}>
-            <View style={[styles.popupDialog, { backgroundColor: colors.surface }]}>
-                <View style={styles.popupHeader}>
-                    <IconSymbol name="exclamationmark.shield.fill" size={24} color={colors.primary} />
-                    <Text style={[styles.popupTitle, { color: colors.text }]}>Pop-up Blocked</Text>
-                </View>
-                <Text style={[styles.popupText, { color: colors.textSecondary }]}>
-                    The website <Text style={{ fontWeight: '700', color: colors.text }}>{popupRequest?.origin}</Text> is trying to open a new tab.
+          <View
+            style={[
+              styles.popupDialog,
+              {
+                backgroundColor: surface.block,
+                borderColor: surface.borderStrong,
+                shadowColor: surface.cardSlab,
+              },
+            ]}>
+            <View style={styles.popupBody}>
+              <View style={styles.popupHeader}>
+                <IconSymbol name="exclamationmark.shield.fill" size={22} color={MatureTones.umber.highlight} />
+                <Text style={[styles.popupTitle, { color: surface.ink }]}>Pop-up Blocked</Text>
+              </View>
+              <Text style={[styles.popupText, { color: surface.inkMuted }]}>
+                The website <Text style={{ fontWeight: '800', color: surface.ink }}>{popupRequest?.origin}</Text> is trying to open a new tab.
+              </Text>
+              <View style={[styles.urlBox, { backgroundColor: surface.blockRecessed, borderColor: surface.border }]}>
+                <Text style={[styles.urlText, { color: surface.inkMuted }]} numberOfLines={1}>{popupRequest?.url}</Text>
+              </View>
+              <TouchableOpacity style={styles.popupBlockAll} onPress={() => handleBlockDomain(popupRequest!.origin)}>
+                <Text style={[styles.popupBlockAllText, { color: MatureTones.crimson.highlight }]}>
+                  Always Block for this Site
                 </Text>
-                <View style={[styles.urlBox, { backgroundColor: colors.background }]}>
-                    <Text style={[styles.urlText, { color: colors.textSecondary }]} numberOfLines={1}>{popupRequest?.url}</Text>
-                </View>
-                
-                <View style={styles.popupActions}>
-                    <TouchableOpacity style={[styles.popupBtn, { backgroundColor: colors.primary }]} onPress={() => { createTab(popupRequest!.url); setPopupRequest(null); }}>
-                        <Text style={styles.popupBtnText}>Allow Once</Text>
-                    </TouchableOpacity>
-                    <TouchableOpacity style={[styles.popupBtn, { backgroundColor: colors.surfaceElevated }]} onPress={() => setPopupRequest(null)}>
-                        <Text style={[styles.popupBtnText, { color: colors.text }]}>Deny</Text>
-                    </TouchableOpacity>
-                    <TouchableOpacity style={styles.popupBlockAll} onPress={() => handleBlockDomain(popupRequest!.origin)}>
-                        <Text style={[styles.popupBlockAllText, { color: colors.textSecondary }]}>Always Block for this Site</Text>
-                    </TouchableOpacity>
-                </View>
+              </TouchableOpacity>
             </View>
+
+            <View style={[styles.popupActionsBand, { borderTopColor: surface.borderStrong }]}>
+              <TouchableOpacity
+                style={[styles.popupBtnCell, { borderRightWidth: 1.5, borderRightColor: surface.borderStrong, backgroundColor: surface.blockRecessed }]}
+                onPress={() => setPopupRequest(null)}>
+                <Text style={[styles.popupBtnText, { color: surface.ink }]}>Deny</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.popupBtnCell, { backgroundColor: MatureTones.mineral.base }]}
+                onPress={() => { createTab(popupRequest!.url); setPopupRequest(null); }}>
+                <Text style={[styles.popupBtnText, { color: MatureTones.mineral.text }]}>Allow Once</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
         </View>
       </Modal>
 
-      {/* ─── Footer Controls ─── */}
-      <View style={[styles.footer, { backgroundColor: colors.surface, borderTopColor: colors.border }]}>
-        <TouchableOpacity disabled={!activeTab.canGoBack} onPress={() => webViewRefs.current[activeTabId]?.goBack()} style={[styles.footerBtn, !activeTab.canGoBack && { opacity: 0.3 }]}>
-          <IconSymbol name="chevron.left" size={22} color={colors.text} />
+      {/* ─── Flush Soft-Brutalist Footer Controls ─── */}
+      <View style={[styles.footer, { backgroundColor: surface.deckBlock, borderTopColor: surface.borderStrong }]}>
+        <TouchableOpacity
+          disabled={!activeTab.canGoBack}
+          onPress={() => webViewRefs.current[activeTabId]?.goBack()}
+          style={[styles.footerCell, { borderRightColor: surface.borderStrong }, !activeTab.canGoBack && { opacity: 0.35 }]}>
+          <IconSymbol name="chevron.left" size={20} color={surface.ink} />
         </TouchableOpacity>
 
-        <TouchableOpacity onPress={() => setShowTabManager(true)} style={styles.footerTabBtn}>
-           <View style={[styles.tabCountBox, { borderColor: colors.text }]}>
-                <Text style={[styles.tabCountText, { color: colors.text }]}>{tabs.length}</Text>
-           </View>
+        <TouchableOpacity
+          onPress={() => setShowTabManager(true)}
+          style={[styles.footerCell, { borderRightColor: surface.borderStrong }]}>
+          <View style={[styles.tabCountBox, { borderColor: surface.ink }]}>
+            <Text style={[styles.tabCountText, { color: surface.ink }]}>{tabs.length}</Text>
+          </View>
         </TouchableOpacity>
 
-        <TouchableOpacity onPress={() => updateTab(activeTabId, { url: '' })} style={[styles.footerHomeBtn, { backgroundColor: colors.primary }]}>
-            <IconSymbol name="house.fill" size={20} color="#FFF" />
+        <TouchableOpacity
+          onPress={() => updateTab(activeTabId, { url: '' })}
+          style={[styles.footerCell, { borderRightColor: surface.borderStrong, backgroundColor: MatureTones.mineral.base }]}>
+          <IconSymbol name="house.fill" size={19} color={MatureTones.mineral.highlight} />
         </TouchableOpacity>
 
-        <TouchableOpacity onPress={() => webViewRefs.current[activeTabId]?.reload()} style={styles.footerBtn}>
-          <IconSymbol name="arrow.clockwise" size={20} color={colors.text} />
+        <TouchableOpacity
+          onPress={() => webViewRefs.current[activeTabId]?.reload()}
+          style={[styles.footerCell, { borderRightColor: surface.borderStrong }]}>
+          <IconSymbol name="arrow.clockwise" size={19} color={surface.ink} />
         </TouchableOpacity>
 
-        <TouchableOpacity onPress={() => webViewRefs.current[activeTabId]?.goForward()} disabled={!activeTab.canGoForward} style={[styles.footerBtn, !activeTab.canGoForward && { opacity: 0.3 }]}>
-          <IconSymbol name="chevron.right" size={22} color={colors.text} />
+        <TouchableOpacity
+          onPress={() => webViewRefs.current[activeTabId]?.goForward()}
+          disabled={!activeTab.canGoForward}
+          style={[styles.footerCellLast, !activeTab.canGoForward && { opacity: 0.35 }]}>
+          <IconSymbol name="chevron.right" size={20} color={surface.ink} />
         </TouchableOpacity>
       </View>
     </SafeAreaView>
@@ -594,123 +670,229 @@ export default function NavigatorScreen() {
 
 const styles = StyleSheet.create({
   container: { flex: 1 },
-  header: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: Spacing.md, paddingVertical: Spacing.sm, gap: 10 },
-  iconBtn: { width: 36, height: 36, borderRadius: 18, justifyContent: 'center', alignItems: 'center' },
-  shieldToggle: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    justifyContent: 'center',
-    alignItems: 'center',
+  headerWrap: {
+    paddingHorizontal: Spacing.md,
+    paddingTop: 6,
+    paddingBottom: 8,
   },
-  urlBarContainer: { flex: 1, flexDirection: 'row', alignItems: 'center', height: 42, borderRadius: BorderRadius.full, paddingHorizontal: 16, borderWidth: 1 },
-  urlInput: { flex: 1, fontSize: 13, height: '100%', fontWeight: '500' },
-  progressBarContainer: { height: 2, width: '100%', position: 'absolute', top: 0 },
-  progressBar: { height: '100%' },
-  homeContent: { flex: 1, padding: Spacing.xl },
-  homeHero: { alignItems: 'center', marginBottom: Spacing.xl },
-  homeHeroRow: { flexDirection: 'row', alignItems: 'center', gap: 20, width: '100%', marginBottom: Spacing.xl },
-  heroTextContainer: { flex: 1 },
-  homeTitle: { fontSize: 26, fontWeight: '800', letterSpacing: -0.5, marginBottom: 4 },
-  shieldText: { fontSize: 11, fontWeight: '800', textTransform: 'uppercase' },
-  shieldCoreAnchor: {
-    width: 80,
-    height: 80,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  shieldAura: {
-    position: 'absolute',
-    width: 80,
-    height: 80,
-    borderRadius: 40,
-    filter: Platform.OS === 'ios' ? 'blur(15px)' : undefined,
-  },
-  shieldCore: {
-    width: 76,
-    height: 76,
-    borderRadius: 38,
-    justifyContent: 'center',
-    alignItems: 'center',
-    borderWidth: 2,
-    ...Shadows.md,
-  },
-  shieldStatusBadge: {
-    alignSelf: 'flex-start',
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: BorderRadius.full,
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.05)',
-    marginTop: 4,
-  },
-  shieldStatusText: {
-    fontSize: 9,
-    fontWeight: '900',
-    letterSpacing: 0.5,
-  },
-  quickActionsRow: {
+  brutalHeaderBox: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
-    width: '100%',
-    paddingVertical: Spacing.lg,
-    borderTopWidth: 1,
-    borderBottomWidth: 1,
-    borderColor: 'rgba(148, 163, 184, 0.08)',
-    marginBottom: Spacing.xl,
+    alignItems: 'stretch',
+    height: 46,
+    borderRadius: 14,
+    borderWidth: 1.5,
+    overflow: 'hidden',
+    shadowOffset: { width: 2, height: 3 },
+    shadowOpacity: 1,
+    shadowRadius: 0,
+    elevation: 3,
   },
-  quickActionBtn: {
+  headerActionCell: {
+    width: 44,
+    borderRightWidth: 1.5,
     alignItems: 'center',
-    gap: 8,
-    width: (SCREEN_WIDTH - Spacing.xl * 2) / 3,
-  },
-  quickActionIcon: {
-    width: 54,
-    height: 54,
-    borderRadius: 18,
     justifyContent: 'center',
+  },
+  headerActionCellRight: {
+    width: 44,
+    borderLeftWidth: 1.5,
     alignItems: 'center',
-    ...Shadows.sm,
+    justifyContent: 'center',
+  },
+  urlBarCell: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 10,
+    gap: 8,
+  },
+  urlInput: { flex: 1, fontSize: 13, height: '100%', fontWeight: '600' },
+  progressBarContainer: { height: 2.5, width: '100%', position: 'absolute', top: 0 },
+  progressBar: { height: '100%' },
+
+  // ─── Speed Dial Home ───
+  homeContent: { flex: 1, padding: Spacing.md, gap: 18 },
+  heroCard: {
+    borderRadius: 16,
+    borderWidth: 1.5,
+    overflow: 'hidden',
+    shadowOffset: { width: 3, height: 4 },
+    shadowOpacity: 1,
+    shadowRadius: 0,
+    elevation: 4,
+  },
+  heroTopBand: {
+    flexDirection: 'row',
+    alignItems: 'stretch',
+  },
+  heroTextContainer: {
+    flex: 1,
+    paddingHorizontal: 16,
+    paddingVertical: 16,
+    justifyContent: 'center',
+    gap: 4,
+  },
+  homeTitle: { fontSize: 22, fontWeight: '900', letterSpacing: -0.4 },
+  heroSubtitle: { fontSize: 11.5, fontWeight: '700' },
+  heroShieldCell: {
+    width: 76,
+    borderLeftWidth: 1.5,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  quickActionsBand: {
+    flexDirection: 'row',
+    borderTopWidth: 1.5,
+  },
+  quickActionCell: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 7,
+    paddingVertical: 12,
   },
   quickActionLabel: {
-    fontSize: 11,
-    fontWeight: '700',
+    fontSize: 12,
+    fontWeight: '800',
   },
-  sectionTitle: { fontSize: 10, fontWeight: '800', letterSpacing: 1.5, marginBottom: Spacing.lg, opacity: 0.6 },
+  sectionTitle: { fontSize: 10, fontWeight: '900', letterSpacing: 1.2, marginBottom: 12 },
   bookmarkSection: { flex: 1 },
-  bookmarkRow: { justifyContent: 'flex-start', gap: (SCREEN_WIDTH - Spacing.xl * 2 - 60 * 4) / 3, marginBottom: Spacing.xl },
-  bookmarkItem: { width: 60, alignItems: 'center', gap: 8 },
-  bookmarkIconContainer: { width: 60, height: 60, borderRadius: 16, justifyContent: 'center', alignItems: 'center', borderWidth: 1, ...Shadows.sm },
-  bookmarkInitial: { fontSize: 22, fontWeight: '800' },
-  bookmarkTitle: { fontSize: 11, fontWeight: '600', textAlign: 'center' },
-  footer: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', height: 64, borderTopWidth: 1, paddingHorizontal: Spacing.xl, paddingBottom: Platform.OS === 'ios' ? 10 : 0 },
-  footerBtn: { padding: 10 },
-  footerTabBtn: { padding: 10, justifyContent: 'center', alignItems: 'center' },
+  bookmarkRow: { justifyContent: 'flex-start', gap: (SCREEN_WIDTH - Spacing.md * 2 - 64 * 4) / 3, marginBottom: 16 },
+  bookmarkItem: { width: 64, alignItems: 'center', gap: 6 },
+  bookmarkIconContainer: {
+    width: 60,
+    height: 60,
+    borderRadius: 14,
+    justifyContent: 'center',
+    alignItems: 'center',
+    borderWidth: 1.5,
+    shadowOffset: { width: 2, height: 2 },
+    shadowOpacity: 1,
+    shadowRadius: 0,
+    elevation: 2,
+  },
+  bookmarkInitial: { fontSize: 22, fontWeight: '900' },
+  bookmarkTitle: { fontSize: 11, fontWeight: '700', textAlign: 'center' },
+
+  // ─── Web Fallback ───
+  webFallbackWrap: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: Spacing.xl },
+  webFallbackCard: {
+    maxWidth: 440,
+    width: '100%',
+    borderRadius: 16,
+    borderWidth: 1.5,
+    overflow: 'hidden',
+    shadowOffset: { width: 3, height: 4 },
+    shadowOpacity: 1,
+    shadowRadius: 0,
+    elevation: 4,
+  },
+  webFallbackBody: { padding: Spacing.xl, alignItems: 'center', gap: 10 },
+  webFallbackTitle: { fontSize: 18, fontWeight: '900', textAlign: 'center' },
+  webFallbackUrl: { fontSize: 12.5, textAlign: 'center', lineHeight: 18 },
+  webFallbackFooter: { flexDirection: 'row', borderTopWidth: 1.5 },
+  webFallbackBtn: { flex: 1, height: 46, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 },
+  webFallbackBtnText: { fontSize: 13, fontWeight: '800' },
+
+  // ─── Flush Footer ───
+  footer: {
+    flexDirection: 'row',
+    alignItems: 'stretch',
+    height: 54,
+    borderTopWidth: 1.5,
+  },
+  footerCell: {
+    flex: 1,
+    borderRightWidth: 1.5,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  footerCellLast: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   tabCountBox: { width: 20, height: 20, borderWidth: 1.5, borderRadius: 4, justifyContent: 'center', alignItems: 'center' },
-  tabCountText: { fontSize: 10, fontWeight: '800' },
-  footerHomeBtn: { width: 44, height: 44, borderRadius: 22, justifyContent: 'center', alignItems: 'center', marginTop: -10, ...Shadows.md },
+  tabCountText: { fontSize: 10, fontWeight: '900' },
+
+  // ─── Tab Manager Modal ───
+  modalBackdrop: { flex: 1, backgroundColor: 'rgba(10, 8, 14, 0.72)' },
   tabManagerOverlay: { flex: 1, justifyContent: 'flex-end' },
-  tabManagerContainer: { height: SCREEN_HEIGHT * 0.85, borderTopLeftRadius: 32, borderTopRightRadius: 32, padding: Spacing.xl, ...Shadows.lg },
-  tabManagerHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: Spacing.xl },
-  tabManagerTitle: { fontSize: 20, fontWeight: '800' },
-  tabGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 16, paddingBottom: 40 },
-  tabCard: { width: (SCREEN_WIDTH - 64) / 2, height: 220, borderRadius: 16, borderWidth: 2, overflow: 'hidden' },
-  tabCardHeader: { height: 36, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 10 },
-  tabCardTitle: { fontSize: 12, fontWeight: '700', flex: 1, marginRight: 8 },
-  tabCardPreview: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: 10 },
-  tabCardUrl: { fontSize: 10, marginTop: 8, textAlign: 'center' },
-  newTabCard: { width: (SCREEN_WIDTH - 64) / 2, height: 220, borderRadius: 16, borderWidth: 2, borderStyle: 'dashed', justifyContent: 'center', alignItems: 'center' },
-  newTabText: { fontSize: 14, fontWeight: '700', marginTop: 10 },
-  popupOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.6)', justifyContent: 'center', alignItems: 'center', padding: Spacing.xl },
-  popupDialog: { width: '100%', borderRadius: 24, padding: Spacing.xl, ...Shadows.lg },
-  popupHeader: { flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: Spacing.lg },
-  popupTitle: { fontSize: 20, fontWeight: '800' },
-  popupText: { fontSize: 14, lineHeight: 20, marginBottom: Spacing.md },
-  urlBox: { padding: 12, borderRadius: 12, marginBottom: Spacing.xl },
-  urlText: { fontSize: 12, fontStyle: 'italic' },
-  popupActions: { gap: 12 },
-  popupBtn: { height: 52, borderRadius: BorderRadius.lg, justifyContent: 'center', alignItems: 'center' },
-  popupBtnText: { color: '#FFF', fontSize: 15, fontWeight: '700' },
-  popupBlockAll: { marginTop: 8, alignItems: 'center' },
-  popupBlockAllText: { fontSize: 12, fontWeight: '600', textDecorationLine: 'underline' },
+  tabManagerContainer: {
+    height: SCREEN_HEIGHT * 0.84,
+    borderTopLeftRadius: 20,
+    borderTopRightRadius: 20,
+    borderWidth: 1.5,
+    borderBottomWidth: 0,
+    overflow: 'hidden',
+  },
+  tabManagerHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingHorizontal: Spacing.lg,
+    paddingVertical: 14,
+    borderBottomWidth: 1.5,
+  },
+  tabManagerTitle: { fontSize: 18, fontWeight: '900' },
+  tabGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 14, padding: Spacing.lg, paddingBottom: 40 },
+  tabCard: {
+    width: (SCREEN_WIDTH - Spacing.lg * 2 - 14) / 2,
+    height: 200,
+    borderRadius: 14,
+    borderWidth: 1.5,
+    overflow: 'hidden',
+    shadowOffset: { width: 2, height: 3 },
+    shadowOpacity: 1,
+    shadowRadius: 0,
+    elevation: 3,
+  },
+  tabCardHeader: {
+    height: 36,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 10,
+    borderBottomWidth: 1.5,
+  },
+  tabCardTitle: { fontSize: 11.5, fontWeight: '800', flex: 1, marginRight: 6 },
+  tabCardPreview: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: 12 },
+  tabCardUrl: { fontSize: 10, marginTop: 8, textAlign: 'center', fontWeight: '600' },
+  newTabCard: {
+    width: (SCREEN_WIDTH - Spacing.lg * 2 - 14) / 2,
+    height: 200,
+    borderRadius: 14,
+    borderWidth: 1.5,
+    borderStyle: 'dashed',
+    justifyContent: 'center',
+    alignItems: 'center',
+    gap: 8,
+  },
+  newTabText: { fontSize: 13, fontWeight: '800' },
+
+  // ─── Pop-up Modal ───
+  popupOverlay: { flex: 1, backgroundColor: 'rgba(10, 8, 14, 0.72)', justifyContent: 'center', alignItems: 'center', padding: Spacing.xl },
+  popupDialog: {
+    width: '100%',
+    maxWidth: 400,
+    borderRadius: 16,
+    borderWidth: 1.5,
+    overflow: 'hidden',
+    shadowOffset: { width: 3, height: 4 },
+    shadowOpacity: 1,
+    shadowRadius: 0,
+    elevation: 5,
+  },
+  popupBody: { padding: Spacing.lg, gap: 10 },
+  popupHeader: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  popupTitle: { fontSize: 18, fontWeight: '900' },
+  popupText: { fontSize: 13.5, lineHeight: 19 },
+  urlBox: { padding: 10, borderRadius: 8, borderWidth: 1 },
+  urlText: { fontSize: 11.5, fontWeight: '600' },
+  popupBlockAll: { alignSelf: 'flex-start', paddingTop: 2 },
+  popupBlockAllText: { fontSize: 12, fontWeight: '800', textDecorationLine: 'underline' },
+  popupActionsBand: { flexDirection: 'row', borderTopWidth: 1.5 },
+  popupBtnCell: { flex: 1, height: 46, justifyContent: 'center', alignItems: 'center' },
+  popupBtnText: { fontSize: 14, fontWeight: '800' },
 });
