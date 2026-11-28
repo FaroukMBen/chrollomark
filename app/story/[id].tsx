@@ -17,14 +17,12 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { IconSymbol } from '@/components/ui/icon-symbol';
 import { ConfirmModal } from '@/components/ui/confirm-modal';
-import { BorderRadius, Colors, Shadows, Spacing, StatusColors } from '@/constants/theme';
+import { Bento, BorderRadius, Colors, MatureTones, Shadows, Spacing, StatusColors } from '@/constants/theme';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import { api } from '@/services/api';
 import { useAuth } from '@/store/AuthContext';
 import { useSocket } from '@/store/SocketContext';
 import { useToast } from '@/store/ToastContext';
-import { BlurView } from 'expo-blur';
-import { LinearGradient } from 'expo-linear-gradient';
 import Animated, {
   FadeInDown,
   FadeOutUp,
@@ -55,6 +53,7 @@ export default function StoryDetailScreen() {
   const { user } = useAuth();
   const colorScheme = useColorScheme();
   const colors = Colors[colorScheme ?? 'dark'];
+  const surface = Bento[colorScheme ?? 'dark'];
   const router = useRouter();
   const { showToast } = useToast();
   const { socket } = useSocket();
@@ -76,6 +75,17 @@ export default function StoryDetailScreen() {
   const [editingReviewId, setEditingReviewId] = useState<string | null>(null);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [reviewToDelete, setReviewToDelete] = useState<string | null>(null);
+  const [reviewSort, setReviewSort] = useState<'helpful' | 'newest' | 'highest'>('helpful');
+  const [reviewStarFilter, setReviewStarFilter] = useState<number | null>(null);
+  const [expandedReviewIds, setExpandedReviewIds] = useState<Set<string>>(new Set());
+  const [isSubmittingReview, setIsSubmittingReview] = useState(false);
+  const [replyingToReviewId, setReplyingToReviewId] = useState<string | null>(null);
+  const [replyText, setReplyText] = useState('');
+  const [isSubmittingReply, setIsSubmittingReply] = useState(false);
+  const [expandedThreads, setExpandedThreads] = useState<Set<string>>(new Set());
+  const [visibleRepliesMap, setVisibleRepliesMap] = useState<Record<string, number>>({});
+  const [visibleReviewsCount, setVisibleReviewsCount] = useState(5);
+  const [failedAvatars, setFailedAvatars] = useState<Set<string>>(new Set());
   const [isRecommended, setIsRecommended] = useState(false);
   const [isEditingProgress, setIsEditingProgress] = useState(false);
   const [editChapter, setEditChapter] = useState('');
@@ -727,24 +737,29 @@ export default function StoryDetailScreen() {
   };
 
   const handleSubmitReview = async () => {
+    if (isSubmittingReview) return;
     try {
       if (reviewRating === 0) {
         showToast({ message: 'Please select a rating', type: 'error' });
         return;
       }
+      setIsSubmittingReview(true);
+      const wasEditing = !!editingReviewId;
       await api.createReview({
         storyId: story?._id || id,
         rating: reviewRating,
-        text: reviewText,
+        text: reviewText.trim(),
       });
       setShowReviewForm(false);
       setReviewText('');
       setReviewRating(5);
       setEditingReviewId(null);
       await loadData();
-      showToast({ message: editingReviewId ? 'Review updated' : 'Review submitted', type: 'success' });
+      showToast({ message: wasEditing ? 'Review updated' : 'Review submitted', type: 'success' });
     } catch (error: any) {
       showToast({ message: error.message, type: 'error' });
+    } finally {
+      setIsSubmittingReview(false);
     }
   };
 
@@ -771,7 +786,96 @@ export default function StoryDetailScreen() {
   const handleLikeReview = async (reviewId: string) => {
     try {
       const updatedReview = await api.likeReview(reviewId);
-      setReviews(prev => prev.map(r => r._id === reviewId ? updatedReview : r));
+      setReviews(prev =>
+        prev.map(r =>
+          r._id === reviewId
+            ? { ...updatedReview, user: typeof updatedReview.user === 'object' ? updatedReview.user : r.user }
+            : r
+        )
+      );
+    } catch (error: any) {
+      showToast({ message: 'Action failed', type: 'error' });
+    }
+  };
+
+  const handleDislikeReview = async (reviewId: string) => {
+    try {
+      const updatedReview = await api.dislikeReview(reviewId);
+      setReviews(prev =>
+        prev.map(r =>
+          r._id === reviewId
+            ? { ...updatedReview, user: typeof updatedReview.user === 'object' ? updatedReview.user : r.user }
+            : r
+        )
+      );
+    } catch (error: any) {
+      showToast({ message: 'Action failed', type: 'error' });
+    }
+  };
+
+  const handleReplySubmit = async (reviewId: string) => {
+    const trimmed = replyText.trim();
+    if (!trimmed || isSubmittingReply) return;
+    try {
+      setIsSubmittingReply(true);
+      const updatedReview = await api.replyToReview(reviewId, trimmed);
+      setReviews(prev =>
+        prev.map(r =>
+          r._id === reviewId
+            ? { ...updatedReview, user: typeof updatedReview.user === 'object' ? updatedReview.user : r.user }
+            : r
+        )
+      );
+      setReplyText('');
+      setReplyingToReviewId(null);
+      setExpandedThreads(prev => new Set(prev).add(reviewId));
+    } catch (error: any) {
+      showToast({ message: error.message || 'Reply failed', type: 'error' });
+    } finally {
+      setIsSubmittingReply(false);
+    }
+  };
+
+  const handleDeleteReply = async (reviewId: string, replyId: string) => {
+    try {
+      const updatedReview = await api.deleteReviewReply(reviewId, replyId);
+      setReviews(prev =>
+        prev.map(r =>
+          r._id === reviewId
+            ? { ...updatedReview, user: typeof updatedReview.user === 'object' ? updatedReview.user : r.user }
+            : r
+        )
+      );
+    } catch (error: any) {
+      showToast({ message: error.message || 'Delete failed', type: 'error' });
+    }
+  };
+
+  const handleLikeReply = async (reviewId: string, replyId: string) => {
+    try {
+      const updatedReview = await api.likeReviewReply(reviewId, replyId);
+      setReviews(prev =>
+        prev.map(r =>
+          r._id === reviewId
+            ? { ...updatedReview, user: typeof updatedReview.user === 'object' ? updatedReview.user : r.user }
+            : r
+        )
+      );
+    } catch (error: any) {
+      showToast({ message: 'Action failed', type: 'error' });
+    }
+  };
+
+  const handleDislikeReply = async (reviewId: string, replyId: string) => {
+    try {
+      const updatedReview = await api.dislikeReviewReply(reviewId, replyId);
+      setReviews(prev =>
+        prev.map(r =>
+          r._id === reviewId
+            ? { ...updatedReview, user: typeof updatedReview.user === 'object' ? updatedReview.user : r.user }
+            : r
+        )
+      );
     } catch (error: any) {
       showToast({ message: 'Action failed', type: 'error' });
     }
@@ -967,8 +1071,8 @@ export default function StoryDetailScreen() {
 
   if (isLoading) {
     return (
-      <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]}>
-        <ActivityIndicator size="large" color={colors.primary} style={{ marginTop: 100 }} />
+      <SafeAreaView style={[styles.container, { backgroundColor: surface.canvas }]}>
+        <ActivityIndicator size="large" color={MatureTones.mineral.highlight} style={{ marginTop: 100 }} />
       </SafeAreaView>
     );
   }
@@ -980,201 +1084,215 @@ export default function StoryDetailScreen() {
     : 'Ongoing';
 
   return (
-    <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]}>
+    <SafeAreaView edges={['top', 'left', 'right']} style={[styles.container, { backgroundColor: surface.canvas }]}>
       <KeyboardAvoidingView
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         style={{ flex: 1 }}
       >
+        {/* ─── Soft-Brutalist Flush Header ─── */}
+        <View style={styles.topHeaderWrap}>
+          <View
+            style={[
+              styles.brutalTopBar,
+              {
+                backgroundColor: surface.deckBlock,
+                borderColor: surface.borderStrong,
+                shadowColor: surface.cardSlab,
+              },
+            ]}>
+            <TouchableOpacity
+              style={[styles.topBarIconCell, { borderRightColor: surface.borderStrong }]}
+              onPress={() => router.back()}>
+              <IconSymbol name="arrow.left" size={18} color={surface.ink} />
+            </TouchableOpacity>
+
+            <View style={styles.topBarCenter}>
+              <View style={[styles.statusDotSmall, { backgroundColor: StatusColors[statusLabel] || MatureTones.mineral.highlight }]} />
+              <Text style={[styles.topBarEyebrow, { color: surface.inkMuted }]} numberOfLines={1}>
+                {(story.type || 'MANGA').toUpperCase()} · {statusLabel.toUpperCase()}
+                {story.year ? ` · ${story.year}` : ''}
+              </Text>
+            </View>
+
+            <TouchableOpacity
+              style={[styles.topBarIconCellRight, { borderLeftColor: surface.borderStrong }]}
+              onPress={() => setShowManageModal(true)}>
+              <IconSymbol name="ellipsis" size={18} color={surface.ink} />
+            </TouchableOpacity>
+          </View>
+        </View>
+
         <ScrollView
           showsVerticalScrollIndicator={false}
           contentContainerStyle={styles.scrollContent}
           keyboardShouldPersistTaps="handled"
         >
-          {/* New Immersive Background */}
-          <View style={styles.immersiveHeader}>
-            <Image
-              source={{ uri: api.resolveImageUrl(story.coverImage) }}
-              style={StyleSheet.absoluteFill}
-              contentFit="cover"
-              blurRadius={50}
-            />
-            <LinearGradient
-              colors={['transparent', colors.background]}
-              style={StyleSheet.absoluteFill}
-            />
-          </View>
-
-          <View style={styles.floatingHeader}>
-            <TouchableOpacity style={[styles.headerCircleBtn, { backgroundColor: colors.surface + '80' }]} onPress={() => router.back()}>
-              <IconSymbol name="arrow.left" size={20} color={colors.text} />
-            </TouchableOpacity>
-            <TouchableOpacity
-              style={[styles.headerCircleBtn, { backgroundColor: colors.surface + '80' }]}
-              onPress={() => setShowManageModal(true)}>
-              <IconSymbol name="ellipsis" size={20} color={colors.text} />
-            </TouchableOpacity>
-          </View>
-
-          {/* Main Info Section */}
-          <View style={styles.heroLayout}>
-            <View style={styles.coverContainer}>
-              {story.coverImage ? (
-                <Image source={{ uri: api.resolveImageUrl(story.coverImage) }} style={styles.mainCover} contentFit="cover" />
-              ) : (
-                <View style={[styles.mainCover, { backgroundColor: colors.surfaceElevated, justifyContent: 'center', alignItems: 'center' }]}>
-                  <IconSymbol name="book.fill" size={64} color={colors.textSecondary} />
-                </View>
-              )}
-            </View>
-
-            <View style={styles.mainMeta}>
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                <Text style={[styles.mainTitle, { color: colors.text, flexShrink: 1 }]}>{story.title}</Text>
-                {progress?.isPrivate && (
-                  <View style={{ backgroundColor: colors.accent + '20', padding: 4, borderRadius: 6 }}>
-                    <IconSymbol name="lock.fill" size={14} color={colors.accent} />
-                  </View>
-                )}
-              </View>
-              <Text style={[styles.mainAuthor, { color: colors.textSecondary }]}>{story.author || 'Unknown Author'}</Text>
-
-              <View style={styles.statsPillRow}>
-                <View style={[styles.pill, { backgroundColor: colors.primary + '15' }]}>
-                  <Text style={[styles.pillText, { color: colors.primary }]}>{story.type?.toUpperCase() || 'MANGA'}</Text>
-                </View>
-                <View style={[styles.pill, { backgroundColor: (StatusColors[statusLabel] || colors.primary) + '15' }]}>
-                  <Text style={[styles.pillText, { color: StatusColors[statusLabel] || colors.primary }]}>{statusLabel.toUpperCase()}</Text>
-                </View>
-                {story.year && (
-                  <View style={[styles.pill, { backgroundColor: colors.surfaceElevated }]}>
-                    <Text style={[styles.pillText, { color: colors.textSecondary }]}>{story.year}</Text>
+          {/* ─── Unified Soft-Brutalist Hero Card ─── */}
+          <View
+            style={[
+              styles.brutalHeroCard,
+              {
+                backgroundColor: surface.block,
+                borderColor: surface.borderStrong,
+                shadowColor: surface.cardSlab,
+              },
+            ]}>
+            <View style={styles.heroTopSection}>
+              <View style={[styles.coverFrame, { borderColor: surface.borderStrong, backgroundColor: surface.blockElevated }]}>
+                {story.coverImage ? (
+                  <Image source={{ uri: api.resolveImageUrl(story.coverImage) }} style={styles.mainCover} contentFit="cover" />
+                ) : (
+                  <View style={styles.coverFallback}>
+                    <IconSymbol name="book.fill" size={36} color={surface.inkDim} />
                   </View>
                 )}
               </View>
 
-              {story.genres && story.genres.length > 0 && (
-                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 12, justifyContent: 'center' }}>
-                  {story.genres.map((g: string) => (
-                    <View key={g} style={{ paddingHorizontal: 10, paddingVertical: 4, borderRadius: 8, backgroundColor: colors.surfaceElevated, borderWidth: 1, borderColor: colors.border }}>
-                      <Text style={{ fontSize: 10, fontWeight: '800', color: colors.textSecondary, letterSpacing: 0.5 }}>{g.toUpperCase()}</Text>
-                    </View>
-                  ))}
+              <View style={styles.heroMetaCol}>
+                <View style={styles.heroTitleRow}>
+                  <Text style={[styles.mainTitle, { color: surface.ink }]} numberOfLines={3}>
+                    {story.title}
+                  </Text>
+                  {progress?.isPrivate && (
+                    <IconSymbol name="lock.fill" size={14} color={MatureTones.umber.highlight} />
+                  )}
                 </View>
-              )}
-            </View>
-          </View>
 
-          {/* Action Row - Clean and Direct */}
-          <View style={styles.heroActionsFull}>
-            <View style={styles.mainActionRow}>
+                <Text style={[styles.mainAuthor, { color: surface.inkMuted }]} numberOfLines={1}>
+                  {story.author || 'Unknown Author'}
+                </Text>
+
+                {story.genres && story.genres.length > 0 && (
+                  <Text style={[styles.heroGenresLine, { color: surface.inkDim }]} numberOfLines={2}>
+                    {story.genres.slice(0, 4).join(' · ')}
+                  </Text>
+                )}
+              </View>
+            </View>
+
+            {/* Flush Action Band */}
+            <View style={[styles.heroActionBand, { borderTopColor: surface.borderStrong }]}>
               <TouchableOpacity
                 style={[
-                  styles.premiumAddBtn,
-                  { backgroundColor: progress ? colors.surfaceElevated : colors.primary }
+                  styles.heroPrimaryCell,
+                  {
+                    backgroundColor: progress ? MatureTones.mineral.base : MatureTones.terracotta.accent,
+                  },
                 ]}
                 onPress={() => handleAddToLibrary(false)}
                 disabled={!!progress}>
                 <IconSymbol
-                  name={progress ? "checkmark.circle.fill" : "plus"}
-                  size={20}
-                  color={progress ? colors.success : "#FFF"}
+                  name={progress ? 'checkmark.circle.fill' : 'plus'}
+                  size={16}
+                  color={progress ? MatureTones.mineral.text : MatureTones.terracotta.text}
                 />
-                <Text style={[styles.premiumAddBtnText, { color: progress ? colors.success : "#FFF" }]}>
+                <Text
+                  style={[
+                    styles.heroPrimaryCellText,
+                    { color: progress ? MatureTones.mineral.text : MatureTones.terracotta.text },
+                  ]}>
                   {progress ? 'In Library' : 'Add to Library'}
                 </Text>
               </TouchableOpacity>
 
               <TouchableOpacity
-                style={[styles.premiumIconBtn, { borderColor: colors.border }]}
+                style={[
+                  styles.heroIconCell,
+                  {
+                    borderLeftColor: surface.borderStrong,
+                    backgroundColor: progress?.isFavorite ? MatureTones.crimson.base : surface.blockRecessed,
+                  },
+                ]}
                 onPress={handleToggleFavorite}>
                 <IconSymbol
-                  name={progress?.isFavorite ? "heart.fill" : "heart"}
-                  size={20}
-                  color={progress?.isFavorite ? colors.error : colors.textSecondary}
+                  name={progress?.isFavorite ? 'heart.fill' : 'heart'}
+                  size={18}
+                  color={progress?.isFavorite ? MatureTones.crimson.highlight : surface.inkMuted}
                 />
               </TouchableOpacity>
 
               {progress && (
                 <TouchableOpacity
                   style={[
-                    styles.premiumIconBtn,
+                    styles.heroIconCell,
                     {
-                      borderColor: progress.isPrivate ? colors.accent + '40' : colors.border,
-                      backgroundColor: progress.isPrivate ? colors.accent + '10' : 'transparent'
-                    }
+                      borderLeftColor: surface.borderStrong,
+                      backgroundColor: progress.isPrivate ? MatureTones.umber.base : surface.blockRecessed,
+                    },
                   ]}
                   onPress={handleTogglePrivacy}>
                   <IconSymbol
-                    name={progress.isPrivate ? "eye.slash.fill" : "eye.fill"}
-                    size={20}
-                    color={progress.isPrivate ? colors.accent : colors.textSecondary}
+                    name={progress.isPrivate ? 'eye.slash.fill' : 'eye.fill'}
+                    size={18}
+                    color={progress.isPrivate ? MatureTones.umber.highlight : surface.inkMuted}
                   />
                 </TouchableOpacity>
               )}
 
               <AnimatedTouchableOpacity
                 style={[
-                  styles.premiumIconBtn,
-                  animToggleButtonStyle
+                  styles.heroIconCell,
+                  { borderLeftColor: surface.borderStrong },
+                  animToggleButtonStyle,
                 ]}
                 onPress={() => setShowCollPicker(!showCollPicker)}>
                 <IconSymbol
                   name="square.grid.2x2.fill"
-                  size={20}
-                  color={showCollPicker ? "#FFF" : colors.textSecondary}
+                  size={18}
+                  color={showCollPicker ? '#FFF' : surface.inkMuted}
                 />
               </AnimatedTouchableOpacity>
             </View>
 
             {!progress && (
               <TouchableOpacity
-                style={[styles.ghostPrivateBtn, { borderColor: colors.accent + '30' }]}
+                style={[
+                  styles.incognitoBand,
+                  {
+                    borderTopColor: surface.borderStrong,
+                    backgroundColor: surface.blockRecessed,
+                  },
+                ]}
                 onPress={() => handleAddToLibrary(true)}>
-                <IconSymbol name="eye.slash.fill" size={16} color={colors.accent} />
-                <Text style={[styles.ghostPrivateBtnText, { color: colors.accent }]}>
+                <IconSymbol name="eye.slash.fill" size={14} color={MatureTones.umber.highlight} />
+                <Text style={[styles.incognitoBandText, { color: surface.ink }]}>
                   Add Privately (Incognito)
                 </Text>
               </TouchableOpacity>
             )}
           </View>
 
-          {/* Integrated Collection Picker Drawer - 2x2 Grid */}
+          {/* Integrated Collection Picker Drawer */}
           {showCollPicker && (
-            <View style={{ marginBottom: Spacing.xl, paddingHorizontal: Spacing.lg }}>
-              <View style={{
-                backgroundColor: colors.surface,
-                padding: 16,
-                borderRadius: 24,
-                borderWidth: 1,
-                borderColor: colors.border,
-                ...Shadows.md
-              }}>
-                <View style={{ marginBottom: 12, flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                  <IconSymbol name="square.grid.2x2.fill" size={14} color={colors.textSecondary} />
-                  <Text style={{ fontSize: 11, fontWeight: '900', color: colors.textSecondary, letterSpacing: 1 }}>MANAGE COLLECTIONS</Text>
+            <View style={styles.section}>
+              <View
+                style={[
+                  styles.brutalCard,
+                  {
+                    backgroundColor: surface.block,
+                    borderColor: surface.borderStrong,
+                    shadowColor: surface.cardSlab,
+                  },
+                ]}>
+                <View style={[styles.drawerHeader, { borderBottomColor: surface.borderStrong }]}>
+                  <IconSymbol name="square.grid.2x2.fill" size={14} color={surface.inkMuted} />
+                  <Text style={[styles.drawerHeaderTitle, { color: surface.inkMuted }]}>
+                    MANAGE COLLECTIONS
+                  </Text>
                 </View>
 
-                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10, justifyContent: 'space-between' }}>
-                  {/* Slot 1: Add New */}
+                <View style={styles.collGridWrap}>
                   <TouchableOpacity
-                    style={{
-                      width: '48%',
-                      height: 100,
-                      borderRadius: 20,
-                      borderWidth: 2,
-                      borderStyle: 'dashed',
-                      borderColor: colors.border,
-                      justifyContent: 'center',
-                      alignItems: 'center',
-                      backgroundColor: colors.surfaceElevated + '30',
-                      gap: 6
-                    }}
+                    style={[
+                      styles.collTile,
+                      styles.collTileDashed,
+                      { borderColor: surface.borderStrong, backgroundColor: surface.blockRecessed },
+                    ]}
                     onPress={() => router.push('/collection/create' as any)}>
-                    <IconSymbol name="plus" size={20} color={colors.primary} />
-                    <Text style={{ fontSize: 11, fontWeight: '800', color: colors.primary }}>NEW LIST</Text>
+                    <IconSymbol name="plus" size={20} color={MatureTones.mineral.highlight} />
+                    <Text style={[styles.collTileName, { color: surface.ink }]}>New List</Text>
                   </TouchableOpacity>
 
-                  {/* Slots 2-4: Collections or See More */}
                   {(() => {
                     const visibleColls = collections.slice(0, collections.length > 3 ? 2 : 3);
                     const showSeeMore = collections.length > 3;
@@ -1186,46 +1304,38 @@ export default function StoryDetailScreen() {
                           return (
                             <TouchableOpacity
                               key={coll._id}
-                              style={{
-                                width: '48%',
-                                height: 100,
-                                borderRadius: 20,
-                                backgroundColor: colors.surfaceElevated,
-                                borderWidth: 1.5,
-                                borderColor: isAlreadyIn ? coll.color : colors.border,
-                                padding: 12,
-                                justifyContent: 'center',
-                                alignItems: 'center',
-                                ...Shadows.sm
-                              }}
+                              style={[
+                                styles.collTile,
+                                {
+                                  backgroundColor: surface.blockElevated,
+                                  borderColor: isAlreadyIn ? (coll.color || MatureTones.mineral.highlight) : surface.borderStrong,
+                                },
+                              ]}
                               onPress={() => handleAddToCollection(coll._id)}>
-                              <View style={{ width: 32, height: 32, borderRadius: 10, backgroundColor: coll.color + '15', justifyContent: 'center', alignItems: 'center', marginBottom: 8 }}>
-                                <IconSymbol name={isAlreadyIn ? "checkmark.circle.fill" : "folder.fill"} size={16} color={coll.color || colors.primary} />
-                              </View>
-                              <Text style={{ fontSize: 12, fontWeight: '800', color: colors.text, textAlign: 'center' }} numberOfLines={1}>{coll.name}</Text>
-                              <Text style={{ fontSize: 9, fontWeight: '700', color: colors.textSecondary, marginTop: 2 }}>{coll.stories?.length || 0} ITEMS</Text>
+                              <IconSymbol
+                                name={isAlreadyIn ? 'checkmark.circle.fill' : 'folder.fill'}
+                                size={20}
+                                color={coll.color || MatureTones.mineral.highlight}
+                              />
+                              <Text style={[styles.collTileName, { color: surface.ink }]} numberOfLines={1}>
+                                {coll.name}
+                              </Text>
+                              <Text style={[styles.collTileCount, { color: surface.inkMuted }]}>
+                                {coll.stories?.length || 0} items
+                              </Text>
                             </TouchableOpacity>
                           );
                         })}
 
                         {showSeeMore && (
                           <TouchableOpacity
-                            style={{
-                              width: '48%',
-                              height: 100,
-                              borderRadius: 20,
-                              backgroundColor: colors.surface,
-                              borderWidth: 1.5,
-                              borderColor: colors.border,
-                              justifyContent: 'center',
-                              alignItems: 'center',
-                              gap: 6
-                            }}
+                            style={[
+                              styles.collTile,
+                              { backgroundColor: surface.blockRecessed, borderColor: surface.borderStrong },
+                            ]}
                             onPress={() => setShowFullCollModal(true)}>
-                            <View style={{ width: 32, height: 32, borderRadius: 10, backgroundColor: colors.surfaceElevated, justifyContent: 'center', alignItems: 'center' }}>
-                              <IconSymbol name="ellipsis" size={20} color={colors.textSecondary} />
-                            </View>
-                            <Text style={{ fontSize: 11, fontWeight: '800', color: colors.textSecondary }}>SEE ALL</Text>
+                            <IconSymbol name="ellipsis" size={20} color={surface.inkMuted} />
+                            <Text style={[styles.collTileName, { color: surface.inkMuted }]}>See All</Text>
                           </TouchableOpacity>
                         )}
                       </>
@@ -1236,286 +1346,342 @@ export default function StoryDetailScreen() {
             </View>
           )}
 
-          <View style={[styles.section, { marginTop: -Spacing.sm }]}>
-            <View style={[styles.voteGroupResponsive, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+          {/* ─── Flush Vote & Recommend Bar ─── */}
+          <View style={styles.section}>
+            <View
+              style={[
+                styles.voteGroupBar,
+                {
+                  backgroundColor: surface.block,
+                  borderColor: surface.borderStrong,
+                  shadowColor: surface.cardSlab,
+                },
+              ]}>
               <TouchableOpacity
-                style={[styles.voteBtn, story.likes?.includes(user?._id) && { backgroundColor: colors.success + '10' }]}
+                style={[
+                  styles.voteBtn,
+                  story.likes?.includes(user?._id) && { backgroundColor: MatureTones.mineral.base },
+                ]}
                 onPress={handleLike}>
                 <IconSymbol
-                  name={story.likes?.includes(user?._id) ? "hand.thumbsup.fill" : "hand.thumbsup"}
-                  size={16}
-                  color={story.likes?.includes(user?._id) ? colors.success : colors.textSecondary}
+                  name={story.likes?.includes(user?._id) ? 'hand.thumbsup.fill' : 'hand.thumbsup'}
+                  size={15}
+                  color={story.likes?.includes(user?._id) ? MatureTones.mineral.highlight : surface.inkMuted}
                 />
-                <Text style={[styles.voteText, { color: story.likes?.includes(user?._id) ? colors.success : colors.textSecondary }]}>
+                <Text
+                  style={[
+                    styles.voteText,
+                    { color: story.likes?.includes(user?._id) ? MatureTones.mineral.text : surface.inkMuted },
+                  ]}>
                   {story.likes?.length || 0}
                 </Text>
               </TouchableOpacity>
 
-              <View style={[styles.voteDivider, { backgroundColor: colors.border }]} />
-
               <TouchableOpacity
-                style={[styles.voteBtn, story.dislikes?.includes(user?._id) && { backgroundColor: colors.error + '10' }]}
+                style={[
+                  styles.voteBtn,
+                  { borderLeftWidth: 1.5, borderLeftColor: surface.borderStrong },
+                  story.dislikes?.includes(user?._id) && { backgroundColor: MatureTones.crimson.base },
+                ]}
                 onPress={handleDislike}>
                 <IconSymbol
-                  name={story.dislikes?.includes(user?._id) ? "hand.thumbsdown.fill" : "hand.thumbsdown"}
-                  size={16}
-                  color={story.dislikes?.includes(user?._id) ? colors.error : colors.textSecondary}
+                  name={story.dislikes?.includes(user?._id) ? 'hand.thumbsdown.fill' : 'hand.thumbsdown'}
+                  size={15}
+                  color={story.dislikes?.includes(user?._id) ? MatureTones.crimson.highlight : surface.inkMuted}
                 />
-                <Text style={[styles.voteText, { color: story.dislikes?.includes(user?._id) ? colors.error : colors.textSecondary }]}>
+                <Text
+                  style={[
+                    styles.voteText,
+                    { color: story.dislikes?.includes(user?._id) ? MatureTones.crimson.text : surface.inkMuted },
+                  ]}>
                   {story.dislikes?.length || 0}
                 </Text>
               </TouchableOpacity>
-            </View>
-          </View>
 
-          {!isMangaDex && (
-            <View style={[styles.section, { paddingHorizontal: Spacing.lg }]}>
-              <TouchableOpacity
-                style={[styles.recommendActionBtn, { borderColor: isRecommended ? colors.accent : colors.border }]}
-                onPress={confirmRecommend}>
-                <IconSymbol
-                  name={isRecommended ? "star.fill" : "star"}
-                  size={16}
-                  color={isRecommended ? colors.accent : colors.textSecondary}
-                />
-                <Text style={[styles.recommendActionText, { color: isRecommended ? colors.accent : colors.textSecondary }]}>
-                  {isRecommended ? 'Recommended' : 'Recommend to Friends'}
-                </Text>
-              </TouchableOpacity>
-
-              {showRecoInput && (
-                <View style={[styles.recoInputContainer, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-                  <TextInput
-                    style={[styles.recoTextInput, { color: colors.text }]}
-                    placeholder="Add a message (optional)..."
-                    placeholderTextColor={colors.textSecondary}
-                    value={recoMessage}
-                    onChangeText={setRecoMessage}
-                    multiline
+              {!isMangaDex && (
+                <TouchableOpacity
+                  style={[
+                    styles.voteBtn,
+                    { flex: 1.4, borderLeftWidth: 1.5, borderLeftColor: surface.borderStrong },
+                    isRecommended && { backgroundColor: MatureTones.umber.base },
+                  ]}
+                  onPress={confirmRecommend}>
+                  <IconSymbol
+                    name={isRecommended ? 'star.fill' : 'star'}
+                    size={15}
+                    color={isRecommended ? MatureTones.umber.highlight : surface.inkMuted}
                   />
-                  <View style={styles.recoActionRow}>
-                    <TouchableOpacity
-                      style={[styles.recoCancelBtn, { borderColor: colors.border }]}
-                      onPress={() => setShowRecoInput(false)}>
-                      <Text style={{ color: colors.textSecondary, fontWeight: '600' }}>Cancel</Text>
-                    </TouchableOpacity>
-                    <TouchableOpacity
-                      style={[styles.recoConfirmBtn, { backgroundColor: colors.accent }]}
-                      onPress={() => handleRecommend()}>
-                      <Text style={{ color: '#FFF', fontWeight: '700' }}>Confirm</Text>
-                    </TouchableOpacity>
-                  </View>
-                </View>
+                  <Text
+                    style={[
+                      styles.voteText,
+                      { color: isRecommended ? MatureTones.umber.text : surface.ink },
+                    ]}>
+                    {isRecommended ? 'Recommended' : 'Recommend'}
+                  </Text>
+                </TouchableOpacity>
               )}
             </View>
-          )}
+
+            {!isMangaDex && showRecoInput && (
+              <View
+                style={[
+                  styles.recoInputContainer,
+                  { backgroundColor: surface.block, borderColor: surface.borderStrong },
+                ]}>
+                <TextInput
+                  style={[styles.recoTextInput, { color: surface.ink }]}
+                  placeholder="Add a message (optional)..."
+                  placeholderTextColor={surface.inkMuted}
+                  value={recoMessage}
+                  onChangeText={setRecoMessage}
+                  multiline
+                />
+                <View style={styles.recoActionRow}>
+                  <TouchableOpacity
+                    style={[styles.recoCancelBtn, { borderColor: surface.borderStrong }]}
+                    onPress={() => setShowRecoInput(false)}>
+                    <Text style={{ color: surface.inkMuted, fontWeight: '700' }}>Cancel</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    style={[styles.recoConfirmBtn, { backgroundColor: MatureTones.umber.accent }]}
+                    onPress={() => handleRecommend()}>
+                    <Text style={{ color: MatureTones.umber.text, fontWeight: '800' }}>Confirm</Text>
+                  </TouchableOpacity>
+                </View>
+              </View>
+            )}
+          </View>
 
           {/* Friends' Progress Section */}
           {!isMangaDex && friendsProgress.length > 0 && (
             <View style={styles.section}>
-              <View style={styles.sectionHeader}>
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                  <IconSymbol name="person.2.fill" size={18} color={colors.text} />
-                  <Text style={[styles.sectionTitle, { color: colors.text }]}>Friends Progress</Text>
-                </View>
-              </View>
+              <Text style={[styles.sectionEyebrow, { color: surface.inkMuted }]}>FRIENDS PROGRESS</Text>
 
               <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.friendsProgressScroll}>
                 {friendsProgress.map((fp) => {
                   return (
-                    <View key={fp._id} style={[styles.friendProgressCard, { backgroundColor: colors.surface, borderColor: colors.cardBorder }]}>
+                    <TouchableOpacity
+                      key={fp._id}
+                      activeOpacity={0.85}
+                      onPress={() => fp.user?._id && router.push(`/user/${fp.user._id}` as any)}
+                      style={[
+                        styles.friendProgressCard,
+                        { backgroundColor: surface.block, borderColor: surface.borderStrong },
+                      ]}>
                       {fp.user?.avatar ? (
                         <Image source={{ uri: api.resolveImageUrl(fp.user.avatar) }} style={styles.friendAvatar} contentFit="cover" />
                       ) : (
-                        <View style={[styles.friendAvatar, { backgroundColor: colors.primary + '15' }]}>
-                          <Text style={[styles.avatarLetter, { color: colors.primary, fontSize: 14 }]}>
-                            {fp.user?.username?.[0]?.toUpperCase()}
+                        <View style={[styles.friendAvatar, { backgroundColor: MatureTones.mineral.base }]}>
+                          <Text style={[styles.avatarLetter, { color: MatureTones.mineral.text, fontSize: 13 }]}>
+                            {fp.user?.username?.[0]?.toUpperCase() || '?'}
                           </Text>
                         </View>
                       )}
                       <View style={styles.friendMeta}>
-                        <Text style={[styles.friendName, { color: colors.text }]} numberOfLines={1}>
-                          {fp.user?.username}
+                        <Text style={[styles.friendName, { color: surface.ink }]} numberOfLines={1}>
+                          {fp.user?.username || 'Reader'}
                         </Text>
-                        <View style={styles.friendSubMeta}>
-                          <Text style={[styles.friendProgressText, { color: colors.primary }]}>
-                            {story?.type === 'Anime' ? `S${fp.currentSeason} E${fp.currentChapter}` : `${unitLabel[0]}. ${fp.currentChapter}`}
-                          </Text>
-                        </View>
+                        <Text style={[styles.friendProgressText, { color: MatureTones.mineral.highlight }]}>
+                          {story?.type === 'Anime' ? `S${fp.currentSeason} E${fp.currentChapter}` : `${unitLabel[0]}. ${fp.currentChapter}`}
+                        </Text>
                       </View>
-                    </View>
+                    </TouchableOpacity>
                   );
                 })}
               </ScrollView>
             </View>
           )}
 
-          {/* Friends' Progress Section moved down */}
-
           {/* Description */}
           {story.description ? (
             <View style={styles.section}>
-              <Text style={[styles.sectionTitle, { color: colors.text }]}>Description</Text>
-              <Text style={[styles.descriptionText, { color: colors.textSecondary }]}>
-                {story.description}
-              </Text>
+              <Text style={[styles.sectionEyebrow, { color: surface.inkMuted }]}>SYNOPSIS</Text>
+              <View
+                style={[
+                  styles.descriptionCard,
+                  { backgroundColor: surface.block, borderColor: surface.borderStrong },
+                ]}>
+                <Text style={[styles.descriptionText, { color: surface.inkMuted }]}>
+                  {story.description}
+                </Text>
+              </View>
             </View>
           ) : null}
 
           {/* Reading Progress Dashboard */}
           {!isMangaDex && (
             <View style={styles.section}>
-              <View style={styles.sectionHeader}>
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                  <IconSymbol name="book.fill" size={18} color={colors.text} />
-                  <Text style={[styles.sectionTitle, { color: colors.text }]}>My Progress</Text>
-                </View>
-              </View>
+              <Text style={[styles.sectionEyebrow, { color: surface.inkMuted }]}>MY PROGRESS</Text>
 
               {!progress ? (
-                <View style={[styles.emptyBox, { backgroundColor: colors.surfaceElevated + '50' }]}>
-                  <Text style={[styles.noReviews, { color: colors.textSecondary }]}>Add to library to track your progress</Text>
+                <View style={[styles.emptyBox, { backgroundColor: surface.block, borderColor: surface.borderStrong }]}>
+                  <Text style={[styles.noReviews, { color: surface.inkMuted }]}>Add to library to track your progress</Text>
                 </View>
               ) : (
-                <View style={[styles.managementCard, { backgroundColor: colors.surface, borderColor: colors.cardBorder }]}>
-                  {/* Top Bar: Status & Edit Toggle */}
-                  <View style={styles.cardHeader}>
+                <View
+                  style={[
+                    styles.managementCard,
+                    {
+                      backgroundColor: surface.block,
+                      borderColor: surface.borderStrong,
+                      shadowColor: surface.cardSlab,
+                    },
+                  ]}>
+                  {/* Top Flush Bar: Status & Edit Toggle */}
+                  <View style={[styles.cardHeader, { borderBottomColor: surface.borderStrong }]}>
                     <TouchableOpacity
-                      style={[styles.statusDropdown, { backgroundColor: colors.surfaceElevated, borderColor: colors.border }]}
+                      style={styles.statusDropdownCell}
                       onPress={() => setShowStatusPicker(!showStatusPicker)}>
-                      <View style={[styles.statusIndicator, { backgroundColor: StatusColors[progress.status] || colors.primary }]} />
-                      <Text style={[styles.currentStatusText, { color: colors.text }]}>{progress.status}</Text>
-                      <IconSymbol name={showStatusPicker ? "chevron.up" : "chevron.down"} size={14} color={colors.textSecondary} />
+                      <View style={[styles.statusIndicator, { backgroundColor: StatusColors[progress.status] || MatureTones.mineral.highlight }]} />
+                      <Text style={[styles.currentStatusText, { color: surface.ink }]}>{progress.status}</Text>
+                      <IconSymbol name={showStatusPicker ? 'chevron.up' : 'chevron.down'} size={14} color={surface.inkMuted} />
                     </TouchableOpacity>
 
                     <TouchableOpacity
-                      style={[styles.miniEditBtn, isEditingProgress && { backgroundColor: colors.primary }]}
+                      style={[
+                        styles.miniEditCell,
+                        { borderLeftColor: surface.borderStrong },
+                        isEditingProgress && { backgroundColor: MatureTones.mineral.base },
+                      ]}
                       onPress={() => setIsEditingProgress(!isEditingProgress)}>
-                      <IconSymbol name={isEditingProgress ? "xmark" : "pencil"} size={14} color={isEditingProgress ? "#FFF" : colors.textSecondary} />
+                      <IconSymbol
+                        name={isEditingProgress ? 'xmark' : 'pencil'}
+                        size={15}
+                        color={isEditingProgress ? MatureTones.mineral.text : surface.inkMuted}
+                      />
                     </TouchableOpacity>
                   </View>
 
                   {showStatusPicker && (
-                    <View style={styles.statusPickerGrid}>
-                      {['Reading', 'Completed', 'Plan to Read', 'On Hold', 'Dropped'].map((s) => (
+                    <View style={[styles.statusPickerGrid, { borderBottomColor: surface.borderStrong }]}>
+                      {['Reading', 'Completed', 'Plan to Read', 'On Hold', 'Dropped'].map((s) => {
+                        const active = progress.status === s;
+                        const sColor = StatusColors[s] || MatureTones.mineral.highlight;
+                        return (
+                          <TouchableOpacity
+                            key={s}
+                            style={[
+                              styles.statusPickerItem,
+                              { borderColor: active ? sColor : surface.border },
+                              active && { backgroundColor: surface.blockElevated },
+                            ]}
+                            onPress={() => { handleStatusChange(s); setShowStatusPicker(false); }}>
+                            <View style={[styles.statusItemSmallDot, { backgroundColor: sColor }]} />
+                            <Text style={[styles.statusPickerText, { color: active ? surface.ink : surface.inkMuted }]}>{s}</Text>
+                          </TouchableOpacity>
+                        );
+                      })}
+                    </View>
+                  )}
+
+                  <View style={styles.counterBody}>
+                    {/* Season Control (Anime only) */}
+                    {story.type === 'Anime' && !isEditingProgress && (
+                      <View style={styles.seasonRow}>
                         <TouchableOpacity
-                          key={s}
-                          style={[
-                            styles.statusPickerItem,
-                            { borderColor: colors.border },
-                            progress.status === s && { backgroundColor: (StatusColors[s] || colors.primary) + '15', borderColor: StatusColors[s] || colors.primary }
-                          ]}
-                          onPress={() => { handleStatusChange(s); setShowStatusPicker(false); }}>
-                          <View style={[styles.statusItemSmallDot, { backgroundColor: StatusColors[s] || colors.primary }]} />
-                          <Text style={[styles.statusPickerText, { color: progress.status === s ? (StatusColors[s] || colors.primary) : colors.textSecondary }]}>{s}</Text>
+                          style={[styles.seasonBtn, { borderColor: surface.borderStrong, backgroundColor: surface.blockRecessed }]}
+                          onPress={handleSeasonDecrement}>
+                          <IconSymbol name="chevron.left" size={14} color={surface.ink} />
                         </TouchableOpacity>
-                      ))}
-                    </View>
-                  )}
-
-                  {/* Elegant Season Control (Anime only) */}
-                  {story.type === 'Anime' && !isEditingProgress && (
-                    <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 16, marginBottom: 12 }}>
-                      <TouchableOpacity
-                        style={{ width: 32, height: 32, borderRadius: 16, backgroundColor: 'rgba(0,0,0,0.03)', justifyContent: 'center', alignItems: 'center' }}
-                        onPress={handleSeasonDecrement}>
-                        <IconSymbol name="chevron.left" size={16} color={colors.textSecondary} />
-                      </TouchableOpacity>
-                      <View style={{ paddingHorizontal: 16, paddingVertical: 6, borderRadius: BorderRadius.full, backgroundColor: colors.primary + '15', borderWidth: 1, borderColor: colors.primary + '30' }}>
-                        <Text style={{ fontSize: 13, fontWeight: '900', color: colors.primary, letterSpacing: 1.5 }}>SEASON {displayedSeason}</Text>
+                        <Text style={[styles.seasonLabel, { color: surface.ink }]}>
+                          SEASON {displayedSeason}
+                        </Text>
+                        <TouchableOpacity
+                          style={[styles.seasonBtn, { borderColor: surface.borderStrong, backgroundColor: surface.blockRecessed }]}
+                          onPress={handleSeasonIncrement}>
+                          <IconSymbol name="chevron.right" size={14} color={surface.ink} />
+                        </TouchableOpacity>
                       </View>
+                    )}
+
+                    <View style={styles.counterSection}>
                       <TouchableOpacity
-                        style={{ width: 32, height: 32, borderRadius: 16, backgroundColor: 'rgba(0,0,0,0.03)', justifyContent: 'center', alignItems: 'center' }}
-                        onPress={handleSeasonIncrement}>
-                        <IconSymbol name="chevron.right" size={16} color={colors.textSecondary} />
+                        style={[styles.stepperBtn, { borderColor: surface.borderStrong, backgroundColor: surface.blockRecessed }]}
+                        onPress={handleDecrement}
+                        onPressIn={() => startHold('down')}
+                        onPressOut={stopHold}>
+                        <IconSymbol name="minus" size={22} color={surface.ink} />
+                      </TouchableOpacity>
+
+                      <View style={styles.chapterCenter}>
+                        {isEditingProgress ? (
+                          <View style={styles.inlineEditWrapper}>
+                            {story.type === 'Anime' && (
+                              <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                                <Text style={[styles.editPrefix, { color: surface.inkMuted }]}>S</Text>
+                                <TextInput style={[styles.centeredChapterInput, { color: MatureTones.mineral.highlight, width: 45 }]} value={editSeason} onChangeText={setEditSeason} keyboardType="numeric" selectTextOnFocus />
+                                <Text style={[styles.editPrefix, { color: surface.inkMuted, marginLeft: 8 }]}>E</Text>
+                              </View>
+                            )}
+                            <TextInput
+                              style={[styles.centeredChapterInput, { color: MatureTones.mineral.highlight }]}
+                              value={editChapter}
+                              onChangeText={setEditChapter}
+                              keyboardType="numeric"
+                              returnKeyType="done"
+                              autoFocus
+                              selectTextOnFocus
+                              onBlur={handleUpdateManualProgress}
+                              onSubmitEditing={handleUpdateManualProgress}
+                            />
+                          </View>
+                        ) : (
+                          <TouchableOpacity activeOpacity={0.7} onPress={() => setIsEditingProgress(true)} style={{ alignItems: 'center' }}>
+                            <Text style={[styles.bigChapterNumber, { color: surface.ink }]}>{displayedChapter}</Text>
+                            <Text style={[styles.counterUnit, { color: surface.inkMuted }]}>{story.type === 'Anime' ? 'EPISODE' : unitLabel.toUpperCase()}</Text>
+                          </TouchableOpacity>
+                        )}
+                      </View>
+
+                      <TouchableOpacity
+                        style={[styles.stepperBtnPrimary, { backgroundColor: MatureTones.mineral.accent, borderColor: surface.borderStrong }]}
+                        onPress={handleIncrement}
+                        onPressIn={() => startHold('up')}
+                        onPressOut={stopHold}>
+                        <IconSymbol name="plus" size={22} color={MatureTones.mineral.text} />
                       </TouchableOpacity>
                     </View>
-                  )}
 
-                  <View style={styles.counterSection}>
-                    <TouchableOpacity
-                      style={[styles.stepperBtn, { borderColor: colors.border }]}
-                      onPress={handleDecrement}
-                      onPressIn={() => startHold('down')}
-                      onPressOut={stopHold}>
-                      <IconSymbol name="minus" size={24} color={colors.text} />
-                    </TouchableOpacity>
-
-                    <View style={styles.chapterCenter}>
-                      {isEditingProgress ? (
-                        <View style={styles.inlineEditWrapper}>
-                          {story.type === 'Anime' && (
-                            <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                              <Text style={[styles.editPrefix, { color: colors.textSecondary }]}>S</Text>
-                              <TextInput style={[styles.centeredChapterInput, { color: colors.primary, width: 45 }]} value={editSeason} onChangeText={setEditSeason} keyboardType="numeric" selectTextOnFocus />
-                              <Text style={[styles.editPrefix, { color: colors.textSecondary, marginLeft: 8 }]}>E</Text>
-                            </View>
-                          )}
-                          <TextInput
-                            style={[styles.centeredChapterInput, { color: colors.primary }]}
-                            value={editChapter}
-                            onChangeText={setEditChapter}
-                            keyboardType="numeric"
-                            returnKeyType="done"
-                            autoFocus
-                            selectTextOnFocus
-                            onBlur={handleUpdateManualProgress}
-                            onSubmitEditing={handleUpdateManualProgress}
-                          />
-                        </View>
-                      ) : (
-                        <TouchableOpacity activeOpacity={0.7} onPress={() => setIsEditingProgress(true)} style={{ alignItems: 'center' }}>
-                          <Text style={[styles.bigChapterNumber, { color: colors.text }]}>{displayedChapter}</Text>
-                          <Text style={[styles.counterUnit, { color: colors.textSecondary }]}>{story.type === 'Anime' ? 'EPISODE' : unitLabel.toUpperCase()}</Text>
-                        </TouchableOpacity>
-                      )}
-                    </View>
-
-                    <TouchableOpacity
-                      style={[styles.stepperBtnPrimary, { backgroundColor: colors.primary }]}
-                      onPress={handleIncrement}
-                      onPressIn={() => startHold('up')}
-                      onPressOut={stopHold}>
-                      <IconSymbol name="plus" size={24} color="#FFF" />
-                    </TouchableOpacity>
+                    {story.totalChapters > 0 && (
+                      <View style={[styles.progressBarBg, { backgroundColor: surface.blockRecessed, borderColor: surface.border }]}>
+                        <View style={[styles.progressBarFill, { backgroundColor: MatureTones.mineral.highlight, width: `${Math.min((displayedChapter / story.totalChapters) * 100, 100)}%` }]} />
+                      </View>
+                    )}
                   </View>
 
-                  {story.totalChapters > 0 && (
-                    <View style={[styles.progressBarBg, { backgroundColor: colors.surfaceElevated }]}>
-                      <View style={[styles.progressBarFill, { backgroundColor: colors.primary, width: `${Math.min((displayedChapter / story.totalChapters) * 100, 100)}%` }]} />
-                    </View>
-                  )}
-
-                  {/* PREMIUM PRIVACY ROW */}
-                  <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingTop: 16, marginTop: 16, borderTopWidth: 1, borderColor: colors.border }}>
-                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-                      <View style={{ width: 36, height: 36, borderRadius: 18, backgroundColor: progress.isPrivate ? colors.accent + '20' : colors.surfaceElevated, justifyContent: 'center', alignItems: 'center' }}>
-                        <IconSymbol name={progress.isPrivate ? "eye.slash.fill" : "eye.fill"} size={16} color={progress.isPrivate ? colors.accent : colors.textSecondary} />
-                      </View>
+                  {/* Flush Privacy Footer */}
+                  <View style={[styles.privacyFooter, { borderTopColor: surface.borderStrong }]}>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+                      <IconSymbol
+                        name={progress.isPrivate ? 'eye.slash.fill' : 'eye.fill'}
+                        size={16}
+                        color={progress.isPrivate ? MatureTones.umber.highlight : surface.inkMuted}
+                      />
                       <View>
-                        <Text style={{ fontSize: 13, fontWeight: '800', color: progress.isPrivate ? colors.accent : colors.text }}>
+                        <Text style={{ fontSize: 13, fontWeight: '800', color: progress.isPrivate ? MatureTones.umber.highlight : surface.ink }}>
                           {progress.isPrivate ? 'Hidden Story' : 'Public Story'}
                         </Text>
-                        <Text style={{ fontSize: 10, color: colors.textSecondary, marginTop: 2 }}>
+                        <Text style={{ fontSize: 10.5, color: surface.inkMuted }}>
                           {progress.isPrivate ? 'Invisible on your profile' : 'Visible to your friends'}
                         </Text>
                       </View>
                     </View>
                     <TouchableOpacity
-                      style={{
-                        width: 48, height: 28, borderRadius: 14,
-                        backgroundColor: progress.isPrivate ? colors.accent : colors.surfaceElevated,
-                        padding: 3, justifyContent: 'center',
-                        borderWidth: 1, borderColor: progress.isPrivate ? colors.accent : colors.border
-                      }}
+                      style={[
+                        styles.privacySwitch,
+                        {
+                          backgroundColor: progress.isPrivate ? MatureTones.umber.accent : surface.blockRecessed,
+                          borderColor: surface.borderStrong,
+                        },
+                      ]}
                       activeOpacity={0.8}
                       onPress={handleTogglePrivacy}>
-                      <View style={{
-                        width: 20, height: 20, borderRadius: 10,
-                        backgroundColor: '#FFF',
-                        alignSelf: progress.isPrivate ? 'flex-end' : 'flex-start',
-                        ...Shadows.sm
-                      }} />
+                      <View
+                        style={[
+                          styles.privacyThumb,
+                          { alignSelf: progress.isPrivate ? 'flex-end' : 'flex-start' },
+                        ]}
+                      />
                     </TouchableOpacity>
                   </View>
                 </View>
@@ -1528,207 +1694,768 @@ export default function StoryDetailScreen() {
             <View style={styles.section}>
               {(() => {
                 const myReview = reviews.find(r => r.user?._id === user?._id);
-                const otherReviews = reviews.filter(r => r.user?._id !== user?._id);
-                const sortedReviews = myReview ? [myReview, ...otherReviews] : reviews;
+                const totalReviews = reviews.length;
+                const avgRating = totalReviews > 0
+                  ? reviews.reduce((acc, r) => acc + (Number(r.rating) || 0), 0) / totalReviews
+                  : 0;
+                const ratingLabels = ['', 'Poor', 'Fair', 'Good', 'Great', 'Masterpiece'];
+
+                const filtered = reviewStarFilter
+                  ? reviews.filter(r => Math.round(r.rating) === reviewStarFilter)
+                  : reviews;
+
+                const otherReviews = filtered
+                  .filter(r => r.user?._id !== user?._id)
+                  .sort((a, b) => {
+                    if (reviewSort === 'helpful') {
+                      const diff = (b.likes?.length || 0) - (a.likes?.length || 0);
+                      if (diff !== 0) return diff;
+                    } else if (reviewSort === 'highest') {
+                      const diff = (b.rating || 0) - (a.rating || 0);
+                      if (diff !== 0) return diff;
+                    }
+                    return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
+                  });
+
+                const showMyReview = myReview && (!reviewStarFilter || Math.round(myReview.rating) === reviewStarFilter);
+                const sortedReviews = showMyReview ? [myReview, ...otherReviews] : otherReviews;
 
                 return (
                   <>
-                    <View style={styles.sectionHeader}>
-                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                        <IconSymbol name="star.fill" size={18} color={colors.text} />
-                        <Text style={[styles.sectionTitle, { color: colors.text }]}>Reviews</Text>
-                      </View>
-                    </View>
+                    <Text style={[styles.sectionEyebrow, { color: surface.inkMuted }]}>
+                      REVIEWS {totalReviews > 0 ? `(${totalReviews})` : ''}
+                    </Text>
 
-                    {showReviewForm && (
-                      <View style={[styles.reviewForm, { backgroundColor: colors.surface, borderColor: colors.cardBorder }]}>
-                        <TouchableOpacity
-                          style={styles.closeReviewForm}
-                          onPress={() => {
-                            setShowReviewForm(false);
-                            setEditingReviewId(null);
-                            setReviewText('');
-                            setReviewRating(5);
-                          }}>
-                          <IconSymbol name="xmark" size={14} color={colors.textSecondary} />
-                        </TouchableOpacity>
-                        <Text style={[styles.formSubtitle, { color: colors.textSecondary }]}>
-                          {editingReviewId ? 'Edit your review' : 'How would you rate this story?'}
-                        </Text>
-                        <View style={styles.starsRow}>
-                          {[1, 2, 3, 4, 5].map((s) => (
-                            <TouchableOpacity key={s} onPress={() => setReviewRating(s)}>
+                    {/* Rating Summary & Distribution Card */}
+                    {totalReviews > 0 && (
+                      <View
+                        style={[
+                          styles.reviewSummaryCard,
+                          {
+                            backgroundColor: surface.block,
+                            borderColor: surface.borderStrong,
+                            shadowColor: surface.cardSlab,
+                          },
+                        ]}>
+                        <View style={[styles.reviewSummaryLeft, { borderRightColor: surface.borderStrong }]}>
+                          <Text style={[styles.reviewAvgBig, { color: surface.ink }]}>
+                            {avgRating.toFixed(1)}
+                          </Text>
+                          <View style={styles.summaryStarsMini}>
+                            {[1, 2, 3, 4, 5].map((s) => (
                               <IconSymbol
-                                name={s <= reviewRating ? "star.fill" : "star"}
-                                size={32}
-                                color={s <= reviewRating ? colors.accent : colors.border}
+                                key={s}
+                                name={s <= Math.round(avgRating) ? 'star.fill' : 'star'}
+                                size={11}
+                                color={s <= Math.round(avgRating) ? MatureTones.umber.highlight : surface.borderStrong}
                               />
-                            </TouchableOpacity>
-                          ))}
+                            ))}
+                          </View>
+                          <Text style={[styles.summaryCountText, { color: surface.inkMuted }]}>
+                            {totalReviews} {totalReviews === 1 ? 'review' : 'reviews'}
+                          </Text>
                         </View>
-                        <TextInput
-                          style={[styles.reviewInput, { color: colors.text, borderColor: colors.border }]}
-                          placeholder="What did you think? (optional)"
-                          placeholderTextColor={colors.textSecondary}
-                          value={reviewText}
-                          onChangeText={setReviewText}
-                          multiline
-                        />
-                        <TouchableOpacity
-                          style={[styles.submitReviewBtn, { backgroundColor: colors.primary }]}
-                          onPress={handleSubmitReview}>
-                          <Text style={styles.submitReviewText}>{editingReviewId ? 'Update Review' : 'Submit Review'}</Text>
-                        </TouchableOpacity>
+
+                        <View style={styles.reviewSummaryBars}>
+                          {[5, 4, 3, 2, 1].map((star) => {
+                            const count = reviews.filter(r => Math.round(r.rating) === star).length;
+                            const pct = totalReviews > 0 ? (count / totalReviews) * 100 : 0;
+                            const isSelected = reviewStarFilter === star;
+                            return (
+                              <TouchableOpacity
+                                key={star}
+                                activeOpacity={0.75}
+                                onPress={() => setReviewStarFilter(isSelected ? null : star)}
+                                style={[
+                                  styles.ratingBarRow,
+                                  isSelected && { backgroundColor: MatureTones.umber.base, borderRadius: 4 },
+                                ]}>
+                                <Text style={[styles.ratingBarLabel, { color: isSelected ? MatureTones.umber.text : surface.inkMuted }]}>
+                                  {star}★
+                                </Text>
+                                <View style={[styles.ratingBarTrack, { backgroundColor: surface.blockRecessed }]}>
+                                  <View
+                                    style={[
+                                      styles.ratingBarFill,
+                                      {
+                                        width: `${pct}%`,
+                                        backgroundColor: isSelected ? MatureTones.umber.highlight : MatureTones.mineral.highlight,
+                                      },
+                                    ]}
+                                  />
+                                </View>
+                                <Text style={[styles.ratingBarCount, { color: isSelected ? MatureTones.umber.text : surface.inkDim }]}>
+                                  {count}
+                                </Text>
+                              </TouchableOpacity>
+                            );
+                          })}
+                        </View>
                       </View>
                     )}
 
-                    {!showReviewForm && (
-                      <TouchableOpacity
-                        style={[styles.rateStorySection, { backgroundColor: colors.surfaceElevated, borderColor: colors.cardBorder }]}
-                        onPress={() => setShowReviewForm(true)}>
-                        <View style={{ flex: 1 }}>
-                          <Text style={[styles.rateStoryTitle, { color: colors.text }]}>
-                            {myReview ? 'Your Review' : 'Write a Review'}
+                    {/* Flush Composer Card */}
+                    {showReviewForm ? (
+                      <View
+                        style={[
+                          styles.reviewFormCard,
+                          {
+                            backgroundColor: surface.block,
+                            borderColor: surface.borderStrong,
+                            shadowColor: surface.cardSlab,
+                          },
+                        ]}>
+                        <View style={[styles.reviewFormHeader, { borderBottomColor: surface.borderStrong }]}>
+                          <Text style={[styles.reviewFormTitle, { color: surface.ink }]}>
+                            {editingReviewId ? 'Edit Your Review' : 'Write a Review'}
                           </Text>
-                          <Text style={[styles.rateStorySubtitle, { color: colors.textSecondary }]}>
-                            {myReview ? 'Share your updated thoughts' : 'Help others discover this story'}
+                          <TouchableOpacity
+                            hitSlop={8}
+                            onPress={() => {
+                              setShowReviewForm(false);
+                              setEditingReviewId(null);
+                              setReviewText('');
+                              setReviewRating(5);
+                            }}>
+                            <IconSymbol name="xmark" size={16} color={surface.inkMuted} />
+                          </TouchableOpacity>
+                        </View>
+
+                        <View style={[styles.reviewStarsBand, { borderBottomColor: surface.borderStrong }]}>
+                          <View style={styles.starsRow}>
+                            {[1, 2, 3, 4, 5].map((s) => (
+                              <TouchableOpacity key={s} onPress={() => setReviewRating(s)} hitSlop={4}>
+                                <IconSymbol
+                                  name={s <= reviewRating ? 'star.fill' : 'star'}
+                                  size={28}
+                                  color={s <= reviewRating ? MatureTones.umber.highlight : surface.borderStrong}
+                                />
+                              </TouchableOpacity>
+                            ))}
+                          </View>
+                          <Text style={[styles.ratingDescText, { color: MatureTones.umber.highlight }]}>
+                            {reviewRating}.0 · {ratingLabels[reviewRating]}
                           </Text>
                         </View>
-                        <View style={[styles.rateStoryBtn, { backgroundColor: colors.primary }]}>
-                          <IconSymbol name="pencil" size={14} color="#FFF" />
-                          <Text style={styles.rateStoryBtnText}>{myReview ? 'Edit' : 'Rate'}</Text>
+
+                        <View style={styles.reviewInputWrap}>
+                          <TextInput
+                            style={[
+                              styles.reviewInput,
+                              {
+                                color: surface.ink,
+                                borderColor: surface.border,
+                                backgroundColor: surface.blockRecessed,
+                              },
+                            ]}
+                            placeholder="Share your thoughts on the story, art, pacing... (optional)"
+                            placeholderTextColor={surface.inkMuted}
+                            value={reviewText}
+                            onChangeText={setReviewText}
+                            maxLength={500}
+                            multiline
+                          />
+                          <Text style={[styles.charCountText, { color: surface.inkDim }]}>
+                            {reviewText.length}/500
+                          </Text>
+                        </View>
+
+                        <View style={[styles.reviewFormFooter, { borderTopColor: surface.borderStrong }]}>
+                          <TouchableOpacity
+                            style={[
+                              styles.reviewFormBtn,
+                              { borderRightWidth: 1.5, borderRightColor: surface.borderStrong, backgroundColor: surface.blockRecessed },
+                            ]}
+                            onPress={() => {
+                              setShowReviewForm(false);
+                              setEditingReviewId(null);
+                              setReviewText('');
+                              setReviewRating(5);
+                            }}>
+                            <Text style={[styles.reviewFormBtnText, { color: surface.ink }]}>Cancel</Text>
+                          </TouchableOpacity>
+                          <TouchableOpacity
+                            style={[
+                              styles.reviewFormBtn,
+                              { backgroundColor: MatureTones.mineral.accent },
+                            ]}
+                            disabled={isSubmittingReview}
+                            onPress={handleSubmitReview}>
+                            {isSubmittingReview ? (
+                              <ActivityIndicator size="small" color={MatureTones.mineral.text} />
+                            ) : (
+                              <Text style={[styles.reviewFormBtnText, { color: MatureTones.mineral.text }]}>
+                                {editingReviewId ? 'Update Review' : 'Submit Review'}
+                              </Text>
+                            )}
+                          </TouchableOpacity>
+                        </View>
+                      </View>
+                    ) : (
+                      <TouchableOpacity
+                        activeOpacity={0.85}
+                        style={[
+                          styles.rateStorySection,
+                          {
+                            backgroundColor: surface.block,
+                            borderColor: surface.borderStrong,
+                            shadowColor: surface.cardSlab,
+                          },
+                        ]}
+                        onPress={() => {
+                          if (myReview) {
+                            handleEditReview(myReview);
+                          } else {
+                            setEditingReviewId(null);
+                            setReviewRating(5);
+                            setReviewText('');
+                            setShowReviewForm(true);
+                          }
+                        }}>
+                        <View style={styles.rateStoryLeft}>
+                          <Text style={[styles.rateStoryTitle, { color: surface.ink }]}>
+                            {myReview ? `Your Review (${myReview.rating.toFixed(1)} ★)` : 'Write a Review'}
+                          </Text>
+                          <Text style={[styles.rateStorySubtitle, { color: surface.inkMuted }]} numberOfLines={1}>
+                            {myReview ? (myReview.text || 'Tap to update your rating or comment') : 'Help others discover this story'}
+                          </Text>
+                        </View>
+                        <View
+                          style={[
+                            styles.rateStoryCell,
+                            { borderLeftColor: surface.borderStrong, backgroundColor: MatureTones.mineral.base },
+                          ]}>
+                          <IconSymbol name="pencil" size={14} color={MatureTones.mineral.text} />
+                          <Text style={[styles.rateStoryBtnText, { color: MatureTones.mineral.text }]}>
+                            {myReview ? 'Edit' : 'Rate'}
+                          </Text>
                         </View>
                       </TouchableOpacity>
                     )}
-                    {reviews.length === 0 ? (
-                      <View style={[styles.emptyBox, { backgroundColor: colors.surface }]}>
-                        <Text style={[styles.noReviews, { color: colors.textSecondary }]}>No reviews yet. Be the first!</Text>
-                      </View>
-                    ) : (sortedReviews.map((review: any) => {
-                      const isMine = review.user?._id === user?._id;
-                      return (
-                        <View key={review._id} style={{
-                          backgroundColor: colors.surface,
-                          borderRadius: 20,
-                          padding: 16,
-                          marginBottom: 12,
-                          borderWidth: 1,
-                          borderColor: isMine ? colors.primary + '30' : colors.border,
-                          ...Shadows.sm
-                        }}>
-                          {/* Review Header - Compact & Informative */}
-                          <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 12 }}>
-                            <View style={{
-                              width: 36,
-                              height: 36,
-                              borderRadius: 12,
-                              backgroundColor: colors.surfaceElevated,
-                              overflow: 'hidden',
-                              borderWidth: 1,
-                              borderColor: colors.border
-                            }}>
-                              {review.user?.avatar ? (
-                                <Image source={{ uri: api.resolveImageUrl(review.user.avatar) }} style={{ width: '100%', height: '100%' }} />
-                              ) : (
-                                <View style={{ width: '100%', height: '100%', backgroundColor: (isMine ? colors.primary : colors.textSecondary) + '10', justifyContent: 'center', alignItems: 'center' }}>
-                                  <Text style={{ fontSize: 14, fontWeight: '900', color: isMine ? colors.primary : colors.textSecondary }}>
-                                    {review.user?.username?.[0]?.toUpperCase()}
-                                  </Text>
-                                </View>
-                              )}
-                            </View>
 
-                            <View style={{ flex: 1, marginLeft: 10 }}>
-                              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                                <Text style={{ fontSize: 13, fontWeight: '800', color: colors.text }} numberOfLines={1}>
-                                  {review.user?.username}
+                    {/* Sort & Filter Strip */}
+                    {totalReviews > 1 && (
+                      <View style={styles.reviewControlsRow}>
+                        <View style={[styles.reviewSortBar, { borderColor: surface.borderStrong, backgroundColor: surface.block }]}>
+                          {(
+                            [
+                              { key: 'helpful' as const, label: 'Helpful' },
+                              { key: 'newest' as const, label: 'Newest' },
+                              { key: 'highest' as const, label: 'Top Rated' },
+                            ] as const
+                          ).map((opt, idx) => {
+                            const active = reviewSort === opt.key;
+                            return (
+                              <TouchableOpacity
+                                key={opt.key}
+                                style={[
+                                  styles.reviewSortCell,
+                                  idx < 2 && { borderRightWidth: 1.5, borderRightColor: surface.borderStrong },
+                                  active && { backgroundColor: MatureTones.mineral.base },
+                                ]}
+                                onPress={() => setReviewSort(opt.key)}>
+                                <Text
+                                  style={[
+                                    styles.reviewSortText,
+                                    { color: active ? MatureTones.mineral.text : surface.inkMuted },
+                                  ]}>
+                                  {opt.label}
                                 </Text>
+                              </TouchableOpacity>
+                            );
+                          })}
+                        </View>
+
+                        {reviewStarFilter !== null && (
+                          <TouchableOpacity
+                            style={[styles.clearStarBtn, { borderColor: surface.borderStrong, backgroundColor: MatureTones.umber.base }]}
+                            onPress={() => setReviewStarFilter(null)}>
+                            <Text style={{ fontSize: 11, fontWeight: '800', color: MatureTones.umber.text }}>
+                              {reviewStarFilter}★ ×
+                            </Text>
+                          </TouchableOpacity>
+                        )}
+                      </View>
+                    )}
+
+                    {sortedReviews.length === 0 ? (
+                      <View style={[styles.emptyBox, { backgroundColor: surface.block, borderColor: surface.borderStrong }]}>
+                        <Text style={[styles.noReviews, { color: surface.inkMuted }]}>
+                          {reviewStarFilter ? `No ${reviewStarFilter}-star reviews yet.` : 'No reviews yet. Be the first!'}
+                        </Text>
+                      </View>
+                    ) : (
+                      <>
+                        {sortedReviews.slice(0, visibleReviewsCount).map((review: any) => {
+                          const reviewerId = typeof review.user === 'object' ? review.user?._id : review.user;
+                          const isMine = reviewerId === user?._id;
+                          const reviewerName = (typeof review.user === 'object' ? review.user?.username : null) || (isMine ? user?.username : null) || 'Reader';
+                          const reviewerAvatar = (typeof review.user === 'object' ? review.user?.avatar : null) || (isMine ? user?.avatar : null);
+                          const isExpanded = expandedReviewIds.has(review._id);
+                          const isLongText = (review.text?.length || 0) > 160;
+                          const isLiked = review.likes?.includes(user?._id);
+                          const isDisliked = review.dislikes?.includes(user?._id);
+
+                          const sortedReplies = [...(review.replies || [])].sort((a: any, b: any) => {
+                            const likeDiff = (b.likes?.length || 0) - (a.likes?.length || 0);
+                            if (likeDiff !== 0) return likeDiff;
+                            return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
+                          });
+                          const isThreadExpanded = expandedThreads.has(review._id);
+                          const visibleReplyLimit = visibleRepliesMap[review._id] || 5;
+                          const topReply = sortedReplies[0];
+                          const hasQualifyingTopReply = !!topReply && (topReply.likes?.length || 0) >= 1;
+                          const displayedReplies = isThreadExpanded
+                            ? sortedReplies.slice(0, visibleReplyLimit)
+                            : hasQualifyingTopReply
+                            ? [topReply]
+                            : [];
+                          const hasMoreReplies = isThreadExpanded && sortedReplies.length > visibleReplyLimit;
+                          const showThreadBox = sortedReplies.length > 0 || replyingToReviewId === review._id;
+
+                          return (
+                            <View
+                              key={review._id}
+                              style={[
+                                styles.reviewCard,
+                                {
+                                  backgroundColor: surface.block,
+                                  borderColor: isMine ? MatureTones.mineral.highlight : surface.borderStrong,
+                                  shadowColor: surface.cardSlab,
+                                },
+                              ]}>
+                              <View style={styles.reviewTopBody}>
+                                <View style={styles.reviewHeaderRow}>
+                                  <TouchableOpacity
+                                    activeOpacity={0.75}
+                                    disabled={!reviewerId}
+                                    onPress={() => reviewerId && router.push(`/user/${reviewerId}` as any)}
+                                    style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1 }}>
+                                    {reviewerAvatar && !failedAvatars.has(`rev-${review._id}`) ? (
+                                      <Image
+                                        source={{ uri: api.resolveImageUrl(reviewerAvatar) }}
+                                        style={[styles.reviewAvatarImg, { borderColor: surface.borderStrong }]}
+                                        contentFit="cover"
+                                        onError={(e) => {
+                                          if (__DEV__) console.log('Review avatar error:', api.resolveImageUrl(reviewerAvatar), e);
+                                          setFailedAvatars(prev => new Set(prev).add(`rev-${review._id}`));
+                                        }}
+                                      />
+                                    ) : (
+                                      <View style={[styles.reviewAvatar, { backgroundColor: MatureTones.mineral.base, borderColor: surface.borderStrong }]}>
+                                        <Text style={{ fontSize: 13, fontWeight: '900', color: MatureTones.mineral.text }}>
+                                          {reviewerName?.[0]?.toUpperCase() || '?'}
+                                        </Text>
+                                      </View>
+                                    )}
+
+                                    <View style={{ flex: 1 }}>
+                                      <Text style={{ fontSize: 13.5, fontWeight: '800', color: surface.ink }} numberOfLines={1}>
+                                        {reviewerName}{isMine ? ' (You)' : ''}
+                                      </Text>
+                                      <Text style={{ fontSize: 10.5, fontWeight: '600', color: surface.inkMuted }}>
+                                        {new Date(review.createdAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })}
+                                      </Text>
+                                    </View>
+                                  </TouchableOpacity>
+
+                                  <View style={styles.inlineStarRating}>
+                                    <IconSymbol name="star.fill" size={12} color={MatureTones.umber.highlight} />
+                                    <Text style={{ fontSize: 13, fontWeight: '900', color: surface.ink }}>
+                                      {review.rating.toFixed(1)}
+                                    </Text>
+                                  </View>
+                                </View>
+
+                                {review.text ? (
+                                  <View style={{ gap: 4 }}>
+                                    <Text
+                                      style={{ fontSize: 13, lineHeight: 19, color: surface.ink }}
+                                      numberOfLines={isExpanded ? undefined : 4}>
+                                      {review.text}
+                                    </Text>
+                                    {isLongText && (
+                                      <TouchableOpacity
+                                        onPress={() =>
+                                          setExpandedReviewIds((prev) => {
+                                            const next = new Set(prev);
+                                            if (next.has(review._id)) next.delete(review._id);
+                                            else next.add(review._id);
+                                            return next;
+                                          })
+                                        }>
+                                        <Text style={{ fontSize: 11.5, fontWeight: '800', color: MatureTones.mineral.highlight }}>
+                                          {isExpanded ? 'Show less' : 'Read more'}
+                                        </Text>
+                                      </TouchableOpacity>
+                                    )}
+                                  </View>
+                                ) : (
+                                  <Text style={{ fontSize: 12, fontStyle: 'italic', color: surface.inkDim }}>
+                                    Rated {review.rating} stars without comment.
+                                  </Text>
+                                )}
+                              </View>
+
+                              <View style={[styles.reviewFooterBar, { borderTopColor: surface.borderStrong }]}>
+                                <TouchableOpacity
+                                  activeOpacity={0.8}
+                                  style={[
+                                    styles.reviewFooterActionCell,
+                                    {
+                                      borderRightColor: surface.borderStrong,
+                                      backgroundColor: isLiked ? MatureTones.mineral.base : surface.blockRecessed,
+                                    },
+                                  ]}
+                                  onPress={() => handleLikeReview(review._id)}>
+                                  <IconSymbol
+                                    name={isLiked ? 'hand.thumbsup.fill' : 'hand.thumbsup'}
+                                    size={14}
+                                    color={isLiked ? MatureTones.mineral.highlight : surface.inkMuted}
+                                  />
+                                  <Text
+                                    style={{
+                                      fontSize: 12,
+                                      fontWeight: '800',
+                                      color: isLiked ? MatureTones.mineral.text : surface.inkMuted,
+                                    }}>
+                                    Helpful{review.likes?.length ? ` (${review.likes.length})` : ''}
+                                  </Text>
+                                </TouchableOpacity>
+
+                                <TouchableOpacity
+                                  activeOpacity={0.8}
+                                  style={[
+                                    styles.reviewFooterActionCell,
+                                    {
+                                      borderRightColor: surface.borderStrong,
+                                      backgroundColor: isDisliked ? MatureTones.crimson.base : surface.blockRecessed,
+                                    },
+                                  ]}
+                                  onPress={() => handleDislikeReview(review._id)}>
+                                  <IconSymbol
+                                    name={isDisliked ? 'hand.thumbsdown.fill' : 'hand.thumbsdown'}
+                                    size={14}
+                                    color={isDisliked ? MatureTones.crimson.highlight : surface.inkMuted}
+                                  />
+                                  {!!review.dislikes?.length && (
+                                    <Text
+                                      style={{
+                                        fontSize: 12,
+                                        fontWeight: '800',
+                                        color: isDisliked ? MatureTones.crimson.text : surface.inkMuted,
+                                      }}>
+                                      {review.dislikes.length}
+                                    </Text>
+                                  )}
+                                </TouchableOpacity>
+
+                                <TouchableOpacity
+                                  activeOpacity={0.8}
+                                  style={[
+                                    styles.reviewFooterReplyCell,
+                                    {
+                                      backgroundColor: replyingToReviewId === review._id ? MatureTones.mineral.base : surface.block,
+                                    },
+                                  ]}
+                                  onPress={() => {
+                                    setReplyingToReviewId(prev => prev === review._id ? null : review._id);
+                                    setReplyText('');
+                                  }}>
+                                  <IconSymbol
+                                    name="bubble.left.fill"
+                                    size={13}
+                                    color={replyingToReviewId === review._id ? MatureTones.mineral.highlight : surface.inkMuted}
+                                  />
+                                  <Text
+                                    style={{
+                                      fontSize: 12,
+                                      fontWeight: '800',
+                                      color: replyingToReviewId === review._id ? MatureTones.mineral.text : surface.inkMuted,
+                                    }}>
+                                    Reply
+                                  </Text>
+                                </TouchableOpacity>
+
                                 {isMine && (
-                                  <View style={{ backgroundColor: colors.primary + '15', paddingHorizontal: 6, paddingVertical: 2, borderRadius: 6 }}>
-                                    <Text style={{ fontSize: 8, fontWeight: '900', color: colors.primary, letterSpacing: 0.5 }}>YOU</Text>
+                                  <View style={styles.reviewOwnerCells}>
+                                    <TouchableOpacity
+                                      activeOpacity={0.8}
+                                      style={[
+                                        styles.reviewOwnerCell,
+                                        { borderLeftColor: surface.borderStrong, backgroundColor: MatureTones.mineral.base },
+                                      ]}
+                                      onPress={() => handleEditReview(review)}>
+                                      <IconSymbol name="pencil" size={16} color={MatureTones.mineral.highlight} />
+                                    </TouchableOpacity>
+                                    <TouchableOpacity
+                                      activeOpacity={0.8}
+                                      style={[
+                                        styles.reviewOwnerCell,
+                                        { borderLeftColor: surface.borderStrong, backgroundColor: MatureTones.crimson.base },
+                                      ]}
+                                      onPress={() => { setReviewToDelete(review._id); setShowDeleteConfirm(true); }}>
+                                      <IconSymbol name="trash" size={16} color={MatureTones.crimson.highlight} />
+                                    </TouchableOpacity>
                                   </View>
                                 )}
                               </View>
-                              <Text style={{ fontSize: 10, fontWeight: '600', color: colors.textSecondary }}>
-                                {new Date(review.createdAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })}
-                              </Text>
+
+                              {/* ─── Review Thread (Soft-Brutalist Flush-Grid Bands) ─── */}
+                              {showThreadBox && (
+                                <View style={[styles.threadBox, { borderTopColor: surface.borderStrong, backgroundColor: surface.blockRecessed }]}>
+                                  {replyingToReviewId === review._id && (
+                                    <View
+                                      style={[
+                                        styles.replyComposerBand,
+                                        displayedReplies.length > 0 && { borderBottomWidth: 1.5, borderBottomColor: surface.borderStrong },
+                                        { backgroundColor: surface.blockElevated },
+                                      ]}>
+                                      <View style={styles.replyComposerTopRow}>
+                                        {user?.avatar && !failedAvatars.has('me-reply') ? (
+                                          <Image
+                                            source={{ uri: api.resolveImageUrl(user.avatar) }}
+                                            style={[styles.replyAvatarImg, { borderColor: surface.borderStrong }]}
+                                            contentFit="cover"
+                                            onError={() => setFailedAvatars(prev => new Set(prev).add('me-reply'))}
+                                          />
+                                        ) : (
+                                          <View style={[styles.replyAvatar, { backgroundColor: MatureTones.mineral.base, borderColor: surface.borderStrong }]}>
+                                            <Text style={{ fontSize: 10, fontWeight: '900', color: MatureTones.mineral.text }}>
+                                              {user?.username?.[0]?.toUpperCase() || '?'}
+                                            </Text>
+                                          </View>
+                                        )}
+
+                                        <TextInput
+                                          style={[styles.replyComposerInput, { color: surface.ink }]}
+                                          placeholder="Add a reply..."
+                                          placeholderTextColor={surface.inkMuted}
+                                          value={replyText}
+                                          onChangeText={setReplyText}
+                                          maxLength={500}
+                                          autoFocus
+                                          returnKeyType="send"
+                                          onSubmitEditing={() => handleReplySubmit(review._id)}
+                                        />
+                                      </View>
+
+                                      <View style={[styles.replyComposerFooter, { borderTopColor: surface.borderStrong }]}>
+                                        <TouchableOpacity
+                                          style={[styles.replyComposerBtn, { borderRightWidth: 1.5, borderRightColor: surface.borderStrong, backgroundColor: surface.blockRecessed }]}
+                                          onPress={() => {
+                                            setReplyingToReviewId(null);
+                                            setReplyText('');
+                                          }}>
+                                          <Text style={{ fontSize: 12, fontWeight: '800', color: surface.inkMuted }}>
+                                            Cancel
+                                          </Text>
+                                        </TouchableOpacity>
+
+                                        <TouchableOpacity
+                                          style={[
+                                            styles.replyComposerBtn,
+                                            { backgroundColor: replyText.trim() ? MatureTones.mineral.accent : surface.block },
+                                          ]}
+                                          disabled={isSubmittingReply || !replyText.trim()}
+                                          onPress={() => handleReplySubmit(review._id)}>
+                                          {isSubmittingReply ? (
+                                            <ActivityIndicator size="small" color={MatureTones.mineral.text} />
+                                          ) : (
+                                            <Text
+                                              style={{
+                                                fontSize: 12,
+                                                fontWeight: '900',
+                                                color: replyText.trim() ? MatureTones.mineral.text : surface.inkDim,
+                                              }}>
+                                              Reply
+                                            </Text>
+                                          )}
+                                        </TouchableOpacity>
+                                      </View>
+                                    </View>
+                                  )}
+
+                                  {displayedReplies.length > 0 && (
+                                    <View style={[styles.replySpineContainer, { borderLeftColor: MatureTones.mineral.highlight }]}>
+                                      {displayedReplies.map((reply: any) => {
+                                        const replyUserId = typeof reply.user === 'object' ? reply.user?._id : reply.user;
+                                        const isMyReply = replyUserId === user?._id;
+                                        const replyUserName = (typeof reply.user === 'object' ? reply.user?.username : null) || (isMyReply ? user?.username : null) || 'Reader';
+                                        const replyUserAvatar = (typeof reply.user === 'object' ? reply.user?.avatar : null) || (isMyReply ? user?.avatar : null);
+                                        const isReplyLiked = reply.likes?.includes(user?._id);
+                                        const isReplyDisliked = reply.dislikes?.includes(user?._id);
+
+                                        return (
+                                          <View
+                                            key={reply._id}
+                                            style={[
+                                              styles.replyCard,
+                                              {
+                                                backgroundColor: surface.block,
+                                                borderColor: isMyReply ? MatureTones.mineral.highlight : surface.borderStrong,
+                                              },
+                                            ]}>
+                                            <View style={styles.replyBandBody}>
+                                              <TouchableOpacity
+                                                activeOpacity={0.75}
+                                                disabled={!replyUserId}
+                                                onPress={() => replyUserId && router.push(`/user/${replyUserId}` as any)}
+                                                style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                                                {replyUserAvatar && !failedAvatars.has(`rep-${reply._id}`) ? (
+                                                  <Image
+                                                    source={{ uri: api.resolveImageUrl(replyUserAvatar) }}
+                                                    style={[styles.replyAvatarImg, { borderColor: surface.borderStrong }]}
+                                                    contentFit="cover"
+                                                    onError={() => setFailedAvatars(prev => new Set(prev).add(`rep-${reply._id}`))}
+                                                  />
+                                                ) : (
+                                                  <View style={[styles.replyAvatar, { backgroundColor: MatureTones.mineral.base, borderColor: surface.borderStrong }]}>
+                                                    <Text style={{ fontSize: 10, fontWeight: '900', color: MatureTones.mineral.text }}>
+                                                      {replyUserName?.[0]?.toUpperCase() || '?'}
+                                                    </Text>
+                                                  </View>
+                                                )}
+                                                <Text style={{ fontSize: 12.5, fontWeight: '800', color: surface.ink }} numberOfLines={1}>
+                                                  {replyUserName}{isMyReply ? ' (You)' : ''}
+                                                </Text>
+                                                <Text style={{ fontSize: 10, fontWeight: '600', color: surface.inkDim }}>
+                                                  · {new Date(reply.createdAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}
+                                                </Text>
+                                              </TouchableOpacity>
+
+                                              <Text style={{ fontSize: 12.5, lineHeight: 18, color: surface.ink }}>
+                                                {reply.text}
+                                              </Text>
+                                            </View>
+
+                                            <View style={[styles.replyActionBar, { borderTopColor: surface.borderStrong }]}>
+                                              <TouchableOpacity
+                                                activeOpacity={0.8}
+                                                style={[
+                                                  styles.replyActionCell,
+                                                  {
+                                                    borderRightColor: surface.borderStrong,
+                                                    backgroundColor: isReplyLiked ? MatureTones.mineral.base : surface.blockRecessed,
+                                                  },
+                                                ]}
+                                                onPress={() => handleLikeReply(review._id, reply._id)}>
+                                                <IconSymbol
+                                                  name={isReplyLiked ? 'hand.thumbsup.fill' : 'hand.thumbsup'}
+                                                  size={14}
+                                                  color={isReplyLiked ? MatureTones.mineral.highlight : surface.inkMuted}
+                                                />
+                                                {!!reply.likes?.length && (
+                                                  <Text style={{ fontSize: 11.5, fontWeight: '800', color: isReplyLiked ? MatureTones.mineral.text : surface.inkMuted }}>
+                                                    {reply.likes.length}
+                                                  </Text>
+                                                )}
+                                              </TouchableOpacity>
+
+                                              <TouchableOpacity
+                                                activeOpacity={0.8}
+                                                style={[
+                                                  styles.replyActionCell,
+                                                  {
+                                                    borderRightColor: surface.borderStrong,
+                                                    backgroundColor: isReplyDisliked ? MatureTones.crimson.base : surface.blockRecessed,
+                                                  },
+                                                ]}
+                                                onPress={() => handleDislikeReply(review._id, reply._id)}>
+                                                <IconSymbol
+                                                  name={isReplyDisliked ? 'hand.thumbsdown.fill' : 'hand.thumbsdown'}
+                                                  size={14}
+                                                  color={isReplyDisliked ? MatureTones.crimson.highlight : surface.inkMuted}
+                                                />
+                                                {!!reply.dislikes?.length && (
+                                                  <Text style={{ fontSize: 11.5, fontWeight: '800', color: isReplyDisliked ? MatureTones.crimson.text : surface.inkMuted }}>
+                                                    {reply.dislikes.length}
+                                                  </Text>
+                                                )}
+                                              </TouchableOpacity>
+
+                                              <View style={{ flex: 1 }} />
+
+                                              {isMyReply && (
+                                                <TouchableOpacity
+                                                  activeOpacity={0.8}
+                                                  style={[
+                                                    styles.replyDeleteCell,
+                                                    { borderLeftColor: surface.borderStrong, backgroundColor: MatureTones.crimson.base },
+                                                  ]}
+                                                  onPress={() => handleDeleteReply(review._id, reply._id)}>
+                                                  <IconSymbol name="trash" size={15} color={MatureTones.crimson.highlight} />
+                                                </TouchableOpacity>
+                                              )}
+                                            </View>
+                                          </View>
+                                        );
+                                      })}
+                                    </View>
+                                  )}
+
+                                  {hasMoreReplies && (
+                                    <TouchableOpacity
+                                      style={[styles.showMoreRepliesBand, { borderTopColor: surface.borderStrong, backgroundColor: surface.block }]}
+                                      onPress={() =>
+                                        setVisibleRepliesMap(m => ({
+                                          ...m,
+                                          [review._id]: (m[review._id] || 5) + 5,
+                                        }))
+                                      }>
+                                      <Text style={{ fontSize: 11.5, fontWeight: '800', color: MatureTones.mineral.highlight }}>
+                                        Show more ({sortedReplies.length - visibleReplyLimit} remaining)
+                                      </Text>
+                                    </TouchableOpacity>
+                                  )}
+
+                                  {sortedReplies.length > 0 && (isThreadExpanded || !hasQualifyingTopReply || sortedReplies.length > 1) && (
+                                    <TouchableOpacity
+                                      style={[
+                                        styles.threadToggleFooterBand,
+                                        (displayedReplies.length > 0 || replyingToReviewId === review._id) && { borderTopWidth: 1.5, borderTopColor: surface.borderStrong },
+                                        { backgroundColor: surface.blockElevated },
+                                      ]}
+                                      onPress={() => {
+                                        setExpandedThreads(prev => {
+                                          const next = new Set(prev);
+                                          if (next.has(review._id)) {
+                                            next.delete(review._id);
+                                          } else {
+                                            next.add(review._id);
+                                            setVisibleRepliesMap(m => ({ ...m, [review._id]: m[review._id] || 5 }));
+                                          }
+                                          return next;
+                                        });
+                                      }}>
+                                      <Text style={{ fontSize: 11.5, fontWeight: '900', color: MatureTones.mineral.highlight, letterSpacing: 0.3 }}>
+                                        {isThreadExpanded
+                                          ? 'HIDE REPLIES'
+                                          : `${sortedReplies.length} ${sortedReplies.length === 1 ? 'REPLY' : 'REPLIES'}`}
+                                      </Text>
+                                      <IconSymbol
+                                        name={isThreadExpanded ? 'chevron.up' : 'chevron.down'}
+                                        size={12}
+                                        color={MatureTones.mineral.highlight}
+                                      />
+                                    </TouchableOpacity>
+                                  )}
+                                </View>
+                              )}
                             </View>
+                          );
+                        })}
 
-                            <View style={{
-                              backgroundColor: colors.accent + '10',
-                              paddingHorizontal: 8,
-                              paddingVertical: 4,
-                              borderRadius: 8,
-                              flexDirection: 'row',
-                              alignItems: 'center',
-                              gap: 4,
-                              borderWidth: 1,
-                              borderColor: colors.accent + '20'
-                            }}>
-                              <IconSymbol name="star.fill" size={10} color={colors.accent} />
-                              <Text style={{ fontSize: 12, fontWeight: '900', color: colors.accent }}>{review.rating.toFixed(1)}</Text>
-                            </View>
-                          </View>
-
-                          {/* Review Body */}
-                          <View style={{ marginBottom: 12 }}>
-                            {review.text ? (
-                              <Text style={{ fontSize: 13, lineHeight: 18, color: colors.text, opacity: 0.85 }} numberOfLines={4}>
-                                {review.text}
-                              </Text>
-                            ) : (
-                              <Text style={{ fontSize: 12, fontStyle: 'italic', color: colors.textSecondary, opacity: 0.6 }}>Rated {review.rating} stars without comment.</Text>
-                            )}
-                          </View>
-
-                          {/* Review Actions - Denes & Ergonomic */}
-                          <View style={{
-                            flexDirection: 'row',
-                            justifyContent: 'space-between',
-                            alignItems: 'center',
-                            paddingTop: 12,
-                            borderTopWidth: 1,
-                            borderTopColor: colors.border + '50'
-                          }}>
-                            <TouchableOpacity
-                              style={{
-                                flexDirection: 'row',
-                                alignItems: 'center',
-                                gap: 6,
-                                backgroundColor: review.likes?.includes(user?._id) ? colors.primary + '10' : 'transparent',
-                                paddingHorizontal: 8,
-                                paddingVertical: 4,
-                                borderRadius: 8,
-                              }}
-                              onPress={() => handleLikeReview(review._id)}>
-                              <IconSymbol
-                                name={review.likes?.includes(user?._id) ? "hand.thumbsup.fill" : "hand.thumbsup"}
-                                size={14}
-                                color={review.likes?.includes(user?._id) ? colors.primary : colors.textSecondary}
-                              />
-                              <Text style={{ fontSize: 12, fontWeight: '700', color: review.likes?.includes(user?._id) ? colors.primary : colors.textSecondary }}>
-                                {review.likes?.length || 0}
-                              </Text>
-                            </TouchableOpacity>
-
-                            {isMine && (
-                              <View style={{ flexDirection: 'row', gap: 8 }}>
-                                <TouchableOpacity
-                                  style={{ padding: 4 }}
-                                  onPress={() => handleEditReview(review)}>
-                                  <IconSymbol name="pencil" size={14} color={colors.textSecondary} />
-                                </TouchableOpacity>
-                                <TouchableOpacity
-                                  style={{ padding: 4 }}
-                                  onPress={() => { setReviewToDelete(review._id); setShowDeleteConfirm(true); }}>
-                                  <IconSymbol name="trash" size={14} color={colors.error} />
-                                </TouchableOpacity>
-                              </View>
-                            )}
-                          </View>
-                        </View>
-                      );
-                    })
+                        {sortedReviews.length > visibleReviewsCount && (
+                          <TouchableOpacity
+                            style={[styles.showMoreReviewsBtn, { borderColor: surface.borderStrong, backgroundColor: surface.block }]}
+                            onPress={() => setVisibleReviewsCount(c => c + 5)}>
+                            <Text style={{ fontSize: 12.5, fontWeight: '900', color: MatureTones.mineral.highlight }}>
+                              Show more reviews ({sortedReviews.length - visibleReviewsCount} remaining)
+                            </Text>
+                          </TouchableOpacity>
+                        )}
+                      </>
                     )}
                   </>
                 );
@@ -1746,47 +2473,44 @@ export default function StoryDetailScreen() {
             style={styles.modalOverlay}
             onPress={() => setShowManageModal(false)}
           />
-          <View style={[styles.optionsMenu, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-            <View style={styles.optionsHeader}>
-              <Text style={[styles.optionsTitle, { color: colors.text }]}>Manage Story</Text>
-              <View style={[styles.optionsStripe, { backgroundColor: colors.primary }]} />
+          <View style={[styles.optionsMenu, { backgroundColor: surface.canvas, borderColor: surface.borderStrong }]}>
+            <View style={[styles.optionsHeader, { borderBottomColor: surface.borderStrong }]}>
+              <Text style={[styles.optionsTitle, { color: surface.ink }]}>Manage Story</Text>
+              <TouchableOpacity onPress={() => setShowManageModal(false)} hitSlop={8}>
+                <IconSymbol name="xmark" size={20} color={surface.ink} />
+              </TouchableOpacity>
             </View>
 
-            {progress && (
-              <TouchableOpacity
-                style={styles.optionItem}
-                onPress={() => { setShowManageModal(false); handleRemoveFromLibrary(); }}>
-                <IconSymbol name="minus.circle.fill" size={20} color={colors.error} />
-                <Text style={[styles.optionText, { color: colors.error }]}>Remove from Library</Text>
-              </TouchableOpacity>
-            )}
-
-            {user?.role === 'admin' && !isMangaDex && (
-              <>
-                <View style={[styles.optionDivider, { backgroundColor: colors.border }]} />
+            <View style={styles.optionsBody}>
+              {progress && (
                 <TouchableOpacity
                   style={styles.optionItem}
-                  onPress={() => {
-                    setShowManageModal(false);
-                    router.push(`/story/add?id=${story._id}` as any);
-                  }}>
-                  <IconSymbol name="pencil" size={20} color={colors.primary} />
-                  <Text style={[styles.optionText, { color: colors.text }]}>Edit Story Data</Text>
+                  onPress={() => { setShowManageModal(false); handleRemoveFromLibrary(); }}>
+                  <IconSymbol name="minus.circle.fill" size={20} color={MatureTones.crimson.highlight} />
+                  <Text style={[styles.optionText, { color: MatureTones.crimson.highlight }]}>Remove from Library</Text>
                 </TouchableOpacity>
-                <TouchableOpacity
-                  style={styles.optionItem}
-                  onPress={handleDeleteStory}>
-                  <IconSymbol name="list.bullet.rectangle.portrait" size={20} color={colors.error} />
-                  <Text style={[styles.optionText, { color: colors.error }]}>Delete (Permanent)</Text>
-                </TouchableOpacity>
-              </>
-            )}
+              )}
 
-            <TouchableOpacity
-              style={[styles.optionCancel, { backgroundColor: colors.surfaceElevated }]}
-              onPress={() => setShowManageModal(false)}>
-              <Text style={[styles.optionCancelText, { color: colors.textSecondary }]}>Close</Text>
-            </TouchableOpacity>
+              {user?.role === 'admin' && !isMangaDex && (
+                <>
+                  <TouchableOpacity
+                    style={styles.optionItem}
+                    onPress={() => {
+                      setShowManageModal(false);
+                      router.push(`/story/add?id=${story._id}` as any);
+                    }}>
+                    <IconSymbol name="pencil" size={20} color={MatureTones.mineral.highlight} />
+                    <Text style={[styles.optionText, { color: surface.ink }]}>Edit Story Data</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    style={styles.optionItem}
+                    onPress={handleDeleteStory}>
+                    <IconSymbol name="list.bullet.rectangle.portrait" size={20} color={MatureTones.crimson.highlight} />
+                    <Text style={[styles.optionText, { color: MatureTones.crimson.highlight }]}>Delete (Permanent)</Text>
+                  </TouchableOpacity>
+                </>
+              )}
+            </View>
           </View>
         </View>
       )}
@@ -1799,46 +2523,39 @@ export default function StoryDetailScreen() {
             style={styles.modalOverlay}
             onPress={() => setShowFullCollModal(false)}
           />
-          <View style={[styles.optionsMenu, { backgroundColor: colors.surface, maxHeight: '80%' }]}>
-            <View style={styles.optionsHeader}>
-              <View style={[styles.optionsStripe, { backgroundColor: colors.primary }]} />
-              <Text style={[styles.optionsTitle, { color: colors.text }]}>All Collections</Text>
+          <View style={[styles.optionsMenu, { backgroundColor: surface.canvas, borderColor: surface.borderStrong, maxHeight: '80%' }]}>
+            <View style={[styles.optionsHeader, { borderBottomColor: surface.borderStrong }]}>
+              <Text style={[styles.optionsTitle, { color: surface.ink }]}>All Collections</Text>
+              <TouchableOpacity onPress={() => setShowFullCollModal(false)} hitSlop={8}>
+                <IconSymbol name="xmark" size={20} color={surface.ink} />
+              </TouchableOpacity>
             </View>
 
-            <ScrollView showsVerticalScrollIndicator={false}>
-              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12, justifyContent: 'space-between', padding: 4 }}>
-                {collections.map((coll) => {
-                  const isAlreadyIn = coll.stories?.some((s: any) => s._id === story._id);
-                  return (
-                    <TouchableOpacity
-                      key={coll._id}
-                      style={{
-                        width: '48%',
-                        borderRadius: 20,
-                        backgroundColor: colors.surfaceElevated,
-                        borderWidth: 1.5,
-                        borderColor: isAlreadyIn ? coll.color : colors.border,
-                        padding: 16,
-                        alignItems: 'center',
-                        gap: 10
-                      }}
-                      onPress={() => handleAddToCollection(coll._id)}>
-                      <View style={{ width: 44, height: 44, borderRadius: 14, backgroundColor: coll.color + '15', justifyContent: 'center', alignItems: 'center' }}>
-                        <IconSymbol name={isAlreadyIn ? "checkmark.circle.fill" : "folder.fill"} size={22} color={coll.color || colors.primary} />
-                      </View>
-                      <Text style={{ fontSize: 13, fontWeight: '800', color: colors.text, textAlign: 'center' }} numberOfLines={1}>{coll.name}</Text>
-                      <Text style={{ fontSize: 10, fontWeight: '700', color: colors.textSecondary }}>{coll.stories?.length || 0} STORIES</Text>
-                    </TouchableOpacity>
-                  );
-                })}
-              </View>
+            <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.fullCollGrid}>
+              {collections.map((coll) => {
+                const isAlreadyIn = coll.stories?.some((s: any) => s._id === story._id);
+                return (
+                  <TouchableOpacity
+                    key={coll._id}
+                    style={[
+                      styles.collTile,
+                      {
+                        backgroundColor: surface.block,
+                        borderColor: isAlreadyIn ? (coll.color || MatureTones.mineral.highlight) : surface.borderStrong,
+                      },
+                    ]}
+                    onPress={() => handleAddToCollection(coll._id)}>
+                    <IconSymbol
+                      name={isAlreadyIn ? 'checkmark.circle.fill' : 'folder.fill'}
+                      size={22}
+                      color={coll.color || MatureTones.mineral.highlight}
+                    />
+                    <Text style={[styles.collTileName, { color: surface.ink }]} numberOfLines={1}>{coll.name}</Text>
+                    <Text style={[styles.collTileCount, { color: surface.inkMuted }]}>{coll.stories?.length || 0} stories</Text>
+                  </TouchableOpacity>
+                );
+              })}
             </ScrollView>
-
-            <TouchableOpacity
-              style={[styles.optionCancel, { backgroundColor: colors.surfaceElevated, marginTop: 20 }]}
-              onPress={() => setShowFullCollModal(false)}>
-              <Text style={[styles.optionCancelText, { color: colors.textSecondary }]}>Close</Text>
-            </TouchableOpacity>
           </View>
         </View>
       )}
@@ -1867,152 +2584,210 @@ const styles = StyleSheet.create({
   container: { flex: 1 },
   scrollContent: { paddingBottom: 60 },
 
-  // Immersive Redesign Components
-  immersiveHeader: {
-    height: 380,
-    width: '100%',
-    position: 'absolute',
-    top: 0,
+  // ─── Top Header ───
+  topHeaderWrap: {
+    paddingHorizontal: Spacing.md,
+    paddingTop: 6,
+    paddingBottom: 10,
   },
-  floatingHeader: {
+  brutalTopBar: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
-    paddingHorizontal: Spacing.lg,
-    paddingTop: Spacing.md,
-    zIndex: 10,
+    alignItems: 'stretch',
+    height: 46,
+    borderRadius: 14,
+    borderWidth: 1.5,
+    overflow: 'hidden',
+    shadowOffset: { width: 2, height: 3 },
+    shadowOpacity: 1,
+    shadowRadius: 0,
+    elevation: 3,
   },
-  headerCircleBtn: {
+  topBarIconCell: {
     width: 44,
-    height: 44,
-    borderRadius: 22,
-    justifyContent: 'center',
+    borderRightWidth: 1.5,
     alignItems: 'center',
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.1)',
-  },
-  heroLayout: {
-    marginTop: 40,
-    alignItems: 'center',
-    paddingHorizontal: Spacing.lg,
-    marginBottom: Spacing.xl,
-  },
-  coverContainer: {
-    width: 200,
-    height: 300,
-    borderRadius: BorderRadius.xl,
-    backgroundColor: '#000',
-    ...Shadows.lg,
-    elevation: 10,
-    shadowColor: '#000',
-    shadowOpacity: 0.5,
-    shadowRadius: 15,
-  },
-  mainCover: {
-    width: '100%',
-    height: '100%',
-    borderRadius: BorderRadius.xl,
-  },
-  mainMeta: {
-    marginTop: Spacing.lg,
-    alignItems: 'center',
-    width: '100%',
-  },
-  mainTitle: {
-    fontSize: 26,
-    fontWeight: '900',
-    textAlign: 'center',
-    letterSpacing: -0.5,
-    marginBottom: 4,
-  },
-  mainAuthor: {
-    fontSize: 16,
-    fontWeight: '600',
-    opacity: 0.7,
-    marginBottom: 16,
-  },
-  statsPillRow: {
-    flexDirection: 'row',
-    gap: 8,
-    flexWrap: 'wrap',
     justifyContent: 'center',
   },
-  pill: {
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: BorderRadius.full,
-  },
-  pillText: {
-    fontSize: 11,
-    fontWeight: '800',
-    letterSpacing: 0.5,
-  },
-  heroActionsFull: {
-    paddingHorizontal: Spacing.lg,
-    marginBottom: Spacing.xl,
-    gap: 12,
-  },
-  mainActionRow: {
-    flexDirection: 'row',
-    gap: 10,
-    alignItems: 'center',
-  },
-  premiumAddBtn: {
+  topBarCenter: {
     flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    height: 56,
-    borderRadius: 18,
-    gap: 8,
-    ...Shadows.md,
+    gap: 6,
+    paddingHorizontal: 10,
   },
-  premiumAddBtnText: {
-    fontSize: 15,
+  statusDotSmall: {
+    width: 7,
+    height: 7,
+    borderRadius: 2,
+  },
+  topBarEyebrow: {
+    fontSize: 10.5,
     fontWeight: '900',
-    letterSpacing: -0.2,
+    letterSpacing: 0.9,
   },
-  premiumIconBtn: {
-    width: 56,
-    height: 56,
-    borderRadius: 18,
-    borderWidth: 1.5,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  ghostPrivateBtn: {
-    flexDirection: 'row',
+  topBarIconCellRight: {
+    width: 44,
+    borderLeftWidth: 1.5,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingVertical: 12,
+  },
+
+  // ─── Unified Hero Card ───
+  brutalHeroCard: {
+    marginHorizontal: Spacing.md,
+    marginBottom: 18,
     borderRadius: 16,
     borderWidth: 1.5,
-    borderStyle: 'dashed',
-    gap: 8,
-    backgroundColor: 'transparent',
-  },
-  ghostPrivateBtnText: {
-    fontSize: 13,
-    fontWeight: '800',
-    letterSpacing: 0.2,
-  },
-
-  // Content Sections
-  section: { paddingHorizontal: Spacing.lg, marginBottom: Spacing.xl },
-  sectionHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: Spacing.md,
-  },
-  sectionTitle: { fontSize: 18, fontWeight: '900', letterSpacing: -0.5 },
-  descriptionText: { fontSize: 14, lineHeight: 22, opacity: 0.8 },
-
-  voteGroupResponsive: {
-    flexDirection: 'row',
-    borderRadius: 12,
-    borderWidth: 1,
     overflow: 'hidden',
+    shadowOffset: { width: 3, height: 4 },
+    shadowOpacity: 1,
+    shadowRadius: 0,
+    elevation: 4,
+  },
+  heroTopSection: {
+    flexDirection: 'row',
+    padding: 14,
+    gap: 14,
+  },
+  coverFrame: {
+    width: 112,
+    height: 164,
+    borderRadius: 10,
+    borderWidth: 1.5,
+    overflow: 'hidden',
+  },
+  mainCover: { width: '100%', height: '100%' },
+  coverFallback: { flex: 1, justifyContent: 'center', alignItems: 'center' },
+  heroMetaCol: {
+    flex: 1,
+    justifyContent: 'center',
+    gap: 6,
+  },
+  heroTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  mainTitle: {
+    fontSize: 19,
+    fontWeight: '900',
+    letterSpacing: -0.4,
+    lineHeight: 23,
+    flexShrink: 1,
+  },
+  mainAuthor: {
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  heroGenresLine: {
+    fontSize: 11,
+    fontWeight: '600',
+    lineHeight: 16,
+    marginTop: 2,
+  },
+  heroActionBand: {
+    flexDirection: 'row',
+    borderTopWidth: 1.5,
     height: 48,
+  },
+  heroPrimaryCell: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 7,
+  },
+  heroPrimaryCellText: {
+    fontSize: 13.5,
+    fontWeight: '900',
+  },
+  heroIconCell: {
+    width: 48,
+    borderLeftWidth: 1.5,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  incognitoBand: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 7,
+    height: 38,
+    borderTopWidth: 1.5,
+  },
+  incognitoBandText: {
+    fontSize: 12,
+    fontWeight: '800',
+  },
+
+  // ─── Collection Drawer ───
+  brutalCard: {
+    borderRadius: 14,
+    borderWidth: 1.5,
+    overflow: 'hidden',
+    shadowOffset: { width: 2, height: 3 },
+    shadowOpacity: 1,
+    shadowRadius: 0,
+    elevation: 3,
+  },
+  drawerHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderBottomWidth: 1.5,
+  },
+  drawerHeaderTitle: {
+    fontSize: 10,
+    fontWeight: '900',
+    letterSpacing: 1,
+  },
+  collGridWrap: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 10,
+    padding: 12,
+    justifyContent: 'space-between',
+  },
+  collTile: {
+    width: '48%',
+    height: 88,
+    borderRadius: 12,
+    borderWidth: 1.5,
+    padding: 10,
+    justifyContent: 'center',
+    alignItems: 'center',
+    gap: 4,
+  },
+  collTileDashed: {
+    borderStyle: 'dashed',
+  },
+  collTileName: { fontSize: 12.5, fontWeight: '800', textAlign: 'center' },
+  collTileCount: { fontSize: 10, fontWeight: '700' },
+
+  // ─── Sections ───
+  section: { paddingHorizontal: Spacing.md, marginBottom: 18 },
+  sectionEyebrow: { fontSize: 10, fontWeight: '900', letterSpacing: 1.1, marginBottom: 8 },
+  descriptionCard: {
+    borderRadius: 14,
+    borderWidth: 1.5,
+    padding: 14,
+  },
+  descriptionText: { fontSize: 13.5, lineHeight: 21 },
+
+  // ─── Vote & Recommend Bar ───
+  voteGroupBar: {
+    flexDirection: 'row',
+    borderRadius: 14,
+    borderWidth: 1.5,
+    overflow: 'hidden',
+    height: 46,
+    shadowOffset: { width: 2, height: 3 },
+    shadowOpacity: 1,
+    shadowRadius: 0,
+    elevation: 3,
   },
   voteBtn: {
     flex: 1,
@@ -2021,48 +2796,58 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: 6,
   },
-  voteDivider: { width: 1, height: '60%', alignSelf: 'center' },
-  voteText: { fontSize: 14, fontWeight: '700' },
+  voteText: { fontSize: 13, fontWeight: '800' },
+  recoInputContainer: { marginTop: 10, padding: 12, borderRadius: 12, borderWidth: 1.5 },
+  recoTextInput: { fontSize: 13.5, minHeight: 60, textAlignVertical: 'top', marginBottom: 10 },
+  recoActionRow: { flexDirection: 'row', justifyContent: 'flex-end', gap: 10 },
+  recoCancelBtn: { paddingHorizontal: 14, paddingVertical: 8, borderRadius: 8, borderWidth: 1.5 },
+  recoConfirmBtn: { paddingHorizontal: 14, paddingVertical: 8, borderRadius: 8 },
 
-  recommendActionBtn: {
+  // ─── Friends Progress ───
+  friendsProgressScroll: { gap: 10 },
+  friendProgressCard: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
-    padding: 14,
+    padding: 10,
     borderRadius: 12,
     borderWidth: 1.5,
-    gap: 8,
+    width: 156,
+    gap: 10,
   },
-  recommendActionText: { fontSize: 14, fontWeight: '800' },
+  friendAvatar: { width: 34, height: 34, borderRadius: 10, justifyContent: 'center', alignItems: 'center' },
+  avatarLetter: { fontWeight: '900' },
+  friendMeta: { flex: 1 },
+  friendName: { fontSize: 12.5, fontWeight: '800' },
+  friendProgressText: { fontSize: 11, fontWeight: '800', marginTop: 1 },
 
+  // ─── Progress Card ───
   managementCard: {
-    padding: 16,
-    borderRadius: 20,
+    borderRadius: 16,
     borderWidth: 1.5,
-    ...Shadows.md,
+    overflow: 'hidden',
+    shadowOffset: { width: 3, height: 4 },
+    shadowOpacity: 1,
+    shadowRadius: 0,
+    elevation: 4,
   },
   cardHeader: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 20,
+    alignItems: 'stretch',
+    height: 44,
+    borderBottomWidth: 1.5,
   },
-  statusDropdown: {
+  statusDropdownCell: {
+    flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderRadius: BorderRadius.full,
-    borderWidth: 1,
+    paddingHorizontal: 14,
     gap: 8,
   },
-  statusIndicator: { width: 8, height: 8, borderRadius: 4 },
-  currentStatusText: { fontSize: 12, fontWeight: '800', textTransform: 'uppercase' },
-  miniEditBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: 'rgba(0,0,0,0.05)',
+  statusIndicator: { width: 8, height: 8, borderRadius: 2 },
+  currentStatusText: { fontSize: 12, fontWeight: '900', textTransform: 'uppercase', flex: 1 },
+  miniEditCell: {
+    width: 48,
+    borderLeftWidth: 1.5,
     justifyContent: 'center',
     alignItems: 'center',
   },
@@ -2070,154 +2855,363 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: 8,
-    marginBottom: 20,
+    padding: 12,
+    borderBottomWidth: 1.5,
   },
   statusPickerItem: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    borderRadius: BorderRadius.full,
-    borderWidth: 1.5,
-    gap: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+    borderRadius: 8,
+    borderWidth: 1,
+    gap: 6,
   },
-  statusItemSmallDot: { width: 6, height: 6, borderRadius: 3 },
-  statusPickerText: { fontSize: 11, fontWeight: '800', textTransform: 'uppercase' },
-
+  statusItemSmallDot: { width: 6, height: 6, borderRadius: 2 },
+  statusPickerText: { fontSize: 11, fontWeight: '800' },
+  counterBody: { padding: 16, gap: 14 },
+  seasonRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 14 },
+  seasonBtn: { width: 32, height: 32, borderRadius: 8, borderWidth: 1.5, justifyContent: 'center', alignItems: 'center' },
+  seasonLabel: { fontSize: 12, fontWeight: '900', letterSpacing: 1.2 },
   counterSection: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 25,
-    marginBottom: 20,
+    gap: 24,
   },
   stepperBtn: {
-    width: 56,
-    height: 56,
-    borderRadius: 28,
+    width: 52,
+    height: 52,
+    borderRadius: 12,
     borderWidth: 1.5,
     justifyContent: 'center',
     alignItems: 'center',
   },
   stepperBtnPrimary: {
-    width: 64,
-    height: 64,
-    borderRadius: 32,
+    width: 56,
+    height: 56,
+    borderRadius: 12,
+    borderWidth: 1.5,
     justifyContent: 'center',
     alignItems: 'center',
-    ...Shadows.glow,
   },
-  centeredChapterInput: { fontSize: 48, fontWeight: '900', textAlign: 'center' },
+  centeredChapterInput: { fontSize: 44, fontWeight: '900', textAlign: 'center' },
   inlineEditWrapper: { flexDirection: 'row', alignItems: 'center' },
-  editPrefix: { fontSize: 24, fontWeight: '900' },
-  chapterCenter: { alignItems: 'center' },
-  bigChapterNumber: { fontSize: 60, fontWeight: '900', letterSpacing: -2 },
-  counterUnit: { fontSize: 10, fontWeight: '800', letterSpacing: 1, opacity: 0.6 },
-  progressBarBg: { height: 6, borderRadius: 3, overflow: 'hidden' },
-  progressBarFill: { height: '100%', borderRadius: 3 },
-
-  // Reviews & Friends
-  friendsProgressScroll: { gap: 12 },
-  friendProgressCard: {
+  editPrefix: { fontSize: 22, fontWeight: '900' },
+  chapterCenter: { alignItems: 'center', minWidth: 80 },
+  bigChapterNumber: { fontSize: 52, fontWeight: '900', letterSpacing: -2 },
+  counterUnit: { fontSize: 10, fontWeight: '900', letterSpacing: 1 },
+  progressBarBg: { height: 7, borderRadius: 4, borderWidth: 1, overflow: 'hidden' },
+  progressBarFill: { height: '100%' },
+  privacyFooter: {
     flexDirection: 'row',
     alignItems: 'center',
-    padding: 10,
-    borderRadius: 12,
-    borderWidth: 1,
-    width: 160,
+    justifyContent: 'space-between',
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    borderTopWidth: 1.5,
+  },
+  privacySwitch: {
+    width: 46,
+    height: 26,
+    borderRadius: 8,
+    padding: 3,
+    justifyContent: 'center',
+    borderWidth: 1.5,
+  },
+  privacyThumb: {
+    width: 18,
+    height: 18,
+    borderRadius: 5,
+    backgroundColor: '#FFF',
+  },
+
+  // ─── Reviews ───
+  reviewSummaryCard: {
+    flexDirection: 'row',
+    borderRadius: 14,
+    borderWidth: 1.5,
+    marginBottom: 14,
+    overflow: 'hidden',
+    shadowOffset: { width: 2, height: 3 },
+    shadowOpacity: 1,
+    shadowRadius: 0,
+    elevation: 3,
+  },
+  reviewSummaryLeft: {
+    width: 108,
+    borderRightWidth: 1.5,
+    padding: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 4,
+  },
+  reviewAvgBig: { fontSize: 30, fontWeight: '900', letterSpacing: -1 },
+  summaryStarsMini: { flexDirection: 'row', gap: 2 },
+  summaryCountText: { fontSize: 10.5, fontWeight: '700', marginTop: 2 },
+  reviewSummaryBars: { flex: 1, padding: 10, justifyContent: 'center', gap: 4 },
+  ratingBarRow: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 4, paddingVertical: 1.5 },
+  ratingBarLabel: { fontSize: 10.5, fontWeight: '800', width: 22 },
+  ratingBarTrack: { flex: 1, height: 6, borderRadius: 3, overflow: 'hidden' },
+  ratingBarFill: { height: '100%', borderRadius: 3 },
+  ratingBarCount: { fontSize: 10, fontWeight: '800', width: 18, textAlign: 'right' },
+
+  reviewFormCard: {
+    borderRadius: 14,
+    borderWidth: 1.5,
+    marginBottom: 14,
+    overflow: 'hidden',
+    shadowOffset: { width: 2, height: 3 },
+    shadowOpacity: 1,
+    shadowRadius: 0,
+    elevation: 3,
+  },
+  reviewFormHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 14,
+    paddingVertical: 11,
+    borderBottomWidth: 1.5,
+  },
+  reviewFormTitle: { fontSize: 14, fontWeight: '900' },
+  reviewStarsBand: {
+    alignItems: 'center',
+    paddingVertical: 12,
+    gap: 6,
+    borderBottomWidth: 1.5,
+  },
+  starsRow: { flexDirection: 'row', justifyContent: 'center', gap: 10 },
+  ratingDescText: { fontSize: 11.5, fontWeight: '900', letterSpacing: 0.4 },
+  reviewInputWrap: { padding: 12, gap: 4 },
+  reviewInput: { padding: 11, borderRadius: 10, borderWidth: 1, minHeight: 88, textAlignVertical: 'top', fontSize: 13.5 },
+  charCountText: { fontSize: 10, fontWeight: '700', alignSelf: 'flex-end' },
+  reviewFormFooter: { flexDirection: 'row', borderTopWidth: 1.5 },
+  reviewFormBtn: { flex: 1, height: 44, alignItems: 'center', justifyContent: 'center' },
+  reviewFormBtnText: { fontSize: 13.5, fontWeight: '900' },
+
+  reviewControlsRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 12 },
+  reviewSortBar: {
+    flex: 1,
+    flexDirection: 'row',
+    borderRadius: 10,
+    borderWidth: 1.5,
+    overflow: 'hidden',
+    height: 36,
+  },
+  reviewSortCell: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+  reviewSortText: { fontSize: 11.5, fontWeight: '800' },
+  clearStarBtn: {
+    height: 36,
+    paddingHorizontal: 10,
+    borderRadius: 10,
+    borderWidth: 1.5,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+
+  rateStorySection: {
+    flexDirection: 'row',
+    alignItems: 'stretch',
+    borderRadius: 14,
+    borderWidth: 1.5,
+    marginBottom: 14,
+    overflow: 'hidden',
+    shadowOffset: { width: 2, height: 3 },
+    shadowOpacity: 1,
+    shadowRadius: 0,
+    elevation: 3,
+  },
+  rateStoryLeft: { flex: 1, padding: 13, justifyContent: 'center' },
+  rateStoryTitle: { fontSize: 14.5, fontWeight: '900' },
+  rateStorySubtitle: { fontSize: 11.5, marginTop: 2 },
+  rateStoryCell: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 16,
+    borderLeftWidth: 1.5,
+    gap: 6,
+  },
+  rateStoryBtnText: { fontSize: 13, fontWeight: '900' },
+  reviewCard: {
+    borderRadius: 14,
+    borderWidth: 1.5,
+    marginBottom: 12,
+    overflow: 'hidden',
+    shadowOffset: { width: 2, height: 3 },
+    shadowOpacity: 1,
+    shadowRadius: 0,
+    elevation: 3,
+  },
+  reviewTopBody: { padding: 14, gap: 10 },
+  reviewHeaderRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  reviewAvatar: { width: 34, height: 34, borderRadius: 10, borderWidth: 1.5, justifyContent: 'center', alignItems: 'center', overflow: 'hidden' },
+  reviewAvatarImg: { width: 34, height: 34, borderRadius: 10, borderWidth: 1 },
+  inlineStarRating: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  reviewFooterBar: {
+    flexDirection: 'row',
+    alignItems: 'stretch',
+    borderTopWidth: 1.5,
+    minHeight: 42,
+  },
+  reviewFooterActionCell: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 5,
+    paddingHorizontal: 12,
+    borderRightWidth: 1.5,
+  },
+  reviewFooterReplyCell: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingHorizontal: 10,
+  },
+  reviewOwnerCells: {
+    flexDirection: 'row',
+    alignItems: 'stretch',
+  },
+  reviewOwnerCell: {
+    width: 44,
+    borderLeftWidth: 1.5,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  threadBox: {
+    borderTopWidth: 1.5,
+  },
+  replySpineContainer: {
+    marginLeft: 14,
+    marginRight: 12,
+    marginVertical: 10,
+    paddingLeft: 10,
+    borderLeftWidth: 2,
     gap: 10,
   },
-  friendAvatar: { width: 36, height: 36, borderRadius: 18, justifyContent: 'center', alignItems: 'center' },
-  friendMeta: { flex: 1 },
-  friendName: { fontSize: 13, fontWeight: '700' },
-  friendProgressText: { fontSize: 11, fontWeight: '800' },
+  replyCard: {
+    borderRadius: 12,
+    borderWidth: 1.5,
+    overflow: 'hidden',
+  },
+  replyComposerBand: {
+    overflow: 'hidden',
+  },
+  replyComposerTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+  },
+  replyComposerInput: {
+    flex: 1,
+    fontSize: 13,
+    paddingVertical: 4,
+  },
+  replyComposerFooter: {
+    flexDirection: 'row',
+    borderTopWidth: 1.5,
+    height: 38,
+  },
+  replyComposerBtn: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  replyBandBody: {
+    paddingHorizontal: 12,
+    paddingTop: 10,
+    paddingBottom: 8,
+    gap: 6,
+  },
+  replyActionBar: {
+    flexDirection: 'row',
+    alignItems: 'stretch',
+    borderTopWidth: 1.5,
+    minHeight: 36,
+  },
+  replyActionCell: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 5,
+    paddingHorizontal: 12,
+    borderRightWidth: 1.5,
+  },
+  replyDeleteCell: {
+    width: 40,
+    borderLeftWidth: 1.5,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  showMoreRepliesBand: {
+    height: 38,
+    borderTopWidth: 1.5,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  threadToggleFooterBand: {
+    height: 38,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+  },
+  showMoreReviewsBtn: {
+    paddingVertical: 12,
+    borderRadius: 12,
+    borderWidth: 1.5,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 4,
+  },
+  replyAvatar: {
+    width: 26,
+    height: 26,
+    borderRadius: 7,
+    borderWidth: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    overflow: 'hidden',
+  },
+  replyAvatarImg: {
+    width: 26,
+    height: 26,
+    borderRadius: 7,
+    borderWidth: 1,
+  },
+  emptyBox: { padding: 24, borderRadius: 14, borderWidth: 1.5, alignItems: 'center', justifyContent: 'center' },
+  noReviews: { fontSize: 13, fontWeight: '700' },
 
-  reviewForm: { padding: 16, borderRadius: 16, borderWidth: 1.5, marginBottom: 20 },
-  starsRow: { flexDirection: 'row', justifyContent: 'center', gap: 12, marginBottom: 20 },
-  reviewInput: { padding: 12, borderRadius: 12, borderWidth: 1.5, minHeight: 100 },
-  submitReviewBtn: { padding: 16, borderRadius: 12, alignItems: 'center', marginTop: 16 },
-  submitReviewText: { color: '#FFF', fontSize: 16, fontWeight: '900' },
-
-  rateStorySection: { flexDirection: 'row', alignItems: 'center', padding: 16, borderRadius: 16, borderWidth: 1.5, marginBottom: 20, gap: 12 },
-  rateStoryTitle: { fontSize: 16, fontWeight: '800' },
-  rateStorySubtitle: { fontSize: 12, opacity: 0.6 },
-  rateStoryBtn: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, paddingVertical: 10, borderRadius: BorderRadius.full, gap: 6 },
-  rateStoryBtnText: { color: '#FFF', fontSize: 14, fontWeight: '900' },
-
-  premiumReviewCard: { padding: 16, borderRadius: 16, borderWidth: 1.5, marginBottom: 12 },
-  reviewHeader: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: 12 },
-  reviewUserInfo: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  premiumAvatar: { width: 40, height: 40, borderRadius: 20 },
-  userMeta: { justifyContent: 'center' },
-  reviewUserName: { fontSize: 14, fontWeight: '800' },
-  ratingBadge: { flexDirection: 'row', alignItems: 'center', gap: 4 },
-  ratingText: { fontSize: 10, fontWeight: '600' },
-  premiumReviewBody: { fontSize: 14, lineHeight: 22, marginBottom: 16 },
-  reviewFooter: { paddingTop: 12 },
-  socialAction: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 12, paddingVertical: 6, borderRadius: 20 },
-  socialCount: { fontSize: 12, fontWeight: '700' },
-
-  recoInputContainer: { marginTop: 12, padding: 12, borderRadius: 12, borderWidth: 1 },
-  recoTextInput: { fontSize: 14, minHeight: 60, textAlignVertical: 'top', marginBottom: 12 },
-  recoActionRow: { flexDirection: 'row', justifyContent: 'flex-end', gap: 10 },
-  recoCancelBtn: { paddingHorizontal: 16, paddingVertical: 8, borderRadius: 8, borderWidth: 1 },
-  recoConfirmBtn: { paddingHorizontal: 16, paddingVertical: 8, borderRadius: 8 },
-
-  collPicker: { padding: 16, borderRadius: 12, borderWidth: 1, marginBottom: 20 },
-  collItem: { flexDirection: 'row', alignItems: 'center', paddingVertical: 10, borderBottomWidth: 0.5, gap: 8 },
-  collDot: { width: 8, height: 8, borderRadius: 4 },
-  collItemText: { flex: 1, fontSize: 14, fontWeight: '600' },
-  collItemCount: { fontSize: 12, opacity: 0.6 },
-  noCollText: { fontSize: 13, textAlign: 'center', opacity: 0.5 },
-
-  modalOverlay: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(0,0,0,0.6)' },
+  // ─── Modals ───
+  modalOverlay: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(10, 8, 14, 0.72)' },
   optionsMenu: {
     position: 'absolute',
     bottom: 0,
     left: 0,
     right: 0,
-    borderTopLeftRadius: 30,
-    borderTopRightRadius: 30,
-    padding: 24,
-    paddingBottom: 40,
-    ...Shadows.lg,
+    borderTopLeftRadius: 20,
+    borderTopRightRadius: 20,
+    borderWidth: 1.5,
+    borderBottomWidth: 0,
+    paddingBottom: 32,
+    overflow: 'hidden',
   },
-  optionsHeader: { marginBottom: 24, alignItems: 'center' },
-  optionsTitle: { fontSize: 20, fontWeight: '900' },
-  optionsStripe: { width: 40, height: 5, borderRadius: 2.5, marginBottom: 12 },
-  optionItem: { flexDirection: 'row', alignItems: 'center', paddingVertical: 16, gap: 16 },
-  optionText: { fontSize: 16, fontWeight: '700' },
-  optionDivider: { height: 1, marginVertical: 8 },
-  optionCancel: { marginTop: 16, paddingVertical: 16, borderRadius: 16, alignItems: 'center' },
-  optionCancelText: { fontSize: 16, fontWeight: '800' },
-  closeReviewForm: { position: 'absolute', top: 12, right: 12, zIndex: 10 },
-  formSubtitle: { fontSize: 14, fontWeight: '600', textAlign: 'center', marginBottom: 16 },
-
-  // Missing styles found by diagnostics
-  avatarLetter: { fontWeight: '800' },
-  friendSubMeta: { flexDirection: 'row', alignItems: 'center', marginTop: 2 },
-  addToLibraryBtn: {
+  optionsHeader: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
-    gap: 12,
-    height: 56,
-    borderRadius: BorderRadius.lg,
-    ...Shadows.md,
+    justifyContent: 'space-between',
+    paddingHorizontal: 20,
+    paddingVertical: 14,
+    borderBottomWidth: 1.5,
   },
-  privateAddBtnDetail: {
-    width: 56,
-    height: 56,
-    borderRadius: BorderRadius.lg,
-    justifyContent: 'center',
-    alignItems: 'center',
-    ...Shadows.md,
-  },
-  addToLibraryText: { color: '#FFF', fontSize: 14, fontWeight: '800' },
-  emptyBox: { padding: 30, borderRadius: 20, alignItems: 'center', justifyContent: 'center' },
-  noReviews: { fontSize: 14, fontWeight: '600', opacity: 0.5 },
-  myReviewBadge: { paddingHorizontal: 6, paddingVertical: 2, borderRadius: 4 },
-  myReviewBadgeText: { fontSize: 8, fontWeight: '900' },
-  reviewActionGroup: { flexDirection: 'row', gap: 12 },
-  reviewIconButton: { padding: 4 },
+  optionsTitle: { fontSize: 17, fontWeight: '900' },
+  optionsBody: { paddingHorizontal: 20, paddingTop: 8 },
+  optionItem: { flexDirection: 'row', alignItems: 'center', paddingVertical: 14, gap: 14 },
+  optionText: { fontSize: 15, fontWeight: '800' },
+  fullCollGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 12, padding: 16, justifyContent: 'space-between' },
 });
