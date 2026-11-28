@@ -23,6 +23,16 @@ const readingProgressSchema = new mongoose.Schema(
             default: 1,
             min: 1,
         },
+        rewatchCount: {
+            type: Number,
+            default: 0,
+            min: 0,
+        },
+        currentMinute: {
+            type: Number,
+            default: 0,
+            min: 0,
+        },
         status: {
             type: String,
             enum: ['Reading', 'Completed', 'Plan to Read', 'On Hold', 'Dropped'],

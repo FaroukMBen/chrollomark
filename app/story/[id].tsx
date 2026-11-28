@@ -117,10 +117,26 @@ export default function StoryDetailScreen() {
     )
   }));
 
-  const unitLabel = (story?.type === 'Anime' || story?.type === 'Series') ? 'Episode' : 'Chapter';
+  const isMovie = story?.type === 'Movie';
+  const isEpisodic = story?.type === 'Anime' || story?.type === 'Series';
+  const unitLabel = isEpisodic ? 'Episode' : isMovie ? 'Watch' : 'Chapter';
+
+  const formatStatusLabel = (s: string) => {
+    if (!isMovie && !isEpisodic) return s;
+    if (s === 'Reading') return 'Watching';
+    if (s === 'Plan to Read') return 'Plan to Watch';
+    if (s === 'Completed' && isMovie) return 'Watched';
+    return s;
+  };
 
   // High performance progress scrub
   const [displayedChapter, setDisplayedChapter] = useState(0);
+  const [editMinute, setEditMinute] = useState('0');
+  useEffect(() => {
+    if (progress?.currentMinute !== undefined) {
+      setEditMinute(String(progress.currentMinute || 0));
+    }
+  }, [progress?.currentMinute]);
   const holdTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const holdInterval = useRef<ReturnType<typeof setTimeout> | null>(null);
   const initialChapterRef = useRef(0);
@@ -608,12 +624,21 @@ export default function StoryDetailScreen() {
 
   const handleIncrement = async () => {
     if (!progress) return;
+    if (isMovie) {
+      try {
+        const updated = await api.incrementChapter(progress._id);
+        setProgress(updated);
+      } catch (error: any) {
+        showToast({ message: error.message, type: 'error' });
+      }
+      return;
+    }
     try {
       // Local optimistic update
       let nextChapter = displayedChapter + 1;
       let nextSeason = displayedSeason;
 
-      if (story.type === 'Anime' && story.totalChapters && nextChapter > story.totalChapters) {
+      if (isEpisodic && story.totalChapters && nextChapter > story.totalChapters) {
         nextChapter = 1;
         nextSeason += 1;
       }
@@ -635,13 +660,24 @@ export default function StoryDetailScreen() {
   };
 
   const handleDecrement = async () => {
-    if (!progress || displayedChapter === 0 && displayedSeason === 1) return;
+    if (!progress) return;
+    if (isMovie) {
+      if ((progress.rewatchCount || 0) <= 0) return;
+      try {
+        const updated = await api.decrementChapter(progress._id);
+        setProgress(updated);
+      } catch (error: any) {
+        showToast({ message: error.message, type: 'error' });
+      }
+      return;
+    }
+    if (displayedChapter === 0 && displayedSeason === 1) return;
     try {
       // Local optimistic update
       let nextChapter = displayedChapter - 1;
       let nextSeason = displayedSeason;
 
-      if (displayedChapter === 1 && story.type === 'Anime' && displayedSeason > 1) {
+      if (displayedChapter === 1 && isEpisodic && displayedSeason > 1) {
         nextSeason -= 1;
         nextChapter = story.totalChapters || 1;
       } else if (displayedChapter === 0) {
@@ -661,6 +697,23 @@ export default function StoryDetailScreen() {
       showToast({ message: error.message, type: 'error' });
       setDisplayedChapter(progress.currentChapter);
       setDisplayedSeason(progress.currentSeason || 1);
+    }
+  };
+
+  const handleSaveMovieMinute = async () => {
+    if (!progress) return;
+    const mins = Math.max(0, parseInt(editMinute, 10) || 0);
+    try {
+      const updated = await api.updateProgress({
+        storyId: story?._id || id,
+        currentMinute: mins,
+        status: mins > 0 && progress.status === 'Plan to Read' ? 'Reading' : undefined,
+      });
+      setProgress(updated);
+      setIsEditingProgress(false);
+      showToast({ message: `Saved timestamp (${mins}m)`, type: 'success' });
+    } catch (error: any) {
+      showToast({ message: error.message, type: 'error' });
     }
   };
 
@@ -1482,7 +1535,11 @@ export default function StoryDetailScreen() {
                           {fp.user?.username || 'Reader'}
                         </Text>
                         <Text style={[styles.friendProgressText, { color: MatureTones.mineral.highlight }]}>
-                          {story?.type === 'Anime' ? `S${fp.currentSeason} E${fp.currentChapter}` : `${unitLabel[0]}. ${fp.currentChapter}`}
+                          {isMovie
+                            ? (fp.rewatchCount > 0 ? `Watched ×${fp.rewatchCount}` : formatStatusLabel(fp.status))
+                            : isEpisodic
+                              ? `S${fp.currentSeason || 1} E${fp.currentChapter}`
+                              : `${unitLabel[0]}. ${fp.currentChapter}`}
                         </Text>
                       </View>
                     </TouchableOpacity>
@@ -1533,7 +1590,7 @@ export default function StoryDetailScreen() {
                       style={styles.statusDropdownCell}
                       onPress={() => setShowStatusPicker(!showStatusPicker)}>
                       <View style={[styles.statusIndicator, { backgroundColor: StatusColors[progress.status] || MatureTones.mineral.highlight }]} />
-                      <Text style={[styles.currentStatusText, { color: surface.ink }]}>{progress.status}</Text>
+                      <Text style={[styles.currentStatusText, { color: surface.ink }]}>{formatStatusLabel(progress.status)}</Text>
                       <IconSymbol name={showStatusPicker ? 'chevron.up' : 'chevron.down'} size={14} color={surface.inkMuted} />
                     </TouchableOpacity>
 
@@ -1567,7 +1624,7 @@ export default function StoryDetailScreen() {
                             ]}
                             onPress={() => { handleStatusChange(s); setShowStatusPicker(false); }}>
                             <View style={[styles.statusItemSmallDot, { backgroundColor: sColor }]} />
-                            <Text style={[styles.statusPickerText, { color: active ? surface.ink : surface.inkMuted }]}>{s}</Text>
+                            <Text style={[styles.statusPickerText, { color: active ? surface.ink : surface.inkMuted }]}>{formatStatusLabel(s)}</Text>
                           </TouchableOpacity>
                         );
                       })}
@@ -1575,77 +1632,274 @@ export default function StoryDetailScreen() {
                   )}
 
                   <View style={styles.counterBody}>
-                    {/* Season Control (Anime only) */}
-                    {story.type === 'Anime' && !isEditingProgress && (
-                      <View style={styles.seasonRow}>
-                        <TouchableOpacity
-                          style={[styles.seasonBtn, { borderColor: surface.borderStrong, backgroundColor: surface.blockRecessed }]}
-                          onPress={handleSeasonDecrement}>
-                          <IconSymbol name="chevron.left" size={14} color={surface.ink} />
-                        </TouchableOpacity>
-                        <Text style={[styles.seasonLabel, { color: surface.ink }]}>
-                          SEASON {displayedSeason}
-                        </Text>
-                        <TouchableOpacity
-                          style={[styles.seasonBtn, { borderColor: surface.borderStrong, backgroundColor: surface.blockRecessed }]}
-                          onPress={handleSeasonIncrement}>
-                          <IconSymbol name="chevron.right" size={14} color={surface.ink} />
-                        </TouchableOpacity>
-                      </View>
-                    )}
-
-                    <View style={styles.counterSection}>
-                      <TouchableOpacity
-                        style={[styles.stepperBtn, { borderColor: surface.borderStrong, backgroundColor: surface.blockRecessed }]}
-                        onPress={handleDecrement}
-                        onPressIn={() => startHold('down')}
-                        onPressOut={stopHold}>
-                        <IconSymbol name="minus" size={22} color={surface.ink} />
-                      </TouchableOpacity>
-
-                      <View style={styles.chapterCenter}>
-                        {isEditingProgress ? (
-                          <View style={styles.inlineEditWrapper}>
-                            {story.type === 'Anime' && (
-                              <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                                <Text style={[styles.editPrefix, { color: surface.inkMuted }]}>S</Text>
-                                <TextInput style={[styles.centeredChapterInput, { color: MatureTones.mineral.highlight, width: 45 }]} value={editSeason} onChangeText={setEditSeason} keyboardType="numeric" selectTextOnFocus />
-                                <Text style={[styles.editPrefix, { color: surface.inkMuted, marginLeft: 8 }]}>E</Text>
+                    {isMovie ? (
+                      <View style={{ gap: 12 }}>
+                        {(progress.rewatchCount || 0) === 0 ? (
+                          <View
+                            style={{
+                              borderWidth: 1.5,
+                              borderColor: surface.borderStrong,
+                              borderRadius: 10,
+                              overflow: 'hidden',
+                              shadowColor: surface.cardSlab,
+                              shadowOffset: { width: 3, height: 3 },
+                              shadowOpacity: 1,
+                              shadowRadius: 0,
+                              elevation: 3,
+                            }}>
+                            <View
+                              style={{
+                                flexDirection: 'row',
+                                alignItems: 'center',
+                                justifyContent: 'space-between',
+                                paddingHorizontal: 14,
+                                paddingVertical: 11,
+                                backgroundColor: surface.blockElevated,
+                                borderBottomWidth: 1.5,
+                                borderBottomColor: surface.borderStrong,
+                              }}>
+                              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                                <View
+                                  style={{
+                                    width: 8,
+                                    height: 8,
+                                    borderRadius: 2,
+                                    backgroundColor: (progress.currentMinute || 0) > 0 ? MatureTones.umber.highlight : surface.inkDim,
+                                  }}
+                                />
+                                <Text style={{ fontSize: 12, fontWeight: '900', letterSpacing: 0.7, color: surface.ink }}>
+                                  {(progress.currentMinute || 0) > 0 ? `PAUSED AT ${progress.currentMinute} MIN` : 'NOT YET WATCHED'}
+                                </Text>
                               </View>
-                            )}
-                            <TextInput
-                              style={[styles.centeredChapterInput, { color: MatureTones.mineral.highlight }]}
-                              value={editChapter}
-                              onChangeText={setEditChapter}
-                              keyboardType="numeric"
-                              returnKeyType="done"
-                              autoFocus
-                              selectTextOnFocus
-                              onBlur={handleUpdateManualProgress}
-                              onSubmitEditing={handleUpdateManualProgress}
-                            />
+                              <Text style={{ fontSize: 11, fontWeight: '800', color: surface.inkMuted }}>
+                                0 WATCHES
+                              </Text>
+                            </View>
+
+                            <TouchableOpacity
+                              activeOpacity={0.85}
+                              onPress={handleIncrement}
+                              style={{
+                                flexDirection: 'row',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                gap: 8,
+                                paddingVertical: 15,
+                                backgroundColor: MatureTones.plum.highlight,
+                              }}>
+                              <IconSymbol name="play.fill" size={16} color="#fff5ff" />
+                              <Text style={{ fontSize: 14, fontWeight: '900', letterSpacing: 0.8, color: '#fff5ff' }}>
+                                MARK AS WATCHED
+                              </Text>
+                            </TouchableOpacity>
                           </View>
                         ) : (
-                          <TouchableOpacity activeOpacity={0.7} onPress={() => setIsEditingProgress(true)} style={{ alignItems: 'center' }}>
-                            <Text style={[styles.bigChapterNumber, { color: surface.ink }]}>{displayedChapter}</Text>
-                            <Text style={[styles.counterUnit, { color: surface.inkMuted }]}>{story.type === 'Anime' ? 'EPISODE' : unitLabel.toUpperCase()}</Text>
-                          </TouchableOpacity>
+                          <View style={{ gap: 14 }}>
+                            <View
+                              style={{
+                                flexDirection: 'row',
+                                alignItems: 'stretch',
+                                borderWidth: 1.5,
+                                borderColor: surface.borderStrong,
+                                borderRadius: 10,
+                                overflow: 'hidden',
+                                shadowColor: surface.cardSlab,
+                                shadowOffset: { width: 3, height: 3 },
+                                shadowOpacity: 1,
+                                shadowRadius: 0,
+                                elevation: 3,
+                              }}>
+                              <View
+                                style={{
+                                  flex: 1,
+                                  flexDirection: 'row',
+                                  alignItems: 'center',
+                                  gap: 8,
+                                  paddingHorizontal: 14,
+                                  paddingVertical: 10,
+                                  backgroundColor: MatureTones.mineral.base,
+                                }}>
+                                <IconSymbol name="checkmark.circle.fill" size={16} color={MatureTones.mineral.highlight} />
+                                <Text style={{ fontSize: 12.5, fontWeight: '900', letterSpacing: 0.8, color: MatureTones.mineral.text }}>
+                                  WATCHED
+                                </Text>
+                              </View>
+                              <View
+                                style={{
+                                  paddingHorizontal: 14,
+                                  paddingVertical: 10,
+                                  justifyContent: 'center',
+                                  backgroundColor: surface.blockElevated,
+                                  borderLeftWidth: 1.5,
+                                  borderLeftColor: surface.borderStrong,
+                                }}>
+                                <Text style={{ fontSize: 11.5, fontWeight: '900', letterSpacing: 0.5, color: surface.inkMuted }}>
+                                  {progress.rewatchCount}× TOTAL
+                                </Text>
+                              </View>
+                            </View>
+
+                            <View style={styles.counterSection}>
+                              <TouchableOpacity
+                                style={[styles.stepperBtn, { borderColor: surface.borderStrong, backgroundColor: surface.blockRecessed }]}
+                                onPress={handleDecrement}>
+                                <IconSymbol name="minus" size={22} color={surface.ink} />
+                              </TouchableOpacity>
+
+                              <View style={styles.chapterCenter}>
+                                <Text style={[styles.bigChapterNumber, { color: surface.ink }]}>
+                                  ×{progress.rewatchCount}
+                                </Text>
+                                <Text style={[styles.counterUnit, { color: surface.inkMuted }]}>
+                                  {progress.rewatchCount === 1 ? 'WATCH' : 'REWATCHES'}
+                                </Text>
+                              </View>
+
+                              <TouchableOpacity
+                                style={[styles.stepperBtnPrimary, { backgroundColor: MatureTones.mineral.highlight, borderColor: surface.borderStrong }]}
+                                onPress={handleIncrement}>
+                                <IconSymbol name="plus" size={22} color="#fff5ff" />
+                              </TouchableOpacity>
+                            </View>
+                          </View>
                         )}
-                      </View>
 
-                      <TouchableOpacity
-                        style={[styles.stepperBtnPrimary, { backgroundColor: MatureTones.mineral.accent, borderColor: surface.borderStrong }]}
-                        onPress={handleIncrement}
-                        onPressIn={() => startHold('up')}
-                        onPressOut={stopHold}>
-                        <IconSymbol name="plus" size={22} color={MatureTones.mineral.text} />
-                      </TouchableOpacity>
-                    </View>
-
-                    {story.totalChapters > 0 && (
-                      <View style={[styles.progressBarBg, { backgroundColor: surface.blockRecessed, borderColor: surface.border }]}>
-                        <View style={[styles.progressBarFill, { backgroundColor: MatureTones.mineral.highlight, width: `${Math.min((displayedChapter / story.totalChapters) * 100, 100)}%` }]} />
+                        <View
+                          style={{
+                            flexDirection: 'row',
+                            alignItems: 'stretch',
+                            borderWidth: 1.5,
+                            borderColor: surface.border,
+                            borderRadius: 8,
+                            overflow: 'hidden',
+                          }}>
+                          <View
+                            style={{
+                              flex: 1,
+                              justifyContent: 'center',
+                              paddingHorizontal: 12,
+                              paddingVertical: 8,
+                              backgroundColor: surface.blockElevated,
+                              borderRightWidth: 1.5,
+                              borderRightColor: surface.border,
+                            }}>
+                            <Text style={{ fontSize: 11, fontWeight: '900', letterSpacing: 0.6, color: surface.inkMuted }}>
+                              PAUSED AT (MIN)
+                            </Text>
+                            <Text style={{ fontSize: 9.5, fontWeight: '700', color: surface.inkDim, marginTop: 1 }}>
+                              OPTIONAL · IF MID-MOVIE
+                            </Text>
+                          </View>
+                          <TextInput
+                            style={{
+                              width: 72,
+                              textAlign: 'center',
+                              fontSize: 15,
+                              fontWeight: '900',
+                              color: (progress.currentMinute || 0) > 0 ? MatureTones.umber.highlight : surface.inkMuted,
+                              backgroundColor: surface.blockRecessed,
+                              paddingVertical: 6,
+                            }}
+                            placeholder="0m"
+                            placeholderTextColor={surface.inkDim}
+                            value={editMinute}
+                            onChangeText={setEditMinute}
+                            keyboardType="numeric"
+                            returnKeyType="done"
+                            onSubmitEditing={handleSaveMovieMinute}
+                            onBlur={handleSaveMovieMinute}
+                          />
+                          <TouchableOpacity
+                            activeOpacity={0.85}
+                            onPress={handleSaveMovieMinute}
+                            style={{
+                              justifyContent: 'center',
+                              paddingHorizontal: 14,
+                              backgroundColor: surface.blockElevated,
+                              borderLeftWidth: 1.5,
+                              borderLeftColor: surface.border,
+                            }}>
+                            <Text style={{ fontSize: 11, fontWeight: '900', color: surface.ink }}>
+                              SAVE
+                            </Text>
+                          </TouchableOpacity>
+                        </View>
                       </View>
+                    ) : (
+                      <>
+                        {/* Season Control (Anime & Series) */}
+                        {isEpisodic && !isEditingProgress && (
+                          <View style={styles.seasonRow}>
+                            <TouchableOpacity
+                              style={[styles.seasonBtn, { borderColor: surface.borderStrong, backgroundColor: surface.blockRecessed }]}
+                              onPress={handleSeasonDecrement}>
+                              <IconSymbol name="chevron.left" size={14} color={surface.ink} />
+                            </TouchableOpacity>
+                            <Text style={[styles.seasonLabel, { color: surface.ink }]}>
+                              SEASON {displayedSeason}{story.totalSeasons ? ` / ${story.totalSeasons}` : ''}
+                            </Text>
+                            <TouchableOpacity
+                              style={[styles.seasonBtn, { borderColor: surface.borderStrong, backgroundColor: surface.blockRecessed }]}
+                              onPress={handleSeasonIncrement}>
+                              <IconSymbol name="chevron.right" size={14} color={surface.ink} />
+                            </TouchableOpacity>
+                          </View>
+                        )}
+
+                        <View style={styles.counterSection}>
+                          <TouchableOpacity
+                            style={[styles.stepperBtn, { borderColor: surface.borderStrong, backgroundColor: surface.blockRecessed }]}
+                            onPress={handleDecrement}
+                            onPressIn={() => startHold('down')}
+                            onPressOut={stopHold}>
+                            <IconSymbol name="minus" size={22} color={surface.ink} />
+                          </TouchableOpacity>
+
+                          <View style={styles.chapterCenter}>
+                            {isEditingProgress ? (
+                              <View style={styles.inlineEditWrapper}>
+                                {isEpisodic && (
+                                  <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                                    <Text style={[styles.editPrefix, { color: surface.inkMuted }]}>S</Text>
+                                    <TextInput style={[styles.centeredChapterInput, { color: MatureTones.mineral.highlight, width: 45 }]} value={editSeason} onChangeText={setEditSeason} keyboardType="numeric" selectTextOnFocus />
+                                    <Text style={[styles.editPrefix, { color: surface.inkMuted, marginLeft: 8 }]}>E</Text>
+                                  </View>
+                                )}
+                                <TextInput
+                                  style={[styles.centeredChapterInput, { color: MatureTones.mineral.highlight }]}
+                                  value={editChapter}
+                                  onChangeText={setEditChapter}
+                                  keyboardType="numeric"
+                                  returnKeyType="done"
+                                  autoFocus
+                                  selectTextOnFocus
+                                  onBlur={handleUpdateManualProgress}
+                                  onSubmitEditing={handleUpdateManualProgress}
+                                />
+                              </View>
+                            ) : (
+                              <TouchableOpacity activeOpacity={0.7} onPress={() => setIsEditingProgress(true)} style={{ alignItems: 'center' }}>
+                                <Text style={[styles.bigChapterNumber, { color: surface.ink }]}>{displayedChapter}</Text>
+                                <Text style={[styles.counterUnit, { color: surface.inkMuted }]}>{isEpisodic ? 'EPISODE' : unitLabel.toUpperCase()}</Text>
+                              </TouchableOpacity>
+                            )}
+                          </View>
+
+                          <TouchableOpacity
+                            style={[styles.stepperBtnPrimary, { backgroundColor: MatureTones.mineral.accent, borderColor: surface.borderStrong }]}
+                            onPress={handleIncrement}
+                            onPressIn={() => startHold('up')}
+                            onPressOut={stopHold}>
+                            <IconSymbol name="plus" size={22} color={MatureTones.mineral.text} />
+                          </TouchableOpacity>
+                        </View>
+
+                        {story.totalChapters > 0 && (
+                          <View style={[styles.progressBarBg, { backgroundColor: surface.blockRecessed, borderColor: surface.border }]}>
+                            <View style={[styles.progressBarFill, { backgroundColor: MatureTones.mineral.highlight, width: `${Math.min((displayedChapter / story.totalChapters) * 100, 100)}%` }]} />
+                          </View>
+                        )}
+                      </>
                     )}
                   </View>
 

@@ -10,7 +10,7 @@ const router = express.Router();
 // @desc    Add or update reading progress
 router.post('/', auth, async (req, res) => {
     try {
-        const { storyId, currentChapter, currentSeason, status, notes, isFavorite, rating, isPrivate } = req.body;
+        const { storyId, currentChapter, currentSeason, rewatchCount, currentMinute, status, notes, isFavorite, rating, isPrivate } = req.body;
 
         // Verify story exists
         const story = await Story.findById(storyId);
@@ -25,6 +25,8 @@ router.post('/', auth, async (req, res) => {
             // Update existing
             if (currentChapter !== undefined) progress.currentChapter = currentChapter;
             if (currentSeason !== undefined) progress.currentSeason = currentSeason;
+            if (rewatchCount !== undefined) progress.rewatchCount = Math.max(0, rewatchCount);
+            if (currentMinute !== undefined) progress.currentMinute = Math.max(0, currentMinute);
             if (status) progress.status = status;
             if (notes !== undefined) progress.notes = notes;
             if (isFavorite !== undefined) progress.isFavorite = isFavorite;
@@ -38,6 +40,9 @@ router.post('/', auth, async (req, res) => {
             }
             if (status === 'Completed') {
                 progress.completedDate = Date.now();
+                if (story.type === 'Movie' && (!progress.rewatchCount || progress.rewatchCount === 0)) {
+                    progress.rewatchCount = 1;
+                }
             }
         } else {
             const maxOrderDoc = await ReadingProgress.findOne({ user: req.user._id })
@@ -51,12 +56,15 @@ router.post('/', auth, async (req, res) => {
                 story: storyId,
                 currentChapter: currentChapter || 0,
                 currentSeason: currentSeason || 1,
+                rewatchCount: rewatchCount || (story.type === 'Movie' && status === 'Completed' ? 1 : 0),
+                currentMinute: currentMinute || 0,
                 status: status || 'Plan to Read',
                 notes,
                 isFavorite,
                 rating,
                 isPrivate: isPrivate || false,
                 startDate: status === 'Reading' ? Date.now() : null,
+                completedDate: status === 'Completed' ? Date.now() : null,
                 preferenceOrder: nextOrder,
             });
 
@@ -124,6 +132,8 @@ router.get('/stats', auth, async (req, res) => {
             // Type breakdown
             mangaCount: allProgress.filter(p => !p.story || p.story.type === 'Manga').length,
             animeCount: allProgress.filter(p => p.story && p.story.type === 'Anime').length,
+            movieCount: allProgress.filter(p => p.story && p.story.type === 'Movie').length,
+            seriesCount: allProgress.filter(p => p.story && p.story.type === 'Series').length,
             
             // Genre breakdown
             genres: {}
@@ -168,28 +178,38 @@ router.put('/:id/increment', auth, async (req, res) => {
 
         if (!progress) return res.status(404).json({ message: 'Progress not found' });
 
-        // Roll-over logic for Anime
         const story = await Story.findById(progress.story);
-        if (story.type === 'Anime' && story.totalChapters && progress.currentChapter + 1 > story.totalChapters) {
-            progress.currentChapter = 1;
-            progress.currentSeason += 1;
+        if (!story) return res.status(404).json({ message: 'Story not found' });
+
+        if (story.type === 'Movie') {
+            progress.rewatchCount = (progress.rewatchCount || 0) + 1;
+            progress.currentMinute = 0;
+            progress.status = 'Completed';
+            if (!progress.startDate) progress.startDate = Date.now();
+            progress.completedDate = Date.now();
         } else {
-            progress.currentChapter += 1;
+            const isEpisodic = story.type === 'Anime' || story.type === 'Series';
+            if (isEpisodic && story.totalChapters && progress.currentChapter + 1 > story.totalChapters) {
+                progress.currentChapter = 1;
+                progress.currentSeason += 1;
+            } else {
+                progress.currentChapter += 1;
+            }
+
+            if (progress.status !== 'Reading') {
+                if (progress.status === 'Plan to Read') {
+                    progress.startDate = Date.now();
+                }
+                progress.status = 'Reading';
+            }
+
+            if (!isEpisodic && story.totalChapters && progress.currentChapter === story.totalChapters) {
+                progress.status = 'Completed';
+                progress.completedDate = Date.now();
+            }
         }
 
         progress.lastReadDate = Date.now();
-
-        if (progress.status !== 'Reading') {
-            if (progress.status === 'Plan to Read') {
-                progress.startDate = Date.now();
-            }
-            progress.status = 'Reading';
-        }
-
-        if (story.type !== 'Anime' && story.totalChapters && progress.currentChapter === story.totalChapters) {
-            progress.status = 'Completed';
-            progress.completedDate = Date.now();
-        }
 
         await progress.save();
         await progress.populate('story', 'title coverImage type totalChapters');
@@ -224,13 +244,25 @@ router.put('/:id/decrement', auth, async (req, res) => {
         if (!progress) return res.status(404).json({ message: 'Progress not found' });
 
         const story = await Story.findById(progress.story);
-        if (progress.currentChapter > 1) {
-            progress.currentChapter -= 1;
-        } else if (progress.currentChapter === 1 && story.type === 'Anime' && progress.currentSeason > 1) {
-            progress.currentSeason -= 1;
-            progress.currentChapter = story.totalChapters || 1;
-        } else if (progress.currentChapter > 0) {
-            progress.currentChapter -= 1;
+        if (!story) return res.status(404).json({ message: 'Story not found' });
+
+        if (story.type === 'Movie') {
+            if ((progress.rewatchCount || 0) > 1) {
+                progress.rewatchCount -= 1;
+            } else {
+                progress.rewatchCount = 0;
+                progress.status = 'Plan to Read';
+            }
+        } else {
+            const isEpisodic = story.type === 'Anime' || story.type === 'Series';
+            if (progress.currentChapter > 1) {
+                progress.currentChapter -= 1;
+            } else if (progress.currentChapter === 1 && isEpisodic && progress.currentSeason > 1) {
+                progress.currentSeason -= 1;
+                progress.currentChapter = story.totalChapters || 1;
+            } else if (progress.currentChapter > 0) {
+                progress.currentChapter -= 1;
+            }
         }
 
         progress.lastReadDate = Date.now();

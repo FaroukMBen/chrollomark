@@ -350,7 +350,35 @@ export default function LibraryScreen() {
   const renderStoryItem = (item: any) => {
     const itemKey = `${viewMode}-${item._id}`;
     const tone = getMatureTone(item.status);
+    const isMovie = item.story?.type === 'Movie';
+    const isMovieWatched = isMovie && (item.rewatchCount || 0) > 0;
     const isEpisodic = item.story?.type === 'Anime' || item.story?.type === 'Series';
+    const listProgressLabel = isMovie
+      ? item.rewatchCount > 0
+        ? `Watched ×${item.rewatchCount}`
+        : item.currentMinute > 0
+          ? `Paused ${item.currentMinute}m`
+          : 'Unwatched'
+      : isEpisodic
+        ? `S${item.currentSeason || 1} E${item.currentChapter}`
+        : `Ch. ${item.currentChapter}`;
+    const gridProgressLabel = isMovie
+      ? item.rewatchCount > 0
+        ? `SEEN ×${item.rewatchCount}`
+        : item.currentMinute > 0
+          ? `${item.currentMinute} MIN`
+          : 'UNSEEN'
+      : isEpisodic
+        ? `S${item.currentSeason || 1} E${item.currentChapter}`
+        : `CH.${item.currentChapter}`;
+    const gridPlusLabel = isMovie
+      ? isMovieWatched
+        ? `WATCHED · +1`
+        : 'MARK WATCHED'
+      : isEpisodic
+        ? '+1 EP'
+        : '+1 CH';
+    const movieActionBg = isMovieWatched ? MatureTones.mineral.highlight : MatureTones.plum.highlight;
 
     if (viewMode === 'list') {
       return (
@@ -382,7 +410,7 @@ export default function LibraryScreen() {
               </TouchableOpacity>
               <TouchableOpacity
                 activeOpacity={0.85}
-                style={[styles.cardPlusCell, { backgroundColor: tone.highlight }]}
+                style={[styles.cardPlusCell, { backgroundColor: isMovie ? movieActionBg : tone.highlight }]}
                 onPress={async (e) => {
                   e.stopPropagation();
                   try {
@@ -392,7 +420,11 @@ export default function LibraryScreen() {
                     console.log(err);
                   }
                 }}>
-                <IconSymbol name="plus" size={18} color="#fff5ff" />
+                <IconSymbol
+                  name={isMovie ? (isMovieWatched ? 'checkmark.circle.fill' : 'play.fill') : 'plus'}
+                  size={18}
+                  color="#fff5ff"
+                />
               </TouchableOpacity>
             </View>
           }>
@@ -416,8 +448,8 @@ export default function LibraryScreen() {
                 </View>
               )}
               <Text style={facetStyles.chapter} numberOfLines={1}>
-                {isEpisodic ? `S${item.currentSeason || 1} E${item.currentChapter}` : `Ch. ${item.currentChapter}`}
-                {item.story?.totalChapters ? ` / ${item.story.totalChapters}` : ''}
+                {listProgressLabel}
+                {!isMovie && item.story?.totalChapters ? ` / ${item.story.totalChapters}` : ''}
               </Text>
             </View>
           </View>
@@ -470,7 +502,7 @@ export default function LibraryScreen() {
             </View>
             <View style={[styles.splitCellRight, { backgroundColor: surface.blockElevated }]}>
               <Text style={[styles.splitCellText, { color: surface.inkMuted }]} numberOfLines={1}>
-                {isEpisodic ? `S${item.currentSeason || 1} E${item.currentChapter}` : `CH.${item.currentChapter}`}
+                {gridProgressLabel}
               </Text>
             </View>
           </View>
@@ -485,7 +517,7 @@ export default function LibraryScreen() {
             </Text>
           </TouchableOpacity>
 
-          {/* Cell 4: +1 Action */}
+          {/* Cell 4: +1 / Watch Action */}
           <TouchableOpacity
             activeOpacity={0.85}
             onPress={async () => {
@@ -496,9 +528,16 @@ export default function LibraryScreen() {
                 console.log(err);
               }
             }}
-            style={[styles.gridPlusCell, { backgroundColor: tone.highlight, borderTopColor: surface.border }]}>
-            <IconSymbol name="plus" size={13} color="#fff5ff" />
-            <Text style={styles.gridPlusText}>+1 {isEpisodic ? 'EP' : 'CH'}</Text>
+            style={[
+              styles.gridPlusCell,
+              { backgroundColor: isMovie ? movieActionBg : tone.highlight, borderTopColor: surface.border },
+            ]}>
+            <IconSymbol
+              name={isMovie ? (isMovieWatched ? 'checkmark.circle.fill' : 'play.fill') : 'plus'}
+              size={13}
+              color="#fff5ff"
+            />
+            <Text style={styles.gridPlusText}>{gridPlusLabel}</Text>
           </TouchableOpacity>
         </View>
       );
@@ -562,10 +601,17 @@ export default function LibraryScreen() {
     () =>
       progress.map((item, index) => {
         const tone = getMatureTone(item.status);
+        const isMovie = item.story?.type === 'Movie';
         const isEpisodic = item.story?.type === 'Anime' || item.story?.type === 'Series';
-        const progressLabel = isEpisodic
-          ? `S${item.currentSeason || 1} E${item.currentChapter}`
-          : `Ch. ${item.currentChapter}`;
+        const progressLabel = isMovie
+          ? item.rewatchCount > 0
+            ? `Watched ×${item.rewatchCount}`
+            : item.currentMinute > 0
+              ? `Paused ${item.currentMinute}m`
+              : 'Unwatched'
+          : isEpisodic
+            ? `S${item.currentSeason || 1} E${item.currentChapter}`
+            : `Ch. ${item.currentChapter}`;
         return {
           id: item._id,
           title: item.story?.title || 'Untitled',

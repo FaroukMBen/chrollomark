@@ -361,6 +361,8 @@ class ApiService {
         storyId: string;
         currentChapter?: number;
         currentSeason?: number;
+        rewatchCount?: number;
+        currentMinute?: number;
         status?: string;
         notes?: string;
         isFavorite?: boolean;
