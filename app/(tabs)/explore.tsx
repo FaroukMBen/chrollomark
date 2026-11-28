@@ -517,28 +517,28 @@ export default function ExploreScreen() {
     source === 'local'
       ? localResults
       : source === 'mangadex'
-      ? mdResults
-      : source === 'tmdb'
-      ? tmdbResults
-      : alResults;
+        ? mdResults
+        : source === 'tmdb'
+          ? tmdbResults
+          : alResults;
 
   const currentLoading =
     source === 'local'
       ? localLoading
       : source === 'mangadex'
-      ? mdLoading
-      : source === 'tmdb'
-      ? tmdbLoading
-      : alLoading;
+        ? mdLoading
+        : source === 'tmdb'
+          ? tmdbLoading
+          : alLoading;
 
   const totalCount =
     source === 'local'
       ? localTotal
       : source === 'mangadex'
-      ? mdTotal
-      : source === 'tmdb'
-      ? tmdbTotal
-      : alTotal;
+        ? mdTotal
+        : source === 'tmdb'
+          ? tmdbTotal
+          : alTotal;
 
   /**
    * Group items into Bento-Mosaic rows:
@@ -605,19 +605,19 @@ export default function ExploreScreen() {
     const sourceLabel = isMD
       ? 'MANGADEX'
       : isAL
-      ? item.type?.toUpperCase() || 'ANILIST'
-      : isTMDB
-      ? item.type === 'Series'
-        ? 'TV SERIES'
-        : 'MOVIE'
-      : item.type?.toUpperCase() || 'CHROLLO';
+        ? item.type?.toUpperCase() || 'ANILIST'
+        : isTMDB
+          ? item.type === 'Series'
+            ? 'TV SERIES'
+            : 'MOVIE'
+          : item.type?.toUpperCase() || 'CHROLLO';
 
     const ratingBadge =
       item.contentRating === 'erotica' || item.contentRating === 'pornographic'
         ? { label: '18+', tone: MatureTones.crimson }
         : item.contentRating === 'suggestive'
-        ? { label: '16+', tone: MatureTones.umber }
-        : null;
+          ? { label: '16+', tone: MatureTones.umber }
+          : null;
 
     return {
       title,
@@ -641,12 +641,11 @@ export default function ExploreScreen() {
       return (
         <TouchableOpacity
           style={[
-            styles.bentoActionSlice,
-            compact && styles.bentoActionSliceCompact,
+            styles.cardFooterBtn,
+            compact && styles.cardFooterBtnCompact,
             {
+              borderTopColor: surface.borderStrong,
               backgroundColor: isAlreadyInSync ? syncTone.base : syncTone.accent,
-              borderColor: surface.borderStrong,
-              borderBottomColor: syncTone.highlight,
             },
           ]}
           onPress={() => handleOpenSyncCheck(item)}
@@ -675,19 +674,12 @@ export default function ExploreScreen() {
     return (
       <TouchableOpacity
         style={[
-          styles.bentoActionSlice,
-          compact && styles.bentoActionSliceCompact,
-          inLib
-            ? {
-                backgroundColor: MatureTones.mineral.base,
-                borderColor: MatureTones.mineral.accent,
-                borderBottomColor: MatureTones.mineral.highlight,
-              }
-            : {
-                backgroundColor: activeSourceTone.accent,
-                borderColor: surface.borderStrong,
-                borderBottomColor: activeSourceTone.highlight,
-              },
+          styles.cardFooterBtn,
+          compact && styles.cardFooterBtnCompact,
+          {
+            borderTopColor: surface.borderStrong,
+            backgroundColor: inLib ? MatureTones.mineral.base : activeSourceTone.accent,
+          },
         ]}
         onPress={() => !inLib && handleAddToLibrary(item, source)}
         disabled={inLib}
@@ -710,24 +702,30 @@ export default function ExploreScreen() {
   };
 
   /**
-   * 3-Piece Horizontal Spotlight Bento Card (Zero Fade!)
-   * Piece 1: Left Unobstructed Poster
-   * Piece 2: Top-Right Editorial Info Compartment (Solid Mature Tone)
-   * Piece 3: Bottom-Right Tactile Action Slice
+   * Unified Soft-Brutalist Horizontal Spotlight Card
    */
   const renderSpotlightTile = (item: any, globalIndex: number) => {
     const meta = extractCardMeta(item);
     const rankNum = String(globalIndex + 1).padStart(2, '0');
 
     return (
-      <View key={`spot-tile-${globalIndex}`} style={styles.spotlightShell}>
-        {/* PIECE 1: Left Poster Block (Pure Cover, Zero Fade) */}
+      <View
+        key={`spot-tile-${globalIndex}`}
+        style={[
+          styles.unifiedSpotlightCard,
+          {
+            backgroundColor: surface.block,
+            borderColor: surface.borderStrong,
+            shadowColor: surface.cardSlab,
+          },
+        ]}>
+        {/* Left Flush Poster */}
         <TouchableOpacity
           activeOpacity={0.85}
           onPress={() => router.push(meta.detailRoute as any)}
           style={[
             styles.spotlightPosterSlice,
-            { backgroundColor: surface.blockElevated, borderColor: surface.border },
+            { backgroundColor: surface.blockElevated, borderRightColor: surface.borderStrong },
           ]}>
           {meta.coverUri ? (
             <Image source={{ uri: meta.coverUri }} style={StyleSheet.absoluteFill} contentFit="cover" />
@@ -736,7 +734,6 @@ export default function ExploreScreen() {
               <IconSymbol name="book.fill" size={30} color={surface.inkDim} />
             </View>
           )}
-          {/* Solid Index Corner Block */}
           <View style={[styles.solidCornerIndex, { backgroundColor: '#121217', borderColor: '#2A2A35' }]}>
             <Text style={[styles.solidCornerIndexText, { color: '#D4D6E0' }]}>
               #{rankNum}
@@ -755,114 +752,80 @@ export default function ExploreScreen() {
           )}
         </TouchableOpacity>
 
-        {/* RIGHT STACK: Piece 2 (Info) + Piece 3 (Action) */}
+        {/* Right Info + Flush Action Footer */}
         <View style={styles.spotlightRightCol}>
-          {/* PIECE 2: Editorial Info Compartment */}
           <TouchableOpacity
             activeOpacity={0.88}
             onPress={() => router.push(meta.detailRoute as any)}
-            style={[
-              styles.spotlightInfoSlice,
-              {
-                backgroundColor: isDark ? activeSourceTone.base : surface.block,
-                borderColor: isDark ? activeSourceTone.accent : surface.border,
-              },
-            ]}>
-            {/* Stepped Top Accent Bar */}
-            <View style={[styles.steppedCrestBar, { backgroundColor: activeSourceTone.highlight }]} />
-
-            <View style={styles.spotlightTagRow}>
-              <View style={[styles.solidMicroTag, { backgroundColor: activeSourceTone.accent }]}>
-                <Text style={[styles.solidMicroTagText, { color: activeSourceTone.text }]}>
-                  {meta.sourceLabel}
-                </Text>
-              </View>
-              <View style={[styles.solidMicroTag, { backgroundColor: meta.releaseTone.base, borderColor: meta.releaseTone.accent, borderWidth: 1 }]}>
-                <View style={[styles.microSquareDot, { backgroundColor: meta.releaseTone.highlight }]} />
-                <Text style={[styles.solidMicroTagText, { color: meta.releaseTone.text }]}>
-                  {meta.status.toUpperCase()}
-                </Text>
-              </View>
+            style={styles.spotlightInfoBody}>
+            <View style={styles.inlineStatusRow}>
+              <View style={[styles.microSquareDot, { backgroundColor: meta.releaseTone.highlight }]} />
+              <Text style={[styles.inlineMetaAccent, { color: meta.releaseTone.highlight }]}>
+                {meta.status.toUpperCase()}
+              </Text>
+              <Text style={[styles.inlineMetaMuted, { color: surface.inkMuted }]}>
+                · {meta.sourceLabel}
+              </Text>
               {meta.year ? (
-                <Text style={[styles.spotlightYear, { color: isDark ? activeSourceTone.text : surface.inkMuted }]}>
+                <Text style={[styles.spotlightYear, { color: surface.inkMuted }]}>
                   {meta.year}
                 </Text>
               ) : null}
             </View>
 
-            <Text
-              style={[styles.spotlightTitle, { color: isDark ? '#F4F5FA' : surface.ink }]}
-              numberOfLines={2}>
+            <Text style={[styles.spotlightTitle, { color: surface.ink }]} numberOfLines={2}>
               {meta.title}
             </Text>
 
             {meta.author ? (
-              <Text
-                style={[styles.spotlightAuthor, { color: isDark ? '#A3A7BA' : surface.inkMuted }]}
-                numberOfLines={1}>
+              <Text style={[styles.spotlightAuthor, { color: surface.inkMuted }]} numberOfLines={1}>
                 {meta.author}
               </Text>
             ) : null}
 
             {item.description ? (
-              <Text
-                style={[styles.spotlightDesc, { color: isDark ? '#8B8FA3' : surface.inkMuted }]}
-                numberOfLines={2}>
+              <Text style={[styles.spotlightDesc, { color: surface.inkMuted }]} numberOfLines={2}>
                 {item.description}
               </Text>
             ) : null}
 
             {meta.tags.length > 0 && (
-              <View style={styles.genreBlocksRow}>
-                {meta.tags.slice(0, 3).map((tag: string) => (
-                  <View
-                    key={tag}
-                    style={[
-                      styles.solidGenreChip,
-                      {
-                        backgroundColor: isDark ? '#111119' : surface.blockElevated,
-                        borderColor: isDark ? activeSourceTone.accent : surface.border,
-                      },
-                    ]}>
-                    <Text
-                      style={[
-                        styles.solidGenreChipText,
-                        { color: isDark ? activeSourceTone.text : surface.inkMuted },
-                      ]}
-                      numberOfLines={1}>
-                      {tag}
-                    </Text>
-                  </View>
-                ))}
-              </View>
+              <Text style={[styles.inlineGenresText, { color: surface.inkDim }]} numberOfLines={1}>
+                {meta.tags.slice(0, 3).join(' · ')}
+              </Text>
             )}
           </TouchableOpacity>
 
-          {/* PIECE 3: Bottom-Right Action Slice */}
-          <View style={styles.spotlightActionWrap}>{renderCardActionSlice(item, meta.inLib)}</View>
+          {renderCardActionSlice(item, meta.inLib)}
         </View>
       </View>
     );
   };
 
   /**
-   * 3-Piece Vertical Mosaic Card (Zero Fade!)
-   * Piece 1: Pure Cover Block + Solid Corner Tags
-   * Piece 2: Solid Stepped Info Block
-   * Piece 3: Tactile Bottom Action Block
+   * Unified Soft-Brutalist Vertical Grid Card
    */
   const renderGridTile = (item: any, globalIndex: number) => {
     const meta = extractCardMeta(item);
 
     return (
-      <View key={`grid-tile-${globalIndex}`} style={styles.mosaicCardShell}>
-        {/* PIECE 1: Unobstructed Cover Compartment */}
+      <View
+        key={`grid-tile-${globalIndex}`}
+        style={[
+          styles.unifiedGridCard,
+          {
+            backgroundColor: surface.block,
+            borderColor: surface.borderStrong,
+            shadowColor: surface.cardSlab,
+          },
+        ]}>
+        {/* Top Flush Cover */}
         <TouchableOpacity
           activeOpacity={0.85}
           onPress={() => router.push(meta.detailRoute as any)}
           style={[
             styles.mosaicCoverSlice,
-            { backgroundColor: surface.blockElevated, borderColor: surface.border },
+            { backgroundColor: surface.blockElevated, borderBottomColor: surface.borderStrong },
           ]}>
           {meta.coverUri ? (
             <Image source={{ uri: meta.coverUri }} style={StyleSheet.absoluteFill} contentFit="cover" />
@@ -872,7 +835,6 @@ export default function ExploreScreen() {
             </View>
           )}
 
-          {/* Solid Top-Left Source Tag */}
           <View
             style={[
               styles.mosaicTopLeftTag,
@@ -884,7 +846,6 @@ export default function ExploreScreen() {
             </Text>
           </View>
 
-          {/* Solid Top-Right Year or Maturity Tag */}
           {meta.ratingBadge ? (
             <View
               style={[
@@ -906,29 +867,18 @@ export default function ExploreScreen() {
           ) : null}
         </TouchableOpacity>
 
-        {/* PIECE 2: Solid Info Compartment with Stepped Status Bar */}
+        {/* Middle Info Body */}
         <TouchableOpacity
           activeOpacity={0.88}
           onPress={() => router.push(meta.detailRoute as any)}
-          style={[
-            styles.mosaicInfoSlice,
-            { backgroundColor: surface.block, borderColor: surface.border },
-          ]}>
-          {/* Crisp Status Accent Strip at the cut seam */}
-          <View style={[styles.mosaicStatusStrip, { backgroundColor: meta.releaseTone.highlight }]} />
-
-          <View style={styles.mosaicMetaTop}>
-            <View
-              style={[
-                styles.solidStatusChip,
-                { backgroundColor: meta.releaseTone.base, borderColor: meta.releaseTone.accent },
-              ]}>
-              <Text style={[styles.solidStatusChipText, { color: meta.releaseTone.text }]}>
-                {meta.status.toUpperCase()}
-              </Text>
-            </View>
+          style={styles.gridInfoBody}>
+          <View style={styles.inlineStatusRow}>
+            <View style={[styles.microSquareDot, { backgroundColor: meta.releaseTone.highlight }]} />
+            <Text style={[styles.inlineMetaAccent, { color: meta.releaseTone.highlight }]}>
+              {meta.status.toUpperCase()}
+            </Text>
             {meta.year && meta.ratingBadge ? (
-              <Text style={[styles.mosaicYearInline, { color: surface.inkDim }]}>{meta.year}</Text>
+              <Text style={[styles.spotlightYear, { color: surface.inkDim }]}>{meta.year}</Text>
             ) : null}
           </View>
 
@@ -939,26 +889,9 @@ export default function ExploreScreen() {
           <Text style={[styles.mosaicAuthor, { color: surface.inkMuted }]} numberOfLines={1}>
             {meta.author || (meta.tags[0] ? meta.tags.slice(0, 2).join(' · ') : 'Catalog Entry')}
           </Text>
-
-          {meta.tags.length > 0 && (
-            <View style={styles.mosaicGenreRow}>
-              {meta.tags.slice(0, 2).map((t: string) => (
-                <View
-                  key={t}
-                  style={[
-                    styles.mosaicGenreBlock,
-                    { backgroundColor: surface.blockElevated, borderColor: surface.border },
-                  ]}>
-                  <Text style={[styles.mosaicGenreText, { color: surface.inkMuted }]} numberOfLines={1}>
-                    {t}
-                  </Text>
-                </View>
-              ))}
-            </View>
-          )}
         </TouchableOpacity>
 
-        {/* PIECE 3: Sliced Bottom Action Block */}
+        {/* Bottom Flush Action Footer */}
         {renderCardActionSlice(item, meta.inLib, true)}
       </View>
     );
@@ -1001,8 +934,8 @@ export default function ExploreScreen() {
         {source === 'tmdb' && tmdbMissingKey
           ? 'Add TMDB_ACCESS_TOKEN or TMDB_API_KEY in server/.env and restart the server to browse Movies & Series.'
           : search.trim()
-          ? `Nothing matched "${search}". Try adjusting your query or filters.`
-          : 'No titles matched your active filter blocks.'}
+            ? `Nothing matched "${search}". Try adjusting your query or filters.`
+            : 'No titles matched your active filter blocks.'}
       </Text>
       {activeFilterCount > 0 && (
         <TouchableOpacity
@@ -1016,306 +949,274 @@ export default function ExploreScreen() {
 
   return (
     <SafeAreaView edges={['top', 'left', 'right']} style={[styles.container, { backgroundColor: surface.canvas }]}>
-      {/* ──── TOP CONTROL DECK BAND (Distinct Palette Zone: #312238 / #3c2944 / #4d4351) ──── */}
-      <View
-        style={[
-          styles.topDeckZone,
-          { backgroundColor: surface.deckSurface, borderBottomColor: surface.deckBorder },
-        ]}>
-        <View style={styles.deckOuterWrapper}>
-          <View style={styles.deckShell}>
-            {/* ROW 1: Title Block + Safe Browser Tile */}
-            <View style={styles.deckTopRow}>
-              <View
-                style={[
-                  styles.deckTitleCell,
-                  { backgroundColor: surface.deckBlock, borderColor: surface.deckBorder },
-                ]}>
-                <View style={[styles.deckAccentBar, { backgroundColor: activeSourceTone.highlight }]} />
-                <View style={styles.deckTitleContent}>
-                  <View style={styles.deckEyebrowRow}>
-                    <Text style={[styles.deckEyebrow, { color: surface.inkMuted }]}>
-                      DISCOVERY // BENTO
-                    </Text>
-                    <View
-                      style={[
-                        styles.deckCountPill,
-                        { backgroundColor: activeSourceTone.accent, borderColor: activeSourceTone.highlight },
-                      ]}>
-                      <Text style={[styles.deckCountText, { color: activeSourceTone.text }]}>
-                        {totalCount.toLocaleString()} TITLES
-                      </Text>
-                    </View>
-                  </View>
-                  <Text style={[styles.deckMainTitle, { color: surface.ink }]}>Explore</Text>
-                </View>
-              </View>
-
-              <TouchableOpacity
-                activeOpacity={0.85}
-                onPress={() => router.push('/navigator')}
-                style={[
-                  styles.deckBrowserCell,
-                  {
-                    backgroundColor: MatureTones.mineral.base,
-                    borderColor: MatureTones.mineral.accent,
-                    borderBottomColor: MatureTones.mineral.highlight,
-                  },
-                ]}>
-                <IconSymbol name="shield.fill" size={18} color={MatureTones.mineral.highlight} />
-                <Text style={[styles.deckBrowserLabel, { color: MatureTones.mineral.text }]}>
-                  BROWSER
-                </Text>
-              </TouchableOpacity>
+      {/* ──── SOFT-BRUTALIST FLUSH-GRID CONTROL DECK ──── */}
+      <View style={styles.deckOuterWrapper}>
+        <View
+          style={[
+            styles.brutalHeaderBox,
+            {
+              backgroundColor: surface.deckBlock,
+              borderColor: surface.borderStrong,
+              shadowColor: surface.cardSlab,
+            },
+          ]}>
+          {/* BAND 1: Title + Safe Browser Cell */}
+          <View style={styles.brutalTopBand}>
+            <View style={styles.brutalTitleBlock}>
+              <Text style={[styles.deckMainTitle, { color: surface.ink }]}>Explore</Text>
+              <Text style={[styles.deckSubLine, { color: surface.inkMuted }]}>
+                {totalCount.toLocaleString()} titles · {source.toUpperCase()}
+              </Text>
             </View>
 
-            {/* ROW 2: 4-Piece Source Mosaic Selector */}
-            <View style={styles.sourceMosaicRow}>
+            <TouchableOpacity
+              activeOpacity={0.85}
+              onPress={() => router.push('/navigator')}
+              style={[
+                styles.brutalBrowserCell,
+                {
+                  backgroundColor: MatureTones.mineral.base,
+                  borderLeftColor: surface.borderStrong,
+                },
+              ]}>
+              <IconSymbol name="shield.fill" size={17} color={MatureTones.mineral.highlight} />
+              <Text style={[styles.deckBrowserLabel, { color: MatureTones.mineral.text }]}>
+                BROWSER
+              </Text>
+            </TouchableOpacity>
+          </View>
+
+          {/* BAND 2: Flush 4-Cell Source Switcher */}
+          <View style={[styles.brutalSourceBand, { borderTopColor: surface.borderStrong }]}>
+            {(
+              [
+                { key: 'local' as SourceTab, label: 'CHROLLO', icon: 'books.vertical.fill' as const },
+                { key: 'mangadex' as SourceTab, label: 'MANGADEX', icon: 'book.fill' as const },
+                { key: 'anilist' as SourceTab, label: 'ANILIST', icon: 'sparkles' as const },
+                { key: 'tmdb' as SourceTab, label: 'MOVIES/TV', icon: 'play.circle.fill' as const },
+              ] as const
+            ).map(({ key, label, icon }, idx) => {
+              const isActive = source === key;
+              const sTone = SourceTones[key];
+              return (
+                <TouchableOpacity
+                  key={key}
+                  activeOpacity={0.85}
+                  onPress={() => setSource(key)}
+                  style={[
+                    styles.brutalSourceCell,
+                    idx < 3 && { borderRightWidth: 1.5, borderRightColor: surface.borderStrong },
+                    isActive
+                      ? {
+                        backgroundColor: sTone.highlight,
+                        borderBottomWidth: 3,
+                        borderBottomColor: sTone.base,
+                      }
+                      : {
+                        backgroundColor: surface.deckBlockRecessed,
+                      },
+                  ]}>
+                  <IconSymbol
+                    name={icon}
+                    size={13}
+                    color={isActive ? '#fff5ff' : surface.inkMuted}
+                  />
+                  <Text
+                    style={[
+                      styles.sourceMosaicText,
+                      { color: isActive ? '#fff5ff' : surface.inkMuted },
+                    ]}>
+                    {label}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+
+          {/* BAND 2.5: Flush Sub-Mode Strip for AniList or TMDB */}
+          {source === 'anilist' && (
+            <View style={[styles.brutalSubModeBand, { borderTopColor: surface.borderStrong }]}>
               {(
                 [
-                  { key: 'local' as SourceTab, label: 'CHROLLO', icon: 'books.vertical.fill' as const },
-                  { key: 'mangadex' as SourceTab, label: 'MANGADEX', icon: 'book.fill' as const },
-                  { key: 'anilist' as SourceTab, label: 'ANILIST', icon: 'sparkles' as const },
-                  { key: 'tmdb' as SourceTab, label: 'MOVIES/TV', icon: 'play.circle.fill' as const },
+                  { key: 'MANGA' as const, label: 'MANGA & MANHWA', icon: 'book.fill' as const, tone: MatureTones.slate },
+                  { key: 'ANIME' as const, label: 'ANIME SERIES', icon: 'play.fill' as const, tone: MatureTones.umber },
                 ] as const
-              ).map(({ key, label, icon }) => {
-                const isActive = source === key;
-                const sTone = SourceTones[key];
+              ).map((m, idx) => {
+                const active = alType === m.key;
                 return (
                   <TouchableOpacity
-                    key={key}
+                    key={m.key}
                     activeOpacity={0.85}
-                    onPress={() => setSource(key)}
+                    onPress={() => setAlType(m.key)}
                     style={[
-                      styles.sourceMosaicTile,
-                      isActive
-                        ? {
-                            backgroundColor: sTone.highlight,
-                            borderColor: sTone.text,
-                            borderBottomWidth: 3,
-                            borderBottomColor: sTone.base,
-                          }
-                        : {
-                            backgroundColor: surface.deckBlockRecessed,
-                            borderColor: surface.deckBorder,
-                          },
+                      styles.brutalSubModeCell,
+                      idx === 0 && { borderRightWidth: 1.5, borderRightColor: surface.borderStrong },
+                      active
+                        ? { backgroundColor: m.tone.accent, borderBottomWidth: 2.5, borderBottomColor: m.tone.highlight }
+                        : { backgroundColor: surface.deckBlockRecessed },
                     ]}>
-                    <IconSymbol
-                      name={icon}
-                      size={13}
-                      color={isActive ? '#fff5ff' : surface.inkMuted}
-                    />
-                    <Text
+                    <View
                       style={[
-                        styles.sourceMosaicText,
-                        { color: isActive ? '#fff5ff' : surface.inkMuted },
+                        styles.microSquareDot,
+                        { backgroundColor: active ? m.tone.highlight : surface.inkDim },
                       ]}
-                      numberOfLines={1}>
-                      {label}
+                    />
+                    <IconSymbol name={m.icon} size={13} color={active ? m.tone.text : surface.inkMuted} />
+                    <Text style={[styles.subModeText, { color: active ? m.tone.text : surface.inkMuted }]}>
+                      {m.label}
                     </Text>
                   </TouchableOpacity>
                 );
               })}
             </View>
+          )}
 
-            {/* ROW 2.5: Sub-Mode Bento Strip for AniList (Manga/Anime) or TMDB (Movies/Series) */}
-            {source === 'anilist' && (
-              <View style={styles.subModeRow}>
-                {(
-                  [
-                    { key: 'MANGA' as const, label: 'MANGA & MANHWA', icon: 'book.fill' as const, tone: MatureTones.slate },
-                    { key: 'ANIME' as const, label: 'ANIME SERIES', icon: 'play.fill' as const, tone: MatureTones.umber },
-                  ] as const
-                ).map((m) => {
-                  const active = alType === m.key;
-                  return (
-                    <TouchableOpacity
-                      key={m.key}
-                      activeOpacity={0.85}
-                      onPress={() => setAlType(m.key)}
+          {source === 'tmdb' && (
+            <View style={[styles.brutalSubModeBand, { borderTopColor: surface.borderStrong }]}>
+              {(
+                [
+                  { key: 'movie' as const, label: 'MOVIES', icon: 'play.fill' as const, tone: MatureTones.mineral },
+                  { key: 'tv' as const, label: 'TV SERIES', icon: 'desktopcomputer' as const, tone: MatureTones.plum },
+                ] as const
+              ).map((m, idx) => {
+                const active = tmdbType === m.key;
+                return (
+                  <TouchableOpacity
+                    key={m.key}
+                    activeOpacity={0.85}
+                    onPress={() => setTmdbType(m.key)}
+                    style={[
+                      styles.brutalSubModeCell,
+                      idx === 0 && { borderRightWidth: 1.5, borderRightColor: surface.borderStrong },
+                      active
+                        ? { backgroundColor: m.tone.accent, borderBottomWidth: 2.5, borderBottomColor: m.tone.highlight }
+                        : { backgroundColor: surface.deckBlockRecessed },
+                    ]}>
+                    <View
                       style={[
-                        styles.subModeTile,
-                        active
-                          ? { backgroundColor: m.tone.accent, borderColor: m.tone.highlight }
-                          : { backgroundColor: surface.deckBlockRecessed, borderColor: surface.deckBorder },
-                      ]}>
-                      <View
-                        style={[
-                          styles.microSquareDot,
-                          { backgroundColor: active ? m.tone.highlight : surface.inkDim },
-                        ]}
-                      />
-                      <IconSymbol name={m.icon} size={13} color={active ? m.tone.text : surface.inkMuted} />
-                      <Text style={[styles.subModeText, { color: active ? m.tone.text : surface.inkMuted }]}>
-                        {m.label}
-                      </Text>
-                    </TouchableOpacity>
-                  );
-                })}
-              </View>
-            )}
+                        styles.microSquareDot,
+                        { backgroundColor: active ? m.tone.highlight : surface.inkDim },
+                      ]}
+                    />
+                    <IconSymbol name={m.icon} size={13} color={active ? m.tone.text : surface.inkMuted} />
+                    <Text style={[styles.subModeText, { color: active ? m.tone.text : surface.inkMuted }]}>
+                      {m.label}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+          )}
 
-            {source === 'tmdb' && (
-              <View style={styles.subModeRow}>
-                {(
-                  [
-                    { key: 'movie' as const, label: 'MOVIES', icon: 'play.fill' as const, tone: MatureTones.mineral },
-                    { key: 'tv' as const, label: 'TV SERIES', icon: 'desktopcomputer' as const, tone: MatureTones.plum },
-                  ] as const
-                ).map((m) => {
-                  const active = tmdbType === m.key;
-                  return (
-                    <TouchableOpacity
-                      key={m.key}
-                      activeOpacity={0.85}
-                      onPress={() => setTmdbType(m.key)}
-                      style={[
-                        styles.subModeTile,
-                        active
-                          ? { backgroundColor: m.tone.accent, borderColor: m.tone.highlight }
-                          : { backgroundColor: surface.deckBlockRecessed, borderColor: surface.deckBorder },
-                      ]}>
-                      <View
-                        style={[
-                          styles.microSquareDot,
-                          { backgroundColor: active ? m.tone.highlight : surface.inkDim },
-                        ]}
-                      />
-                      <IconSymbol name={m.icon} size={13} color={active ? m.tone.text : surface.inkMuted} />
-                      <Text style={[styles.subModeText, { color: active ? m.tone.text : surface.inkMuted }]}>
-                        {m.label}
-                      </Text>
-                    </TouchableOpacity>
-                  );
-                })}
-              </View>
-            )}
-
-            {/* ROW 3: Search Input Slice + Filter Matrix Trigger Slice */}
-            <View style={styles.deckBottomRow}>
-              <View
-                style={[
-                  styles.deckSearchSlice,
-                  { backgroundColor: surface.deckBlockRecessed, borderColor: surface.deckBorder },
-                ]}>
-                <IconSymbol name="magnifyingglass" size={16} color={ surface.inkMuted } />
-                <TextInput
-                  style={[styles.deckSearchInput, { color: surface.ink }]}
-                  placeholder={
-                    source === 'mangadex'
-                      ? 'Search MangaDex catalog...'
-                      : source === 'anilist'
+          {/* BAND 3: Flush Search Input + Filter Matrix Trigger */}
+          <View style={[styles.brutalSearchBand, { borderTopColor: surface.borderStrong }]}>
+            <View
+              style={[
+                styles.brutalSearchCell,
+                { backgroundColor: surface.deckBlockRecessed },
+              ]}>
+              <IconSymbol name="magnifyingglass" size={16} color={surface.inkMuted} />
+              <TextInput
+                style={[styles.deckSearchInput, { color: surface.ink }]}
+                placeholder={
+                  source === 'mangadex'
+                    ? 'Search MangaDex catalog...'
+                    : source === 'anilist'
                       ? `Search AniList ${alType.toLowerCase()}...`
                       : source === 'tmdb'
-                      ? `Search ${tmdbType === 'tv' ? 'TV series' : 'movies'}...`
-                      : 'Search Chrollomark library...'
-                  }
-                  placeholderTextColor={surface.inkMuted}
-                  value={search}
-                  onChangeText={handleSearchChange}
-                  onSubmitEditing={doSearch}
-                  returnKeyType="search"
-                />
-                {search.length > 0 && (
-                  <TouchableOpacity
-                    style={[styles.clearQueryBtn, { backgroundColor: surface.deckBlock }]}
-                    onPress={() => {
-                      handleSearchChange('');
-                      doSearch();
-                    }}>
-                    <IconSymbol name="xmark" size={12} color={surface.ink} />
-                  </TouchableOpacity>
-                )}
-              </View>
-
-              <TouchableOpacity
-                activeOpacity={0.85}
-                onPress={() => setShowFilters(!showFilters)}
-                style={[
-                  styles.deckFilterSlice,
-                  showFilters || activeFilterCount > 0
-                    ? {
-                        backgroundColor: MatureTones.mineral.accent,
-                        borderColor: MatureTones.mineral.highlight,
-                        borderBottomColor: MatureTones.mineral.base,
-                      }
-                    : {
-                        backgroundColor: surface.deckBlock,
-                        borderColor: surface.deckBorder,
-                        borderBottomColor: surface.borderStrong,
-                      },
-                ]}>
-                <IconSymbol
-                  name="line.3.horizontal.decrease"
-                  size={15}
-                  color={showFilters || activeFilterCount > 0 ? MatureTones.mineral.text : surface.ink}
-                />
-                <Text
-                  style={[
-                    styles.deckFilterText,
-                    { color: showFilters || activeFilterCount > 0 ? MatureTones.mineral.text : surface.ink },
-                  ]}>
-                  FILTERS
-                </Text>
-                {activeFilterCount > 0 && (
-                  <View style={[styles.filterCountSquare, { backgroundColor: MatureTones.mineral.base }]}>
-                    <Text style={[styles.filterCountSquareText, { color: MatureTones.mineral.text }]}>
-                      {activeFilterCount}
-                    </Text>
-                  </View>
-                )}
-              </TouchableOpacity>
+                        ? `Search ${tmdbType === 'tv' ? 'TV series' : 'movies'}...`
+                        : 'Search Chrollomark library...'
+                }
+                placeholderTextColor={surface.inkMuted}
+                value={search}
+                onChangeText={handleSearchChange}
+                onSubmitEditing={doSearch}
+                returnKeyType="search"
+              />
+              {search.length > 0 && (
+                <TouchableOpacity
+                  hitSlop={8}
+                  onPress={() => {
+                    handleSearchChange('');
+                    doSearch();
+                  }}>
+                  <IconSymbol name="xmark.circle.fill" size={16} color={surface.inkMuted} />
+                </TouchableOpacity>
+              )}
             </View>
+
+            <TouchableOpacity
+              activeOpacity={0.85}
+              onPress={() => setShowFilters(!showFilters)}
+              style={[
+                styles.brutalFilterCell,
+                { borderLeftColor: surface.borderStrong },
+                showFilters || activeFilterCount > 0
+                  ? {
+                    backgroundColor: MatureTones.mineral.accent,
+                    borderBottomWidth: 3,
+                    borderBottomColor: MatureTones.mineral.base,
+                  }
+                  : {
+                    backgroundColor: surface.deckBlock,
+                  },
+              ]}>
+              <IconSymbol
+                name="line.3.horizontal.decrease"
+                size={15}
+                color={showFilters || activeFilterCount > 0 ? MatureTones.mineral.text : surface.ink}
+              />
+              <Text
+                style={[
+                  styles.deckFilterText,
+                  { color: showFilters || activeFilterCount > 0 ? MatureTones.mineral.text : surface.ink },
+                ]}>
+                {activeFilterCount > 0 ? `FILTERS (${activeFilterCount})` : 'FILTERS'}
+              </Text>
+            </TouchableOpacity>
           </View>
         </View>
       </View>
 
-      {/* ──── RESULTS SECTION DIVIDER & COLLAPSIBLE FILTER MATRIX ──── */}
+      {/* ──── RESULTS SECTION & UNIFIED FILTER DRAWER ──── */}
       <View style={styles.resultsTopWrapper}>
         <View style={styles.resultsSectionBar}>
-          <View style={styles.resultsSectionLeft}>
-            <View style={[styles.resultsSectionDot, { backgroundColor: activeSourceTone.highlight }]} />
-            <Text style={[styles.resultsSectionLabel, { color: surface.inkMuted }]}>
-              CATALOG FEED // {source.toUpperCase()}
-            </Text>
-          </View>
+          <Text style={[styles.resultsSectionLabel, { color: surface.inkMuted }]}>
+            RESULTS
+          </Text>
           <Text style={[styles.resultsSectionRight, { color: surface.inkDim }]}>
-            BENTO MOSAIC VIEW
+            {totalCount.toLocaleString()} TITLES
           </Text>
         </View>
 
-        {/* ──── COLLAPSIBLE BENTO FILTER MATRIX ──── */}
         {showFilters && (
-          <ScrollView
-            style={styles.filterMatrixScroll}
-            contentContainerStyle={styles.filterMatrixContent}
-            showsVerticalScrollIndicator={false}>
-            {/* Top Pair: Sort + Release Status */}
-            <View style={[styles.filterBentoPair, isTablet && { flexDirection: 'row' }]}>
-              {/* Block 01: Sort */}
-              <View
-                style={[
-                  styles.filterBentoBlock,
-                  isTablet && { flex: 1 },
-                  { backgroundColor: surface.block, borderColor: surface.border },
-                ]}>
-                <View style={styles.filterBlockHeader}>
-                  <Text style={[styles.filterBlockLabel, { color: surface.inkMuted }]}>
-                    01 // SORT ORDER
+          <View
+            style={[
+              styles.brutalFilterBox,
+              {
+                backgroundColor: surface.block,
+                borderColor: surface.borderStrong,
+                shadowColor: surface.cardSlab,
+              },
+            ]}>
+            <View style={[styles.filterDrawerHeader, { borderBottomColor: surface.borderStrong }]}>
+              <Text style={[styles.filterDrawerTitle, { color: surface.ink }]}>
+                Sort & Filters
+              </Text>
+              {activeFilterCount > 0 && (
+                <TouchableOpacity onPress={resetFilters} hitSlop={6}>
+                  <Text style={[styles.resetTextBtn, { color: MatureTones.crimson.highlight }]}>
+                    Reset all
                   </Text>
-                  {activeFilterCount > 0 && (
-                    <TouchableOpacity
-                      style={[styles.resetSolidBtn, { backgroundColor: MatureTones.crimson.base, borderColor: MatureTones.crimson.accent }]}
-                      onPress={resetFilters}>
-                      <IconSymbol name="arrow.counterclockwise" size={11} color={MatureTones.crimson.highlight} />
-                      <Text style={[styles.resetSolidBtnText, { color: MatureTones.crimson.text }]}>
-                        RESET
-                      </Text>
-                    </TouchableOpacity>
-                  )}
-                </View>
+                </TouchableOpacity>
+              )}
+            </View>
 
-                <View style={styles.filterKeycapGrid}>
+            <ScrollView style={styles.filterMatrixScroll} showsVerticalScrollIndicator={false}>
+              {/* Sort Order */}
+              <View style={[styles.filterSection, { borderBottomColor: surface.border }]}>
+                <Text style={[styles.filterBlockLabel, { color: surface.inkMuted }]}>SORT ORDER</Text>
+                <View style={styles.filterPillRow}>
                   {ORDER_OPTIONS.map((opt) => {
                     const active = order === opt.value;
                     return (
@@ -1323,18 +1224,10 @@ export default function ExploreScreen() {
                         key={opt.value}
                         onPress={() => setOrder(opt.value)}
                         style={[
-                          styles.filterKeycap,
+                          styles.filterFlatPill,
                           active
-                            ? {
-                                backgroundColor: activeSourceTone.accent,
-                                borderColor: surface.borderStrong,
-                                borderBottomColor: activeSourceTone.highlight,
-                              }
-                            : {
-                                backgroundColor: surface.blockRecessed,
-                                borderColor: surface.border,
-                                borderBottomColor: surface.borderStrong,
-                              },
+                            ? { backgroundColor: activeSourceTone.accent, borderColor: activeSourceTone.highlight }
+                            : { backgroundColor: surface.blockRecessed, borderColor: surface.border },
                         ]}>
                         <IconSymbol
                           name={opt.icon}
@@ -1343,10 +1236,10 @@ export default function ExploreScreen() {
                         />
                         <Text
                           style={[
-                            styles.filterKeycapText,
+                            styles.filterFlatPillText,
                             { color: active ? activeSourceTone.text : surface.ink },
                           ]}>
-                          {opt.label.toUpperCase()}
+                          {opt.label}
                         </Text>
                       </TouchableOpacity>
                     );
@@ -1354,17 +1247,10 @@ export default function ExploreScreen() {
                 </View>
               </View>
 
-              {/* Block 02: Release Status */}
-              <View
-                style={[
-                  styles.filterBentoBlock,
-                  isTablet && { flex: 1 },
-                  { backgroundColor: surface.block, borderColor: surface.border },
-                ]}>
-                <Text style={[styles.filterBlockLabel, { color: surface.inkMuted }]}>
-                  02 // RELEASE STATUS
-                </Text>
-                <View style={styles.filterKeycapGrid}>
+              {/* Release Status */}
+              <View style={[styles.filterSection, { borderBottomColor: surface.border }]}>
+                <Text style={[styles.filterBlockLabel, { color: surface.inkMuted }]}>RELEASE STATUS</Text>
+                <View style={styles.filterPillRow}>
                   {STATUS_OPTIONS.map((opt) => {
                     const active = statusFilter === opt.value;
                     return (
@@ -1372,136 +1258,96 @@ export default function ExploreScreen() {
                         key={opt.label}
                         onPress={() => setStatusFilter(opt.value)}
                         style={[
-                          styles.filterKeycap,
+                          styles.filterFlatPill,
                           active
-                            ? {
-                                backgroundColor: opt.tone.accent,
-                                borderColor: surface.borderStrong,
-                                borderBottomColor: opt.tone.highlight,
-                              }
-                            : {
-                                backgroundColor: surface.blockRecessed,
-                                borderColor: surface.border,
-                                borderBottomColor: surface.borderStrong,
-                              },
+                            ? { backgroundColor: opt.tone.accent, borderColor: opt.tone.highlight }
+                            : { backgroundColor: surface.blockRecessed, borderColor: surface.border },
                         ]}>
-                        <View
-                          style={[
-                            styles.microSquareDot,
-                            { backgroundColor: opt.tone.highlight },
-                          ]}
-                        />
+                        <View style={[styles.microSquareDot, { backgroundColor: opt.tone.highlight }]} />
                         <Text
                           style={[
-                            styles.filterKeycapText,
+                            styles.filterFlatPillText,
                             { color: active ? opt.tone.text : surface.ink },
                           ]}>
-                          {opt.label.toUpperCase()}
+                          {opt.label}
                         </Text>
                       </TouchableOpacity>
                     );
                   })}
                 </View>
               </View>
-            </View>
 
-            {/* Block 03: Maturity */}
-            <View
-              style={[
-                styles.filterBentoBlock,
-                { backgroundColor: surface.block, borderColor: surface.border },
-              ]}>
-              <Text style={[styles.filterBlockLabel, { color: surface.inkMuted }]}>
-                03 // CONTENT RATING
-              </Text>
-              <View style={styles.filterKeycapGrid}>
-                {CONTENT_RATINGS.map((opt) => {
-                  const active = contentRating.includes(opt.value);
-                  return (
-                    <TouchableOpacity
-                      key={opt.value}
-                      onPress={() => {
-                        const arr = contentRating.split(',').filter(Boolean);
-                        setContentRating(
+              {/* Content Rating */}
+              <View style={[styles.filterSection, { borderBottomColor: surface.border }]}>
+                <Text style={[styles.filterBlockLabel, { color: surface.inkMuted }]}>CONTENT RATING</Text>
+                <View style={styles.filterPillRow}>
+                  {CONTENT_RATINGS.map((opt) => {
+                    const active = contentRating.includes(opt.value);
+                    return (
+                      <TouchableOpacity
+                        key={opt.value}
+                        onPress={() => {
+                          const arr = contentRating.split(',').filter(Boolean);
+                          setContentRating(
+                            active
+                              ? arr.filter((r) => r !== opt.value).join(',') || 'safe'
+                              : [...arr, opt.value].join(',')
+                          );
+                        }}
+                        style={[
+                          styles.filterFlatPill,
                           active
-                            ? arr.filter((r) => r !== opt.value).join(',') || 'safe'
-                            : [...arr, opt.value].join(',')
-                        );
-                      }}
-                      style={[
-                        styles.filterKeycap,
-                        { flex: 1 },
-                        active
-                          ? {
-                              backgroundColor: opt.tone.accent,
-                              borderColor: surface.borderStrong,
-                              borderBottomColor: opt.tone.highlight,
-                            }
-                          : {
-                              backgroundColor: surface.blockRecessed,
-                              borderColor: surface.border,
-                              borderBottomColor: surface.borderStrong,
-                            },
-                      ]}>
-                      <View style={[styles.microSquareDot, { backgroundColor: opt.tone.highlight }]} />
-                      <Text
-                        style={[
-                          styles.filterKeycapText,
-                          { color: active ? opt.tone.text : surface.ink },
+                            ? { backgroundColor: opt.tone.accent, borderColor: opt.tone.highlight }
+                            : { backgroundColor: surface.blockRecessed, borderColor: surface.border },
                         ]}>
-                        {opt.label.toUpperCase()}
-                      </Text>
-                    </TouchableOpacity>
-                  );
-                })}
+                        <View style={[styles.microSquareDot, { backgroundColor: opt.tone.highlight }]} />
+                        <Text
+                          style={[
+                            styles.filterFlatPillText,
+                            { color: active ? opt.tone.text : surface.ink },
+                          ]}>
+                          {opt.label}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
               </View>
-            </View>
 
-            {/* Block 04: Genres */}
-            <View
-              style={[
-                styles.filterBentoBlock,
-                { backgroundColor: surface.block, borderColor: surface.border },
-              ]}>
-              <Text style={[styles.filterBlockLabel, { color: surface.inkMuted }]}>
-                04 // GENRES (STRICT MATCH)
-              </Text>
-              <View style={styles.filterKeycapGrid}>
-                {COMMON_GENRES.map((genre) => {
-                  const active = selectedGenres.includes(genre);
-                  return (
-                    <TouchableOpacity
-                      key={genre}
-                      onPress={() =>
-                        setSelectedGenres((prev) =>
-                          active ? prev.filter((g) => g !== genre) : [...prev, genre]
-                        )
-                      }
-                      style={[
-                        styles.genreKeycap,
-                        active
-                          ? {
-                              backgroundColor: activeSourceTone.accent,
-                              borderColor: surface.borderStrong,
-                            }
-                          : {
-                              backgroundColor: surface.blockRecessed,
-                              borderColor: surface.border,
-                            },
-                      ]}>
-                      <Text
+              {/* Genres */}
+              <View style={styles.filterSectionLast}>
+                <Text style={[styles.filterBlockLabel, { color: surface.inkMuted }]}>GENRES</Text>
+                <View style={styles.filterPillRow}>
+                  {COMMON_GENRES.map((genre) => {
+                    const active = selectedGenres.includes(genre);
+                    return (
+                      <TouchableOpacity
+                        key={genre}
+                        onPress={() =>
+                          setSelectedGenres((prev) =>
+                            active ? prev.filter((g) => g !== genre) : [...prev, genre]
+                          )
+                        }
                         style={[
-                          styles.genreKeycapText,
-                          { color: active ? activeSourceTone.text : surface.inkMuted },
+                          styles.filterFlatPill,
+                          active
+                            ? { backgroundColor: activeSourceTone.accent, borderColor: activeSourceTone.highlight }
+                            : { backgroundColor: surface.blockRecessed, borderColor: surface.border },
                         ]}>
-                        {genre}
-                      </Text>
-                    </TouchableOpacity>
-                  );
-                })}
+                        <Text
+                          style={[
+                            styles.filterFlatPillText,
+                            { color: active ? activeSourceTone.text : surface.inkMuted },
+                          ]}>
+                          {genre}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
               </View>
-            </View>
-          </ScrollView>
+            </ScrollView>
+          </View>
         )}
       </View>
 
@@ -1541,9 +1387,9 @@ export default function ExploreScreen() {
           keyboardShouldPersistTaps="handled"
           ListFooterComponent={
             (source === 'local' && localPage < localTotalPages) ||
-            (source === 'mangadex' && mdResults.length < mdTotal) ||
-            (source === 'tmdb' && tmdbHasNextPage) ||
-            (source === 'anilist' && alHasNextPage) ? (
+              (source === 'mangadex' && mdResults.length < mdTotal) ||
+              (source === 'tmdb' && tmdbHasNextPage) ||
+              (source === 'anilist' && alHasNextPage) ? (
               <ActivityIndicator
                 size="small"
                 color={activeSourceTone.highlight}
@@ -1774,8 +1620,8 @@ export default function ExploreScreen() {
                     {syncProgress < 45
                       ? 'FETCHING HQ METADATA'
                       : syncProgress < 85
-                      ? 'MERGING CATALOG FIELDS'
-                      : 'FINALIZING FUSION'}
+                        ? 'MERGING CATALOG FIELDS'
+                        : 'FINALIZING FUSION'}
                   </Text>
                   <View style={styles.syncTrack}>
                     <View
@@ -1848,23 +1694,99 @@ const styles = StyleSheet.create({
   container: { flex: 1 },
 
   // ─── Control Deck (Sliced Header Assembly — Distinct Top Zone) ───
-  topDeckZone: {
-    borderBottomWidth: 1.5,
-    paddingBottom: 12,
-    paddingTop: 4,
-  },
   deckOuterWrapper: {
     maxWidth: 1220,
     width: '100%',
     alignSelf: 'center',
     paddingHorizontal: Spacing.md,
+    paddingTop: 6,
+    paddingBottom: 6,
+  },
+  brutalHeaderBox: {
+    borderRadius: 16,
+    borderWidth: 1.5,
+    overflow: 'hidden',
+    shadowOffset: { width: 3, height: 4 },
+    shadowOpacity: 1,
+    shadowRadius: 0,
+    elevation: 4,
+  },
+  brutalTopBand: {
+    flexDirection: 'row',
+    alignItems: 'stretch',
+    minHeight: 62,
+  },
+  brutalTitleBlock: {
+    flex: 1,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    justifyContent: 'center',
+    gap: 2,
+  },
+  deckSubLine: {
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  brutalBrowserCell: {
+    width: 88,
+    borderLeftWidth: 1.5,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 4,
+    paddingHorizontal: 8,
+  },
+  brutalSourceBand: {
+    flexDirection: 'row',
+    borderTopWidth: 1.5,
+  },
+  brutalSourceCell: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 4,
+    height: 40,
+    paddingHorizontal: 4,
+  },
+  brutalSubModeBand: {
+    flexDirection: 'row',
+    borderTopWidth: 1.5,
+  },
+  brutalSubModeCell: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 7,
+    height: 36,
+  },
+  brutalSearchBand: {
+    flexDirection: 'row',
+    borderTopWidth: 1.5,
+  },
+  brutalSearchCell: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    height: 46,
+    paddingHorizontal: 14,
+  },
+  brutalFilterCell: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 7,
+    height: 46,
+    paddingHorizontal: 15,
+    borderLeftWidth: 1.5,
   },
   resultsTopWrapper: {
     maxWidth: 1220,
     width: '100%',
     alignSelf: 'center',
     paddingHorizontal: Spacing.md,
-    paddingTop: 10,
+    paddingTop: 8,
     paddingBottom: 4,
   },
   resultsSectionBar: {
@@ -1893,25 +1815,6 @@ const styles = StyleSheet.create({
     fontSize: 9.5,
     fontWeight: '800',
     letterSpacing: 0.9,
-  },
-  deckShell: {
-    gap: Bento.seam,
-  },
-  deckTopRow: {
-    flexDirection: 'row',
-    gap: Bento.seam,
-  },
-  deckTitleCell: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    borderTopLeftRadius: Bento.outerRadius,
-    borderTopRightRadius: Bento.innerCut,
-    borderBottomLeftRadius: Bento.innerCut,
-    borderBottomRightRadius: Bento.innerCut,
-    borderWidth: 1,
-    overflow: 'hidden',
-    minHeight: 62,
   },
   deckAccentBar: {
     width: 5,
@@ -1951,85 +1854,20 @@ const styles = StyleSheet.create({
     letterSpacing: -0.7,
     lineHeight: 28,
   },
-  deckBrowserCell: {
-    width: 92,
-    borderTopLeftRadius: Bento.innerCut,
-    borderTopRightRadius: Bento.outerRadius,
-    borderBottomLeftRadius: Bento.innerCut,
-    borderBottomRightRadius: Bento.innerCut,
-    borderWidth: 1,
-    borderBottomWidth: 3,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 4,
-    paddingHorizontal: 8,
-  },
   deckBrowserLabel: {
     fontSize: 9.5,
     fontWeight: '900',
     letterSpacing: 0.8,
   },
-
-  // Row 2: 4-Piece Source Mosaic
-  sourceMosaicRow: {
-    flexDirection: 'row',
-    gap: Bento.microSeam,
-  },
-  sourceMosaicTile: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 5,
-    height: 40,
-    borderRadius: Bento.innerCut,
-    borderWidth: 1,
-    paddingHorizontal: 6,
-  },
   sourceMosaicText: {
-    fontSize: 10,
+    fontSize: 9.5,
     fontWeight: '900',
-    letterSpacing: 0.5,
-  },
-
-  // Row 2.5: Sub-Mode Switcher
-  subModeRow: {
-    flexDirection: 'row',
-    gap: Bento.seam,
-  },
-  subModeTile: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 7,
-    height: 36,
-    borderRadius: Bento.innerCut,
-    borderWidth: 1.5,
+    letterSpacing: 0.4,
   },
   subModeText: {
     fontSize: 10.5,
     fontWeight: '900',
     letterSpacing: 0.7,
-  },
-
-  // Row 3: Search + Filter Trigger
-  deckBottomRow: {
-    flexDirection: 'row',
-    gap: Bento.seam,
-  },
-  deckSearchSlice: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    height: 46,
-    paddingHorizontal: 14,
-    borderTopLeftRadius: Bento.innerCut,
-    borderTopRightRadius: Bento.innerCut,
-    borderBottomLeftRadius: Bento.outerRadius,
-    borderBottomRightRadius: Bento.innerCut,
-    borderWidth: 1,
   },
   deckSearchInput: {
     flex: 1,
@@ -2043,20 +1881,6 @@ const styles = StyleSheet.create({
     borderRadius: 5,
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  deckFilterSlice: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 7,
-    height: 46,
-    paddingHorizontal: 15,
-    borderTopLeftRadius: Bento.innerCut,
-    borderTopRightRadius: Bento.innerCut,
-    borderBottomLeftRadius: Bento.innerCut,
-    borderBottomRightRadius: Bento.outerRadius,
-    borderWidth: 1,
-    borderBottomWidth: 3,
   },
   deckFilterText: {
     fontSize: 11,
@@ -2075,80 +1899,70 @@ const styles = StyleSheet.create({
     fontWeight: '900',
   },
 
-  // ─── Filter Bento Matrix ───
-  filterMatrixScroll: {
-    marginTop: Bento.seam,
-    maxHeight: 370,
+  // ─── Unified Filter Drawer ───
+  brutalFilterBox: {
+    marginTop: 6,
+    borderRadius: 14,
+    borderWidth: 1.5,
+    overflow: 'hidden',
+    shadowOffset: { width: 3, height: 4 },
+    shadowOpacity: 1,
+    shadowRadius: 0,
+    elevation: 4,
   },
-  filterMatrixContent: {
-    gap: Bento.seam,
-    paddingBottom: 4,
-  },
-  filterBentoPair: {
-    gap: Bento.seam,
-  },
-  filterBentoBlock: {
-    padding: 14,
-    borderRadius: 12,
-    borderWidth: 1,
-    gap: 10,
-  },
-  filterBlockHeader: {
+  filterDrawerHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderBottomWidth: 1.5,
+  },
+  filterDrawerTitle: {
+    fontSize: 13,
+    fontWeight: '900',
+    letterSpacing: -0.2,
+  },
+  resetTextBtn: {
+    fontSize: 11.5,
+    fontWeight: '800',
+  },
+  filterMatrixScroll: {
+    maxHeight: 330,
+  },
+  filterSection: {
+    paddingHorizontal: 14,
+    paddingVertical: 11,
+    borderBottomWidth: 1.5,
+    gap: 8,
+  },
+  filterSectionLast: {
+    paddingHorizontal: 14,
+    paddingVertical: 11,
+    gap: 8,
   },
   filterBlockLabel: {
     fontSize: 9.5,
     fontWeight: '900',
-    letterSpacing: 1.1,
+    letterSpacing: 1,
   },
-  resetSolidBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: 5,
-    borderWidth: 1,
-  },
-  resetSolidBtnText: {
-    fontSize: 9,
-    fontWeight: '900',
-    letterSpacing: 0.6,
-  },
-  filterKeycapGrid: {
+  filterPillRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: 6,
   },
-  filterKeycap: {
+  filterFlatPill: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-    paddingHorizontal: 11,
-    paddingVertical: 9,
-    borderRadius: 7,
-    borderWidth: 1,
-    borderBottomWidth: 2.5,
-    minWidth: '47%',
-    flexGrow: 1,
-  },
-  filterKeycapText: {
-    fontSize: 10.5,
-    fontWeight: '900',
-    letterSpacing: 0.5,
-  },
-  genreKeycap: {
+    gap: 5,
     paddingHorizontal: 10,
-    paddingVertical: 7,
-    borderRadius: 6,
+    paddingVertical: 6,
+    borderRadius: 8,
     borderWidth: 1,
   },
-  genreKeycapText: {
+  filterFlatPillText: {
     fontSize: 11,
-    fontWeight: '800',
+    fontWeight: '700',
   },
 
   // ─── Bento Results Feed ───
@@ -2166,20 +1980,22 @@ const styles = StyleSheet.create({
     gap: 10,
   },
 
-  // ─── Spotlight 3-Piece Horizontal Bento Tile ───
-  spotlightShell: {
+  // ─── Unified Spotlight Card ───
+  unifiedSpotlightCard: {
     flex: 1,
     flexDirection: 'row',
     minHeight: 184,
-    gap: Bento.microSeam,
+    borderRadius: 14,
+    borderWidth: 1.5,
+    overflow: 'hidden',
+    shadowOffset: { width: 2, height: 3 },
+    shadowOpacity: 1,
+    shadowRadius: 0,
+    elevation: 3,
   },
   spotlightPosterSlice: {
-    width: 124,
-    borderTopLeftRadius: Bento.outerRadius,
-    borderBottomLeftRadius: Bento.outerRadius,
-    borderTopRightRadius: Bento.innerCut,
-    borderBottomRightRadius: Bento.innerCut,
-    borderWidth: 1,
+    width: 118,
+    borderRightWidth: 1.5,
     overflow: 'hidden',
   },
   solidCornerIndex: {
@@ -2211,46 +2027,31 @@ const styles = StyleSheet.create({
   },
   spotlightRightCol: {
     flex: 1,
-    gap: Bento.microSeam,
   },
-  spotlightInfoSlice: {
+  spotlightInfoBody: {
     flex: 1,
-    borderTopLeftRadius: Bento.innerCut,
-    borderBottomLeftRadius: Bento.innerCut,
-    borderTopRightRadius: Bento.outerRadius,
-    borderBottomRightRadius: Bento.innerCut,
-    borderWidth: 1,
-    padding: 13,
-    paddingTop: 15,
+    padding: 12,
     justifyContent: 'space-between',
-    overflow: 'hidden',
     gap: 4,
   },
-  steppedCrestBar: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    width: 56,
-    height: 3.5,
-  },
-  spotlightTagRow: {
+  inlineStatusRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    flexWrap: 'wrap',
     gap: 5,
   },
-  solidMicroTag: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: 6,
-    paddingVertical: 2.5,
-    borderRadius: 4,
-  },
-  solidMicroTagText: {
-    fontSize: 8.5,
+  inlineMetaAccent: {
+    fontSize: 9,
     fontWeight: '900',
-    letterSpacing: 0.5,
+    letterSpacing: 0.6,
+  },
+  inlineMetaMuted: {
+    fontSize: 9.5,
+    fontWeight: '700',
+  },
+  inlineGenresText: {
+    fontSize: 10,
+    fontWeight: '700',
+    marginTop: 2,
   },
   microSquareDot: {
     width: 5,
@@ -2263,10 +2064,10 @@ const styles = StyleSheet.create({
     marginLeft: 'auto',
   },
   spotlightTitle: {
-    fontSize: 16,
+    fontSize: 15.5,
     fontWeight: '900',
-    letterSpacing: -0.4,
-    lineHeight: 20,
+    letterSpacing: -0.3,
+    lineHeight: 19,
   },
   spotlightAuthor: {
     fontSize: 11,
@@ -2277,39 +2078,22 @@ const styles = StyleSheet.create({
     lineHeight: 15.5,
     fontWeight: '500',
   },
-  genreBlocksRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 4,
-    marginTop: 2,
-  },
-  solidGenreChip: {
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    borderRadius: 4,
-    borderWidth: 1,
-  },
-  solidGenreChipText: {
-    fontSize: 9,
-    fontWeight: '800',
-  },
-  spotlightActionWrap: {
-    // Bottom-right piece of the 3-piece spotlight bento
-  },
 
-  // ─── Standard 3-Piece Vertical Mosaic Card ───
-  mosaicCardShell: {
+  // ─── Unified Vertical Grid Card ───
+  unifiedGridCard: {
     flex: 1,
-    gap: Bento.microSeam,
+    borderRadius: 14,
+    borderWidth: 1.5,
+    overflow: 'hidden',
+    shadowOffset: { width: 2, height: 3 },
+    shadowOpacity: 1,
+    shadowRadius: 0,
+    elevation: 3,
   },
   mosaicCoverSlice: {
     width: '100%',
-    height: 186,
-    borderTopLeftRadius: Bento.cardRadius,
-    borderTopRightRadius: Bento.cardRadius,
-    borderBottomLeftRadius: Bento.innerCut,
-    borderBottomRightRadius: Bento.innerCut,
-    borderWidth: 1,
+    height: 184,
+    borderBottomWidth: 1.5,
     overflow: 'hidden',
   },
   coverEmpty: {
@@ -2343,43 +2127,11 @@ const styles = StyleSheet.create({
     fontWeight: '900',
     letterSpacing: 0.5,
   },
-  mosaicInfoSlice: {
+  gridInfoBody: {
     flex: 1,
-    borderRadius: Bento.innerCut,
-    borderWidth: 1,
     padding: 10,
-    paddingTop: 12,
     gap: 4,
     justifyContent: 'space-between',
-    overflow: 'hidden',
-  },
-  mosaicStatusStrip: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    width: 38,
-    height: 3,
-  },
-  mosaicMetaTop: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 4,
-  },
-  solidStatusChip: {
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    borderRadius: 4,
-    borderWidth: 1,
-  },
-  solidStatusChipText: {
-    fontSize: 8,
-    fontWeight: '900',
-    letterSpacing: 0.5,
-  },
-  mosaicYearInline: {
-    fontSize: 9.5,
-    fontWeight: '800',
   },
   mosaicTitle: {
     fontSize: 13,
@@ -2391,43 +2143,19 @@ const styles = StyleSheet.create({
     fontSize: 10.5,
     fontWeight: '700',
   },
-  mosaicGenreRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 4,
-    marginTop: 2,
-  },
-  mosaicGenreBlock: {
-    paddingHorizontal: 5,
-    paddingVertical: 2,
-    borderRadius: 3,
-    borderWidth: 1,
-    maxWidth: '48%',
-  },
-  mosaicGenreText: {
-    fontSize: 8.5,
-    fontWeight: '800',
-  },
 
-  // ─── Action Slice (Shared by Spotlight & Mosaic Cards) ───
-  bentoActionSlice: {
+  // ─── Flush Card Footer Action ───
+  cardFooterBtn: {
     height: 36,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 6,
-    borderTopLeftRadius: Bento.innerCut,
-    borderTopRightRadius: Bento.innerCut,
-    borderBottomLeftRadius: Bento.innerCut,
-    borderBottomRightRadius: Bento.outerRadius,
-    borderWidth: 1,
-    borderBottomWidth: 3,
+    borderTopWidth: 1.5,
     paddingHorizontal: 10,
   },
-  bentoActionSliceCompact: {
+  cardFooterBtnCompact: {
     height: 34,
-    borderBottomLeftRadius: Bento.cardRadius,
-    borderBottomRightRadius: Bento.cardRadius,
   },
   bentoActionText: {
     fontSize: 10,
