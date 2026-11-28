@@ -34,6 +34,42 @@ const reviewSchema = new mongoose.Schema(
                 ref: 'User',
             },
         ],
+        dislikes: [
+            {
+                type: mongoose.Schema.Types.ObjectId,
+                ref: 'User',
+            },
+        ],
+        replies: [
+            {
+                user: {
+                    type: mongoose.Schema.Types.ObjectId,
+                    ref: 'User',
+                    required: true,
+                },
+                text: {
+                    type: String,
+                    required: [true, 'Reply text is required'],
+                    maxlength: [500, 'Reply cannot exceed 500 characters'],
+                },
+                likes: [
+                    {
+                        type: mongoose.Schema.Types.ObjectId,
+                        ref: 'User',
+                    },
+                ],
+                dislikes: [
+                    {
+                        type: mongoose.Schema.Types.ObjectId,
+                        ref: 'User',
+                    },
+                ],
+                createdAt: {
+                    type: Date,
+                    default: Date.now,
+                },
+            },
+        ],
         spoiler: {
             type: Boolean,
             default: false,

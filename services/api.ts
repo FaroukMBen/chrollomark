@@ -368,6 +368,26 @@ class ApiService {
         return this.request<any>(`/reviews/${reviewId}/like`, { method: 'PUT' });
     }
 
+    async dislikeReview(reviewId: string) {
+        return this.request<any>(`/reviews/${reviewId}/dislike`, { method: 'PUT' });
+    }
+
+    async replyToReview(reviewId: string, text: string) {
+        return this.request<any>(`/reviews/${reviewId}/reply`, { method: 'POST', body: { text } });
+    }
+
+    async deleteReviewReply(reviewId: string, replyId: string) {
+        return this.request<any>(`/reviews/${reviewId}/reply/${replyId}`, { method: 'DELETE' });
+    }
+
+    async likeReviewReply(reviewId: string, replyId: string) {
+        return this.request<any>(`/reviews/${reviewId}/reply/${replyId}/like`, { method: 'PUT' });
+    }
+
+    async dislikeReviewReply(reviewId: string, replyId: string) {
+        return this.request<any>(`/reviews/${reviewId}/reply/${replyId}/dislike`, { method: 'PUT' });
+    }
+
     async deleteReview(reviewId: string) {
         return this.request<any>(`/reviews/${reviewId}`, { method: 'DELETE' });
     }

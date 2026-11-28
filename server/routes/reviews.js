@@ -43,6 +43,7 @@ router.post('/', auth, async (req, res) => {
         await story.calculatePopularity();
 
         await review.populate('user', 'username avatar');
+        await review.populate('replies.user', 'username avatar');
         await review.populate('story', 'title type');
 
         // Broadcast to friends for their social feed
@@ -72,7 +73,8 @@ router.get('/story/:storyId', auth, async (req, res) => {
             .sort(sort)
             .limit(parseInt(limit))
             .skip((parseInt(page) - 1) * parseInt(limit))
-            .populate('user', 'username avatar');
+            .populate('user', 'username avatar')
+            .populate('replies.user', 'username avatar');
 
         const total = await Review.countDocuments({ story: req.params.storyId });
 
@@ -99,9 +101,152 @@ router.put('/:id/like', auth, async (req, res) => {
             review.likes.splice(likeIndex, 1);
         } else {
             review.likes.push(req.user._id);
+            const dislikeIndex = (review.dislikes || []).indexOf(req.user._id);
+            if (dislikeIndex > -1) {
+                review.dislikes.splice(dislikeIndex, 1);
+            }
         }
 
         await review.save();
+        await review.populate('user', 'username avatar');
+        await review.populate('replies.user', 'username avatar');
+        res.json(review);
+    } catch (error) {
+        res.status(500).json({ message: 'Server error' });
+    }
+});
+
+// @route   PUT /api/reviews/:id/dislike
+// @desc    Dislike/undislike a review
+router.put('/:id/dislike', auth, async (req, res) => {
+    try {
+        const review = await Review.findById(req.params.id);
+        if (!review) return res.status(404).json({ message: 'Review not found' });
+
+        if (!review.dislikes) review.dislikes = [];
+        const dislikeIndex = review.dislikes.indexOf(req.user._id);
+        if (dislikeIndex > -1) {
+            review.dislikes.splice(dislikeIndex, 1);
+        } else {
+            review.dislikes.push(req.user._id);
+            const likeIndex = review.likes.indexOf(req.user._id);
+            if (likeIndex > -1) {
+                review.likes.splice(likeIndex, 1);
+            }
+        }
+
+        await review.save();
+        await review.populate('user', 'username avatar');
+        await review.populate('replies.user', 'username avatar');
+        res.json(review);
+    } catch (error) {
+        res.status(500).json({ message: 'Server error' });
+    }
+});
+
+// @route   POST /api/reviews/:id/reply
+// @desc    Add a reply to a review thread
+router.post('/:id/reply', auth, async (req, res) => {
+    try {
+        const text = (req.body.text || '').trim();
+        if (!text) return res.status(400).json({ message: 'Reply text is required' });
+        if (text.length > 500) return res.status(400).json({ message: 'Reply cannot exceed 500 characters' });
+
+        const review = await Review.findById(req.params.id);
+        if (!review) return res.status(404).json({ message: 'Review not found' });
+
+        if (!review.replies) review.replies = [];
+        review.replies.push({ user: req.user._id, text });
+
+        await review.save();
+        await review.populate('user', 'username avatar');
+        await review.populate('replies.user', 'username avatar');
+        res.status(201).json(review);
+    } catch (error) {
+        res.status(500).json({ message: 'Server error' });
+    }
+});
+
+// @route   DELETE /api/reviews/:id/reply/:replyId
+// @desc    Delete a reply from a review thread
+router.delete('/:id/reply/:replyId', auth, async (req, res) => {
+    try {
+        const review = await Review.findById(req.params.id);
+        if (!review) return res.status(404).json({ message: 'Review not found' });
+
+        const reply = review.replies?.id(req.params.replyId);
+        if (!reply) return res.status(404).json({ message: 'Reply not found' });
+
+        if (reply.user.toString() !== req.user._id.toString() && req.user.role !== 'admin') {
+            return res.status(403).json({ message: 'Not authorized' });
+        }
+
+        review.replies.pull({ _id: req.params.replyId });
+        await review.save();
+        await review.populate('user', 'username avatar');
+        await review.populate('replies.user', 'username avatar');
+        res.json(review);
+    } catch (error) {
+        res.status(500).json({ message: 'Server error' });
+    }
+});
+
+// @route   PUT /api/reviews/:id/reply/:replyId/like
+// @desc    Like/unlike a reply
+router.put('/:id/reply/:replyId/like', auth, async (req, res) => {
+    try {
+        const review = await Review.findById(req.params.id);
+        if (!review) return res.status(404).json({ message: 'Review not found' });
+
+        const reply = review.replies?.id(req.params.replyId);
+        if (!reply) return res.status(404).json({ message: 'Reply not found' });
+
+        if (!reply.likes) reply.likes = [];
+        if (!reply.dislikes) reply.dislikes = [];
+
+        const likeIndex = reply.likes.indexOf(req.user._id);
+        if (likeIndex > -1) {
+            reply.likes.splice(likeIndex, 1);
+        } else {
+            reply.likes.push(req.user._id);
+            const dislikeIndex = reply.dislikes.indexOf(req.user._id);
+            if (dislikeIndex > -1) reply.dislikes.splice(dislikeIndex, 1);
+        }
+
+        await review.save();
+        await review.populate('user', 'username avatar');
+        await review.populate('replies.user', 'username avatar');
+        res.json(review);
+    } catch (error) {
+        res.status(500).json({ message: 'Server error' });
+    }
+});
+
+// @route   PUT /api/reviews/:id/reply/:replyId/dislike
+// @desc    Dislike/undislike a reply
+router.put('/:id/reply/:replyId/dislike', auth, async (req, res) => {
+    try {
+        const review = await Review.findById(req.params.id);
+        if (!review) return res.status(404).json({ message: 'Review not found' });
+
+        const reply = review.replies?.id(req.params.replyId);
+        if (!reply) return res.status(404).json({ message: 'Reply not found' });
+
+        if (!reply.likes) reply.likes = [];
+        if (!reply.dislikes) reply.dislikes = [];
+
+        const dislikeIndex = reply.dislikes.indexOf(req.user._id);
+        if (dislikeIndex > -1) {
+            reply.dislikes.splice(dislikeIndex, 1);
+        } else {
+            reply.dislikes.push(req.user._id);
+            const likeIndex = reply.likes.indexOf(req.user._id);
+            if (likeIndex > -1) reply.likes.splice(likeIndex, 1);
+        }
+
+        await review.save();
+        await review.populate('user', 'username avatar');
+        await review.populate('replies.user', 'username avatar');
         res.json(review);
     } catch (error) {
         res.status(500).json({ message: 'Server error' });

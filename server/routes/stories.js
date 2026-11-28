@@ -150,6 +150,7 @@ router.get('/:id', auth, async (req, res) => {
         // Get reviews
         const reviews = await Review.find({ story: story._id })
             .populate('user', 'username avatar')
+            .populate('replies.user', 'username avatar')
             .sort('-createdAt')
             .limit(10);
 
