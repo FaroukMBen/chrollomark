@@ -20,6 +20,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { FacetedMediaCard, facetStyles } from '@/components/ui/faceted-media-card';
 import { IconSymbol } from '@/components/ui/icon-symbol';
+import { RankedStoryRow } from '@/components/ui/ranked-story-row';
 import { Bento, getMatureTone, MatureTones, ReadingStatuses, Spacing } from '@/constants/theme';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import { api } from '@/services/api';
@@ -238,61 +239,92 @@ export default function LibraryScreen() {
     return countMap[status] ?? 0;
   };
 
-  const renderCollectionCard = (coll: any) => (
-    <TouchableOpacity
-      key={coll._id}
-      activeOpacity={0.88}
-      onPress={() => router.push(`/collection/${coll._id}` as any)}
-      style={[
-        styles.brutalCollCard,
-        isWide && { width: '31.8%' },
-        { backgroundColor: surface.block, borderColor: surface.border, shadowColor: surface.cardSlab },
-      ]}>
-      {/* Cover Mosaic Cell */}
-      <View style={[styles.collPreviewCell, { backgroundColor: surface.blockRecessed, borderBottomColor: surface.border }]}>
-        {coll.stories && coll.stories.length > 0 ? (
-          <View style={styles.previewGrid}>
-            {coll.stories.slice(0, 4).map((story: any, idx: number) => (
-              <Image
-                key={story._id || idx}
-                source={{ uri: api.resolveImageUrl(story.coverImage) }}
-                style={[
-                  styles.previewImg,
-                  { borderColor: surface.border },
-                  coll.stories.length === 1 && styles.previewImgFull,
-                  coll.stories.length === 2 && styles.previewImgHalf,
-                  coll.stories.length === 3 && idx === 0 && styles.previewImgHalfHeight,
-                ]}
-                contentFit="cover"
-              />
-            ))}
-            {coll.stories.length > 4 && (
-              <View style={[styles.previewMoreOverlay, { backgroundColor: MatureTones.plum.base }]}>
-                <Text style={styles.previewMoreText}>+{coll.stories.length - 4}</Text>
-              </View>
-            )}
-          </View>
-        ) : (
-          <View style={styles.previewEmpty}>
-            <IconSymbol name="folder.fill" size={30} color={coll.color || MatureTones.umber.highlight} />
-          </View>
-        )}
-      </View>
+  const renderCollectionCard = (coll: any) => {
+    const accentColor = coll.color || MatureTones.umber.highlight;
+    const storyCount = coll.stories?.length || 0;
+    return (
+      <TouchableOpacity
+        key={coll._id}
+        activeOpacity={0.88}
+        onPress={() => router.push(`/collection/${coll._id}` as any)}
+        style={[
+          styles.brutalCollCard,
+          isWide && { width: '31.8%' },
+          { backgroundColor: surface.block, borderColor: surface.border, shadowColor: surface.cardSlab },
+        ]}>
+        {/* Cover Mosaic Cell */}
+        <View style={[styles.collPreviewCell, { backgroundColor: surface.blockRecessed, borderBottomColor: surface.border }]}>
+          {storyCount > 0 ? (
+            <View style={styles.previewGrid}>
+              {coll.stories.slice(0, 4).map((story: any, idx: number) => (
+                <Image
+                  key={story._id || idx}
+                  source={{ uri: api.resolveImageUrl(story.coverImage) }}
+                  style={[
+                    styles.previewImg,
+                    { borderColor: surface.border },
+                    storyCount === 1 && styles.previewImgFull,
+                    storyCount === 2 && styles.previewImgHalf,
+                    storyCount === 3 && idx === 0 && styles.previewImgHalfHeight,
+                  ]}
+                  contentFit="cover"
+                />
+              ))}
+              {storyCount > 4 && (
+                <View style={styles.previewMoreOverlay}>
+                  <Text style={styles.previewMoreText}>+{storyCount - 4}</Text>
+                </View>
+              )}
+            </View>
+          ) : (
+            <View style={styles.previewEmpty}>
+              <IconSymbol name="folder.fill" size={32} color={accentColor} />
+            </View>
+          )}
 
-      {/* Info Cell */}
-      <View style={styles.collInfoCell}>
-        <View style={styles.collTitleRow}>
+          {/* Visibility Pill */}
+          <View style={[styles.collVisPill, { backgroundColor: surface.block, borderColor: surface.border }]}>
+            <IconSymbol name={coll.isPublic ? 'globe' : 'lock.fill'} size={10} color={accentColor} />
+            <Text style={[styles.collVisText, { color: surface.ink }]}>
+              {coll.isPublic ? 'PUBLIC' : 'PRIVATE'}
+            </Text>
+          </View>
+        </View>
+
+        {/* Accent Color Strip */}
+        <View style={[styles.collAccentBar, { backgroundColor: accentColor, borderBottomColor: surface.border }]} />
+
+        {/* Info Cell */}
+        <View style={styles.collInfoCell}>
           <Text style={[styles.collName, { color: surface.ink }]} numberOfLines={1}>
             {coll.name}
           </Text>
-          <IconSymbol name={coll.isPublic ? 'globe' : 'lock.fill'} size={12} color={surface.inkMuted} />
+          {coll.description ? (
+            <Text style={[styles.collDesc, { color: surface.inkMuted }]} numberOfLines={1}>
+              {coll.description}
+            </Text>
+          ) : (
+            <Text style={[styles.collDesc, { color: surface.inkDim }]} numberOfLines={1}>
+              Curated collection
+            </Text>
+          )}
         </View>
-        <Text style={[styles.collCount, { color: surface.inkMuted }]}>
-          {coll.stories?.length || 0} {coll.stories?.length === 1 ? 'title' : 'titles'}
-        </Text>
-      </View>
-    </TouchableOpacity>
-  );
+
+        {/* Flush 2-cell Footer */}
+        <View style={[styles.collFooterRow, { borderTopColor: surface.border }]}>
+          <View style={[styles.collCountCell, { borderRightColor: surface.border }]}>
+            <Text style={[styles.collCount, { color: surface.inkMuted }]}>
+              {storyCount} {storyCount === 1 ? 'title' : 'titles'}
+            </Text>
+          </View>
+          <View style={[styles.collOpenCell, { backgroundColor: surface.blockElevated }]}>
+            <Text style={[styles.collOpenText, { color: surface.ink }]}>Open</Text>
+            <IconSymbol name="arrow.right" size={11} color={accentColor} />
+          </View>
+        </View>
+      </TouchableOpacity>
+    );
+  };
 
   const renderStoryItem = (item: any) => {
     const itemKey = `${viewMode}-${item._id}`;
@@ -306,26 +338,42 @@ export default function LibraryScreen() {
           coverUri={item.story?.coverImage ? api.resolveImageUrl(item.story.coverImage) : undefined}
           tone={tone}
           onPress={() => router.push(`/story/${item.story?._id}` as any)}
-          badges={
-            <>
-              {item.isPrivate && (
-                <View style={[facetStyles.badge, { backgroundColor: tone.accent }]}>
-                  <IconSymbol name="lock.fill" size={9} color={tone.text} />
-                </View>
-              )}
+          rightRail={
+            <View style={styles.cardActionRail}>
               <TouchableOpacity
-                style={[facetStyles.badge, { backgroundColor: tone.accent }]}
+                activeOpacity={0.8}
+                style={[
+                  styles.cardHeartCell,
+                  {
+                    backgroundColor: item.isFavorite ? 'rgba(200, 90, 106, 0.18)' : 'rgba(255, 255, 255, 0.05)',
+                    borderBottomColor: tone.accent,
+                  },
+                ]}
                 onPress={(e) => {
                   e.stopPropagation();
                   handleToggleFavorite(item.story?._id);
                 }}>
                 <IconSymbol
                   name={item.isFavorite ? 'heart.fill' : 'heart'}
-                  size={11}
-                  color={item.isFavorite ? '#C85A6A' : tone.text}
+                  size={15}
+                  color={item.isFavorite ? '#FF5C77' : tone.text}
                 />
               </TouchableOpacity>
-            </>
+              <TouchableOpacity
+                activeOpacity={0.85}
+                style={[styles.cardPlusCell, { backgroundColor: tone.highlight }]}
+                onPress={async (e) => {
+                  e.stopPropagation();
+                  try {
+                    const updated = await api.incrementChapter(item._id);
+                    setProgress((prev) => prev.map((p) => (p._id === item._id ? updated : p)));
+                  } catch (err) {
+                    console.log(err);
+                  }
+                }}>
+                <IconSymbol name="plus" size={18} color="#fff5ff" />
+              </TouchableOpacity>
+            </View>
           }>
           <View style={facetStyles.info}>
             <Text style={facetStyles.title} numberOfLines={1}>
@@ -341,26 +389,17 @@ export default function LibraryScreen() {
                   {item.status.toUpperCase()}
                 </Text>
               </View>
+              {item.isPrivate && (
+                <View style={[facetStyles.statusPill, { backgroundColor: tone.accent }]}>
+                  <IconSymbol name="lock.fill" size={9} color={tone.text} />
+                </View>
+              )}
               <Text style={facetStyles.chapter} numberOfLines={1}>
                 {isEpisodic ? `S${item.currentSeason || 1} E${item.currentChapter}` : `Ch. ${item.currentChapter}`}
                 {item.story?.totalChapters ? ` / ${item.story.totalChapters}` : ''}
               </Text>
             </View>
           </View>
-
-          <TouchableOpacity
-            style={[facetStyles.actionBtn, { backgroundColor: tone.highlight }]}
-            onPress={async (e) => {
-              e.stopPropagation();
-              try {
-                const updated = await api.incrementChapter(item._id);
-                setProgress((prev) => prev.map((p) => (p._id === item._id ? updated : p)));
-              } catch (err) {
-                console.log(err);
-              }
-            }}>
-            <IconSymbol name="plus" size={16} color="#fff5ff" />
-          </TouchableOpacity>
         </FacetedMediaCard>
       );
     }
@@ -480,81 +519,29 @@ export default function LibraryScreen() {
   const renderRankedItem = ({ item, drag, isActive, getIndex }: RenderItemParams<any>) => {
     const index = getIndex() ?? 0;
     const tone = getMatureTone(item.status);
+    const isEpisodic = item.story?.type === 'Anime' || item.story?.type === 'Series';
+    const progressLabel = isEpisodic
+      ? `S${item.currentSeason || 1} E${item.currentChapter}`
+      : `Ch. ${item.currentChapter}`;
     return (
       <ScaleDecorator>
-        <FacetedMediaCard
+        <RankedStoryRow
+          index={index}
+          total={progress.length}
+          title={item.story?.title || 'Untitled'}
+          subtitle={`${item.status} · ${progressLabel}`}
           coverUri={item.story?.coverImage ? api.resolveImageUrl(item.story.coverImage) : undefined}
           tone={tone}
-          style={isActive ? facetStyles.activeLift : undefined}
-          leading={
-            <TouchableOpacity
-              style={[facetStyles.rankBadge, { backgroundColor: tone.highlight }]}
-              onPress={() => {
-                setSelectedProgressId(item._id);
-                setRankInputText((index + 1).toString());
-                setIsRankModalVisible(true);
-              }}>
-              <Text style={[facetStyles.rankBadgeText, { color: '#fff5ff' }]}>#{index + 1}</Text>
-            </TouchableOpacity>
-          }
-          badges={
-            <TouchableOpacity
-              style={[facetStyles.badge, { backgroundColor: tone.accent }]}
-              onPress={() => handleToggleFavorite(item.story?._id)}>
-              <IconSymbol
-                name={item.isFavorite ? 'heart.fill' : 'heart'}
-                size={11}
-                color={item.isFavorite ? '#C85A6A' : tone.text}
-              />
-            </TouchableOpacity>
-          }>
-          <TouchableOpacity
-            style={facetStyles.info}
-            onPress={() => router.push(`/story/${item.story?._id}` as any)}
-            activeOpacity={0.8}>
-            <Text style={facetStyles.title} numberOfLines={1}>
-              {item.story?.title}
-            </Text>
-            <Text style={facetStyles.author} numberOfLines={1}>
-              {item.story?.author || item.story?.type || 'Story'}
-            </Text>
-          </TouchableOpacity>
-
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-            <View style={styles.wishlistControls}>
-              <TouchableOpacity
-                style={[styles.controlBtn, { backgroundColor: tone.accent }, index === 0 && styles.controlBtnDisabled]}
-                disabled={index === 0}
-                onPress={() => handleMoveProgress(item._id, 'top')}>
-                <IconSymbol name="arrow.up.to.line" size={12} color={tone.text} />
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={[styles.controlBtn, { backgroundColor: tone.accent }, index === 0 && styles.controlBtnDisabled]}
-                disabled={index === 0}
-                onPress={() => handleMoveProgress(item._id, 'up')}>
-                <IconSymbol name="arrow.up" size={12} color={tone.text} />
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={[
-                  styles.controlBtn,
-                  { backgroundColor: tone.accent },
-                  index === progress.length - 1 && styles.controlBtnDisabled,
-                ]}
-                disabled={index === progress.length - 1}
-                onPress={() => handleMoveProgress(item._id, 'down')}>
-                <IconSymbol name="arrow.down" size={12} color={tone.text} />
-              </TouchableOpacity>
-            </View>
-
-            <TouchableOpacity
-              onLongPress={drag}
-              disabled={isActive}
-              delayLongPress={150}
-              style={{ paddingHorizontal: 6, paddingVertical: 12 }}>
-              <IconSymbol name="line.3.horizontal" size={18} color={isActive ? tone.highlight : tone.text} />
-            </TouchableOpacity>
-          </View>
-        </FacetedMediaCard>
+          isActive={isActive}
+          onPressStory={() => router.push(`/story/${item.story?._id}` as any)}
+          onPressRank={() => {
+            setSelectedProgressId(item._id);
+            setRankInputText((index + 1).toString());
+            setIsRankModalVisible(true);
+          }}
+          onMove={(dir) => handleMoveProgress(item._id, dir)}
+          drag={drag}
+        />
       </ScaleDecorator>
     );
   };
@@ -571,11 +558,15 @@ export default function LibraryScreen() {
 
   const renderEmptyState = (type: 'Stories' | 'Collections') => {
     const isSearch = librarySearchQuery.trim().length > 0;
+    const isPrivateEmpty = type === 'Stories' && showPrivateOnly && !isSearch;
+
     const title =
       type === 'Collections'
         ? isSearch
           ? 'No results found'
           : 'No collections yet'
+        : isPrivateEmpty
+        ? 'No private media registered'
         : isSearch
         ? 'No results found'
         : statusFilter === 'All'
@@ -587,6 +578,8 @@ export default function LibraryScreen() {
         ? isSearch
           ? `No collection matches "${librarySearchQuery}"`
           : 'Create collections to organize your stories'
+        : isPrivateEmpty
+        ? 'Private mode hides selected titles from your public profile, friends’ activity feeds, and standard library views. Open any story and mark it as Private to keep it visible only to you here.'
         : isSearch
         ? `No stories match "${librarySearchQuery}"`
         : statusFilter === 'All'
@@ -599,9 +592,22 @@ export default function LibraryScreen() {
           styles.emptyBrutalCard,
           { backgroundColor: surface.block, borderColor: surface.border, shadowColor: surface.cardSlab },
         ]}>
-        <IconSymbol name={type === 'Collections' ? 'folder.fill' : 'books.vertical.fill'} size={34} color={surface.inkDim} />
+        <IconSymbol
+          name={isPrivateEmpty ? 'lock.fill' : type === 'Collections' ? 'folder.fill' : 'books.vertical.fill'}
+          size={34}
+          color={isPrivateEmpty ? MatureTones.umber.highlight : surface.inkDim}
+        />
         <Text style={[styles.emptyTitle, { color: surface.ink }]}>{title}</Text>
         <Text style={[styles.emptyText, { color: surface.inkMuted }]}>{subtitle}</Text>
+        {isPrivateEmpty && (
+          <TouchableOpacity
+            activeOpacity={0.85}
+            onPress={() => setShowPrivateOnly(false)}
+            style={[styles.emptyActionBtn, { backgroundColor: MatureTones.umber.base, borderColor: surface.border }]}>
+            <IconSymbol name="eye.fill" size={14} color={MatureTones.umber.highlight} />
+            <Text style={[styles.emptyActionText, { color: MatureTones.umber.text }]}>Back to all stories</Text>
+          </TouchableOpacity>
+        )}
       </View>
     );
   };
@@ -800,6 +806,12 @@ export default function LibraryScreen() {
           <View style={styles.listWrapper}>{renderEmptyState('Stories')}</View>
         ) : (
           <GestureHandlerRootView style={{ flex: 1 }}>
+            <View style={[styles.rankedHintBar, { backgroundColor: surface.block, borderColor: surface.border }]}>
+              <IconSymbol name="sparkles" size={12} color={MatureTones.umber.highlight} />
+              <Text style={[styles.rankedHintText, { color: surface.inkMuted }]}>
+                Tap <Text style={{ color: surface.ink, fontWeight: '900' }}>#</Text> to jump · Use arrows · Drag <Text style={{ color: surface.ink, fontWeight: '900' }}>≡</Text>
+              </Text>
+            </View>
             <DraggableFlatList
               data={progress}
               keyExtractor={(item: any) => item._id}
@@ -897,7 +909,7 @@ export default function LibraryScreen() {
                 </View>
               )}
 
-              {progress.length === 0 ? (
+              {sortedProgress.length === 0 ? (
                 renderEmptyState('Stories')
               ) : (
                 <View style={viewMode !== 'list' ? styles.gridContainer : undefined}>
@@ -1121,6 +1133,21 @@ const styles = StyleSheet.create({
     fontSize: 11.5,
     fontWeight: '800',
   },
+  cardActionRail: {
+    flex: 1,
+    width: '100%',
+  },
+  cardHeartCell: {
+    height: 46,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderBottomWidth: 1.5,
+  },
+  cardPlusCell: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
 
   // Grid & Compact Cards
   gridContainer: {
@@ -1257,7 +1284,7 @@ const styles = StyleSheet.create({
   },
   collPreviewCell: {
     width: '100%',
-    height: 114,
+    height: 128,
     borderBottomWidth: 1.5,
   },
   previewGrid: { flex: 1, flexDirection: 'row', flexWrap: 'wrap' },
@@ -1271,17 +1298,68 @@ const styles = StyleSheet.create({
     right: 0,
     width: '50%',
     height: '50%',
+    backgroundColor: 'rgba(20, 18, 24, 0.76)',
     justifyContent: 'center',
     alignItems: 'center',
   },
-  previewMoreText: { color: '#fff5ff', fontSize: 13, fontWeight: '900' },
+  previewMoreText: { color: '#fff5ff', fontSize: 13.5, fontWeight: '900' },
   previewEmpty: { flex: 1, justifyContent: 'center', alignItems: 'center' },
-  collInfoCell: { padding: 12, gap: 3 },
-  collTitleRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 6 },
-  collName: { flex: 1, fontSize: 14, fontWeight: '900' },
-  collCount: { fontSize: 11.5, fontWeight: '700' },
+  collVisPill: {
+    position: 'absolute',
+    top: 7,
+    left: 7,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 7,
+    paddingVertical: 3,
+    borderRadius: 6,
+    borderWidth: 1.5,
+  },
+  collVisText: { fontSize: 8.5, fontWeight: '900', letterSpacing: 0.5 },
+  collAccentBar: {
+    height: 4,
+    borderBottomWidth: 1.5,
+  },
+  collInfoCell: { paddingHorizontal: 11, paddingVertical: 10, gap: 2 },
+  collName: { fontSize: 14, fontWeight: '900' },
+  collDesc: { fontSize: 11, fontWeight: '600' },
+  collFooterRow: {
+    flexDirection: 'row',
+    borderTopWidth: 1.5,
+    height: 32,
+  },
+  collCountCell: {
+    flex: 1,
+    justifyContent: 'center',
+    paddingHorizontal: 11,
+    borderRightWidth: 1.5,
+  },
+  collCount: { fontSize: 11, fontWeight: '800' },
+  collOpenCell: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 10,
+  },
+  collOpenText: { fontSize: 11, fontWeight: '900' },
 
   // Ranked Controls
+  rankedHintBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    maxWidth: 1100,
+    width: '92%',
+    alignSelf: 'center',
+    paddingVertical: 7,
+    paddingHorizontal: 12,
+    borderRadius: 10,
+    borderWidth: 1.5,
+    marginBottom: 8,
+  },
+  rankedHintText: { fontSize: 11, fontWeight: '700' },
   wishlistControls: { flexDirection: 'column', gap: 4 },
   controlBtn: { width: 26, height: 26, borderRadius: 6, justifyContent: 'center', alignItems: 'center' },
   controlBtnDisabled: { opacity: 0.3 },
@@ -1300,6 +1378,17 @@ const styles = StyleSheet.create({
   },
   emptyTitle: { fontSize: 17, fontWeight: '900' },
   emptyText: { fontSize: 13, textAlign: 'center', lineHeight: 19 },
+  emptyActionBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginTop: 6,
+    paddingHorizontal: 14,
+    paddingVertical: 9,
+    borderRadius: 10,
+    borderWidth: 1.5,
+  },
+  emptyActionText: { fontSize: 12.5, fontWeight: '900' },
 
   // Rank Modal
   modalOverlay: {
