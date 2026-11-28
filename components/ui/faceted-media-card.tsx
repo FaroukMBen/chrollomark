@@ -1,6 +1,14 @@
 import { Image } from 'expo-image';
 import React, { useEffect, useState } from 'react';
-import { StyleProp, StyleSheet, Text, TouchableOpacity, View, ViewStyle } from 'react-native';
+import {
+  StyleProp,
+  StyleSheet,
+  Text,
+  TouchableOpacity,
+  useWindowDimensions,
+  View,
+  ViewStyle,
+} from 'react-native';
 
 import { FacetLayer } from '@/components/ui/facet-surface';
 import { IconSymbol } from '@/components/ui/icon-symbol';
@@ -8,9 +16,11 @@ import { MatureTone, Shadows, Spacing } from '@/constants/theme';
 
 /** Fold position (px from the left, at mid-height). */
 export const FACET_RIDGE = 112;
+export const FACET_RIDGE_PC = 176;
 const FACET_ANGLE = 12;
 /** Content starts after the fold's highest point (ridge + slant + breathing room). */
 const CONTENT_LEFT = 142;
+const CONTENT_LEFT_PC = 204;
 
 type Props = {
   coverUri?: string;
@@ -27,39 +37,63 @@ type Props = {
   style?: StyleProp<ViewStyle>;
 };
 
-export function FacetedMediaCard({ coverUri, tone, onPress, leading, badges, rightRail, children, style }: Props) {
+export function FacetedMediaCard({
+  coverUri,
+  tone,
+  onPress,
+  leading,
+  badges,
+  rightRail,
+  children,
+  style,
+}: Props) {
   const Container: React.ElementType = onPress ? TouchableOpacity : View;
   const [imgError, setImgError] = useState(false);
+  const { width } = useWindowDimensions();
+  const isPC = width >= 900;
+
+  const ridgeAt = isPC ? FACET_RIDGE_PC : FACET_RIDGE;
+  const contentLeft = isPC ? CONTENT_LEFT_PC : CONTENT_LEFT;
 
   useEffect(() => {
     setImgError(false);
   }, [coverUri]);
 
   const showCover = Boolean(coverUri) && !imgError;
-  const lowerFacetColor = showCover ? `${tone.base}B3` : tone.base;
+  const lowerFacetColor = showCover ? `${tone.base}BF` : tone.base;
 
   return (
     <Container
-      style={[styles.card, { backgroundColor: tone.base, borderColor: tone.accent }, style]}
+      style={[
+        styles.card,
+        isPC && styles.cardPC,
+        { backgroundColor: tone.base, borderColor: tone.accent },
+        style,
+      ]}
       {...(onPress ? { onPress, activeOpacity: 0.85 } : {})}>
-      {/* Raised side background */}
+      {/* Raised side background illustration */}
       {showCover ? (
         <Image
           source={{ uri: coverUri }}
           style={StyleSheet.absoluteFill}
           contentFit="cover"
-          blurRadius={2}
+          blurRadius={isPC ? 0 : 1}
           transition={180}
           onError={() => setImgError(true)}
         />
       ) : (
         <View style={[StyleSheet.absoluteFill, { backgroundColor: tone.accent }]} />
       )}
-      <View style={[StyleSheet.absoluteFill, styles.coverTint]} />
+      <View
+        style={[
+          StyleSheet.absoluteFill,
+          isPC ? styles.coverTintPC : styles.coverTint,
+        ]}
+      />
 
       {/* The fold */}
       <FacetLayer
-        ridgeAt={FACET_RIDGE}
+        ridgeAt={ridgeAt}
         angle={FACET_ANGLE}
         lowerColor={lowerFacetColor}
         crestColor={tone.crest}
@@ -67,7 +101,10 @@ export function FacetedMediaCard({ coverUri, tone, onPress, leading, badges, rig
           showCover ? (
             <Image
               source={{ uri: coverUri }}
-              style={styles.lowerBlurImage}
+              style={[
+                styles.lowerBlurImage,
+                { left: -ridgeAt - 40 },
+              ]}
               contentFit="cover"
               blurRadius={24}
               transition={180}
@@ -77,17 +114,17 @@ export function FacetedMediaCard({ coverUri, tone, onPress, leading, badges, rig
       />
 
       {/* Thumbnail on the raised side */}
-      <View style={styles.thumbZone}>
+      <View style={[styles.thumbZone, { width: ridgeAt }, isPC && styles.thumbZonePC]}>
         {showCover ? (
           <Image
             source={{ uri: coverUri }}
-            style={styles.thumb}
+            style={[styles.thumb, isPC && styles.thumbPC]}
             contentFit="cover"
             transition={180}
             onError={() => setImgError(true)}
           />
         ) : (
-          <View style={[styles.thumb, styles.thumbEmpty]}>
+          <View style={[styles.thumb, isPC && styles.thumbPC, styles.thumbEmpty]}>
             <IconSymbol name="book.fill" size={20} color="rgba(255,255,255,0.5)" />
           </View>
         )}
@@ -95,7 +132,12 @@ export function FacetedMediaCard({ coverUri, tone, onPress, leading, badges, rig
       </View>
 
       {/* Lower side content */}
-      <View style={[styles.content, rightRail ? styles.contentWithRail : null]}>
+      <View
+        style={[
+          styles.content,
+          { left: contentLeft },
+          rightRail ? styles.contentWithRail : null,
+        ]}>
         <View style={styles.contentInner}>{children}</View>
         {rightRail ? (
           <View style={[styles.rightRail, { borderLeftColor: tone.accent }]}>{rightRail}</View>
@@ -113,14 +155,34 @@ export const facetStyles = StyleSheet.create({
   info: { flex: 1, justifyContent: 'center' },
   title: { color: '#ECEEF4', fontSize: 16, fontWeight: '900', letterSpacing: -0.3 },
   author: { color: '#8E92A4', fontSize: 12, fontWeight: '700', marginTop: 2 },
-  meta: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 8, rowGap: 4, marginTop: 6 },
-  statusPill: { flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 7, paddingVertical: 3, borderRadius: 4 },
+  meta: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    columnGap: 8,
+    rowGap: 4,
+    marginTop: 6,
+  },
+  statusPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 7,
+    paddingVertical: 3,
+    borderRadius: 4,
+  },
   statusDot: { width: 5, height: 5, borderRadius: 2.5 },
   statusText: { fontSize: 8, fontWeight: '900', letterSpacing: 0.5 },
   chapter: { color: 'rgba(236,238,244,0.85)', fontSize: 12, fontWeight: '800' },
   actionBtn: { width: 36, height: 36, borderRadius: 10, justifyContent: 'center', alignItems: 'center' },
   badge: { width: 22, height: 22, borderRadius: 6, justifyContent: 'center', alignItems: 'center' },
-  rankBadge: { paddingHorizontal: 8, paddingVertical: 3, borderRadius: 6, justifyContent: 'center', alignItems: 'center' },
+  rankBadge: {
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 6,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
   rankBadgeText: { color: '#0B0B10', fontSize: 12, fontWeight: '900' },
   activeLift: {
     shadowColor: '#000',
@@ -140,6 +202,9 @@ const styles = StyleSheet.create({
     marginBottom: Spacing.sm,
     ...Shadows.md,
   },
+  cardPC: {
+    height: 144,
+  },
   lowerBlurImage: {
     position: 'absolute',
     top: '20%',
@@ -149,6 +214,7 @@ const styles = StyleSheet.create({
     transform: [{ rotate: `-${FACET_ANGLE}deg` }],
   },
   coverTint: { backgroundColor: 'rgba(8, 8, 12, 0.38)' },
+  coverTintPC: { backgroundColor: 'rgba(8, 8, 12, 0.18)' },
   thumbZone: {
     position: 'absolute',
     left: 0,
@@ -160,9 +226,28 @@ const styles = StyleSheet.create({
     gap: 6,
     paddingRight: 8,
   },
-  thumb: { width: 62, height: 88, borderRadius: 10, borderWidth: 1.5, borderColor: 'rgba(255,255,255,0.25)' },
-  thumbEmpty: { backgroundColor: 'rgba(255,255,255,0.1)', justifyContent: 'center', alignItems: 'center' },
-  thumbBar: { width: 28, height: 3.5, borderRadius: 2 },
+  thumbZonePC: {
+    alignItems: 'flex-start',
+    paddingLeft: 16,
+  },
+  thumb: {
+    width: 62,
+    height: 88,
+    borderRadius: 10,
+    borderWidth: 1.5,
+    borderColor: 'rgba(255,255,255,0.25)',
+  },
+  thumbPC: {
+    width: 72,
+    height: 104,
+    borderRadius: 12,
+  },
+  thumbEmpty: {
+    backgroundColor: 'rgba(255,255,255,0.1)',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  thumbBar: { width: 28, height: 3.5, borderRadius: 2, marginLeft: 4 },
   content: {
     position: 'absolute',
     top: 0,

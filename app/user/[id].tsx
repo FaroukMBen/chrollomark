@@ -27,7 +27,9 @@ export default function UserProfileScreen() {
   const colorScheme = useColorScheme();
   const surface = Bento[colorScheme ?? 'dark'];
   const { width } = useWindowDimensions();
-  const contentWidth = width - Spacing.md * 2;
+  const isWide = width >= 900;
+  const contentWidth = Math.min(width, 1220) - Spacing.md * 2;
+  const listCardWidth = isWide ? Math.floor((contentWidth - 10) / 2) : undefined;
   const compactCols = width >= 768 ? 6 : 3;
   const compactCardWidth = Math.floor((contentWidth - 10 * (compactCols - 1)) / compactCols);
   const router = useRouter();
@@ -411,7 +413,9 @@ export default function UserProfileScreen() {
                           ? styles.gridContainer
                           : viewMode === 'compact'
                             ? styles.compactGrid
-                            : styles.listContainer
+                            : isWide
+                              ? styles.gridContainer
+                              : styles.listContainer
                       }>
                       {filteredProgress.map((item: any) => {
                         const statusTone =
@@ -435,6 +439,7 @@ export default function UserProfileScreen() {
                           return (
                             <FacetedMediaCard
                               key={`list-${item._id}`}
+                              style={listCardWidth ? { width: listCardWidth } : undefined}
                               coverUri={item.story?.coverImage ? api.resolveImageUrl(item.story.coverImage) : undefined}
                               tone={statusTone}
                               onPress={() => router.push(`/story/${item.story?._id}` as any)}
@@ -727,10 +732,18 @@ export default function UserProfileScreen() {
 
 const styles = StyleSheet.create({
   container: { flex: 1 },
-  scrollContent: { paddingBottom: 60 },
+  scrollContent: {
+    maxWidth: 1220,
+    width: '100%',
+    alignSelf: 'center',
+    paddingBottom: 60,
+  },
 
   // ─── Top Header ───
   topHeaderWrap: {
+    maxWidth: 1220,
+    width: '100%',
+    alignSelf: 'center',
     paddingHorizontal: Spacing.md,
     paddingTop: 6,
     paddingBottom: 10,

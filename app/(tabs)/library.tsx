@@ -62,8 +62,8 @@ export default function LibraryScreen() {
   const [savingRankId, setSavingRankId] = useState<string | null>(null);
 
   const numColumns =
-    viewMode === 'list' ? 1 : viewMode === 'grid' ? (isWide ? 4 : 2) : isWide ? 6 : 3;
-  const contentContainerWidth = Math.min(width, 1100) - Spacing.md * 2;
+    viewMode === 'list' ? (isWide ? 2 : 1) : viewMode === 'grid' ? (isWide ? 4 : 2) : isWide ? 6 : 3;
+  const contentContainerWidth = Math.min(width, 1220) - Spacing.md * 2;
   const cardWidth =
     numColumns > 1 ? Math.floor((contentContainerWidth - 10 * (numColumns - 1)) / numColumns) : undefined;
   const collColumns = isWide ? 3 : 2;
@@ -384,6 +384,7 @@ export default function LibraryScreen() {
       return (
         <FacetedMediaCard
           key={itemKey}
+          style={cardWidth ? { width: cardWidth } : undefined}
           coverUri={item.story?.coverImage ? api.resolveImageUrl(item.story.coverImage) : undefined}
           tone={tone}
           onPress={() => router.push(`/story/${item.story?._id}` as any)}
@@ -1101,7 +1102,7 @@ const styles = StyleSheet.create({
     position: 'relative',
     zIndex: 50,
     elevation: 50,
-    maxWidth: 1100,
+    maxWidth: 1220,
     width: '100%',
     alignSelf: 'center',
     paddingHorizontal: Spacing.md,
@@ -1202,13 +1203,13 @@ const styles = StyleSheet.create({
 
   // Content
   listWrapper: {
-    maxWidth: 1100,
+    maxWidth: 1220,
     width: '100%',
     alignSelf: 'center',
     paddingHorizontal: Spacing.md,
   },
   listContent: {
-    maxWidth: 1100,
+    maxWidth: 1220,
     width: '100%',
     alignSelf: 'center',
     paddingHorizontal: Spacing.md,
@@ -1472,7 +1473,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'stretch',
     height: 32,
-    maxWidth: 1100,
+    maxWidth: 1220,
     width: '92%',
     alignSelf: 'center',
     borderRadius: 10,

@@ -339,8 +339,8 @@ export default function CollectionDetailScreen() {
   const accentColor = collection.color || MatureTones.umber.highlight;
   const storyCount = collection.stories?.length || 0;
   const numColumns =
-    viewMode === 'list' ? 1 : viewMode === 'grid' ? (isWide ? 4 : 2) : isWide ? 6 : 3;
-  const contentContainerWidth = Math.min(width, 1100) - Spacing.md * 2;
+    viewMode === 'list' ? (isWide ? 2 : 1) : viewMode === 'grid' ? (isWide ? 4 : 2) : isWide ? 6 : 3;
+  const contentContainerWidth = Math.min(width, 1220) - Spacing.md * 2;
   const cardWidth =
     numColumns > 1 ? Math.floor((contentContainerWidth - 10 * (numColumns - 1)) / numColumns) : undefined;
 
@@ -601,7 +601,7 @@ export default function CollectionDetailScreen() {
 
           {/* ─── STORIES LIST ─── */}
           {!isRankedMode && (
-            <View style={viewMode !== 'list' ? styles.gridContainer : styles.storiesListWrap}>
+            <View style={viewMode !== 'list' || isWide ? styles.gridContainer : styles.storiesListWrap}>
               {sortedStories.length === 0 ? (
                 <View
                   style={[
@@ -736,6 +736,7 @@ export default function CollectionDetailScreen() {
                   return (
                     <FacetedMediaCard
                       key={story._id}
+                      style={cardWidth ? { width: cardWidth } : undefined}
                       coverUri={story.coverImage ? api.resolveImageUrl(story.coverImage) : undefined}
                       tone={tone}
                       onPress={() => router.push(`/story/${story._id}` as any)}
@@ -1134,7 +1135,7 @@ const styles = StyleSheet.create({
     paddingBottom: 60,
   },
   innerColumn: {
-    maxWidth: 1100,
+    maxWidth: 1220,
     width: '100%',
     alignSelf: 'center',
     gap: 12,
@@ -1396,7 +1397,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   rankedOuterWrap: {
-    maxWidth: 1100,
+    maxWidth: 1220,
     width: '100%',
     alignSelf: 'center',
     flex: 1,
