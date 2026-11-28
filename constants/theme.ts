@@ -128,7 +128,7 @@ export const Shadows = {
   },
 };
 
-export const StoryTypes = ['Manga', 'Webtoon'] as const;
+export const StoryTypes = ['Manga', 'Webtoon', 'Anime', 'Movie', 'Series'] as const;
 
 export const ReadingStatuses = [
   'Reading',
@@ -175,13 +175,63 @@ export type MatureTone = {
 };
 
 export const MatureTones = {
-  plum: { base: '#1D1628', accent: '#2A1F3D', highlight: '#8E6CEF', text: '#C8B6FF', crest: 'rgba(200, 182, 255, 0.30)' },
-  mineral: { base: '#141F20', accent: '#1C2D2E', highlight: '#4FA38D', text: '#A3DFCF', crest: 'rgba(163, 223, 207, 0.28)' },
-  slate: { base: '#161922', accent: '#212634', highlight: '#5B86D6', text: '#B6CCF5', crest: 'rgba(182, 204, 245, 0.28)' },
-  umber: { base: '#211A16', accent: '#30241D', highlight: '#D49B54', text: '#F0CFA0', crest: 'rgba(240, 207, 160, 0.28)' },
-  crimson: { base: '#231519', accent: '#331D23', highlight: '#C85A6A', text: '#F2B6BE', crest: 'rgba(242, 182, 190, 0.28)' },
-  graphite: { base: '#14141D', accent: '#1F1F2B', highlight: '#8E92A4', text: '#C9CCD8', crest: 'rgba(255, 255, 255, 0.18)' },
+  plum: { base: '#3c2944', accent: '#4d4351', highlight: '#9f34d8', text: '#ffe8ff', crest: 'rgba(194, 159, 209, 0.28)' },
+  mineral: { base: '#1F3A37', accent: '#4a817a', highlight: '#5fbaaf', text: '#c2fcf4', crest: 'rgba(194, 252, 244, 0.25)' },
+  slate: { base: '#283E52', accent: '#345672', highlight: '#4f8ab7', text: '#d5e4f5', crest: 'rgba(213, 228, 245, 0.25)' },
+  umber: { base: '#3B2C1A', accent: '#5C4424', highlight: '#e09f3e', text: '#F5E3C8', crest: 'rgba(245, 227, 200, 0.25)' },
+  terracotta: { base: '#3D2422', accent: '#5C332C', highlight: '#ff631f', text: '#FFE0D1', crest: 'rgba(255, 224, 209, 0.25)' },
+  crimson: { base: '#3D1D28', accent: '#5E283A', highlight: '#d12300', text: '#FFD6DE', crest: 'rgba(255, 214, 222, 0.25)' },
+  graphite: { base: '#352D39', accent: '#4d4351', highlight: '#a387af', text: '#fff5ff', crest: 'rgba(255, 245, 255, 0.20)' },
 } satisfies Record<string, MatureTone>;
+
+/**
+ * Brand Bento-Mosaic geometry & surface palette anchored on #9f34d8 / #3c2944 / #211825 / #4d4351 / #5fbaaf.
+ * Distinct deck vs. results canvas so the top control section and feed have clear visual hierarchy.
+ */
+export const Bento = {
+  outerRadius: 20,
+  cardRadius: 18,
+  innerCut: 5,
+  seam: 6,
+  microSeam: 4,
+  dark: {
+    canvas: '#211825',          // Results feed backdrop (Pin / Natural Palette deep plum)
+    deckSurface: '#312238',     // Top section container backdrop (distinct from results canvas)
+    deckBlock: '#3c2944',       // Top section tiles (Highlight / Cube Palette)
+    deckBlockRecessed: '#291D2F',
+    deckBorder: '#57475E',
+    block: '#2D2133',           // Result card surface
+    blockElevated: '#3c2944',   // Elevated result card surface
+    blockRecessed: '#251B2A',
+    border: '#4d4351',          // Classy / Grey Friends structural border
+    borderStrong: '#695970',
+    ink: '#fff5ff',             // Natural Palette warm white
+    inkMuted: '#b3a7b8',        // Classy / Dust Palette lavender-grey
+    inkDim: '#8D7E94',
+  },
+  light: {
+    canvas: '#F4EEF7',
+    deckSurface: '#E7DCEF',
+    deckBlock: '#FFFFFF',
+    deckBlockRecessed: '#EFE6F5',
+    deckBorder: '#C9B8D4',
+    block: '#FFFFFF',
+    blockElevated: '#FAF6FC',
+    blockRecessed: '#EDE4F2',
+    border: '#D6C8DF',
+    borderStrong: '#B592C4',
+    ink: '#211825',
+    inkMuted: '#4d4351',
+    inkDim: '#7E6F85',
+  },
+} as const;
+
+export const SourceTones = {
+  local: MatureTones.plum,
+  mangadex: MatureTones.terracotta,
+  anilist: MatureTones.slate,
+  tmdb: MatureTones.mineral,
+} as const;
 
 export const StatusTones: Record<string, MatureTone> = {
   Reading: MatureTones.plum,
