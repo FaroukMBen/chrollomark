@@ -12,7 +12,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { IconSymbol } from '@/components/ui/icon-symbol';
-import { BorderRadius, Colors, Spacing } from '@/constants/theme';
+import { Bento, MatureTones, MatureTone, Spacing } from '@/constants/theme';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import { api } from '@/services/api';
 
@@ -24,13 +24,22 @@ interface DevLog {
   date: string;
 }
 
+const FILTER_TABS = [
+  { key: 'all', label: 'All' },
+  { key: 'news', label: 'News' },
+  { key: 'regular update', label: 'Updates' },
+  { key: 'planning for next update', label: 'Roadmap' },
+  { key: 'patch notes', label: 'Patches' },
+] as const;
+
 export default function DevLogScreen() {
   const colorScheme = useColorScheme();
-  const colors = Colors[colorScheme ?? 'dark'];
+  const surface = Bento[colorScheme ?? 'dark'];
   const router = useRouter();
   const [logs, setLogs] = useState<DevLog[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [selectedLog, setSelectedLog] = useState<DevLog | null>(null);
+  const [categoryFilter, setCategoryFilter] = useState<string>('all');
 
   useEffect(() => {
     fetchLogs();
@@ -47,9 +56,14 @@ export default function DevLogScreen() {
     }
   };
 
+  const filteredLogs = useMemo(() => {
+    if (categoryFilter === 'all') return logs;
+    return logs.filter((l) => l.category?.toLowerCase() === categoryFilter);
+  }, [logs, categoryFilter]);
+
   const groupedLogs = useMemo(() => {
     const groups: { [date: string]: DevLog[] } = {};
-    logs.forEach(log => {
+    filteredLogs.forEach(log => {
       const dateKey = new Date(log.date).toLocaleDateString();
       if (!groups[dateKey]) groups[dateKey] = [];
       groups[dateKey].push(log);
@@ -58,15 +72,15 @@ export default function DevLogScreen() {
       date,
       items: groups[date]
     }));
-  }, [logs]);
+  }, [filteredLogs]);
 
-  const getCategoryColor = (category: string) => {
-    switch (category) {
-      case 'patch notes': return colors.textSecondary;
-      case 'news': return colors.primary;
-      case 'regular update': return colors.success;
-      case 'planning for next update': return colors.accent;
-      default: return colors.primary;
+  const getCategoryTone = (category: string): MatureTone => {
+    switch (category?.toLowerCase()) {
+      case 'patch notes': return MatureTones.slate;
+      case 'news': return MatureTones.mineral;
+      case 'regular update': return MatureTones.plum;
+      case 'planning for next update': return MatureTones.umber;
+      default: return MatureTones.mineral;
     }
   };
 
@@ -76,62 +90,132 @@ export default function DevLogScreen() {
   };
 
   return (
-    <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]}>
-      <View style={[styles.header, { borderBottomColor: colors.border }]}>
-        <TouchableOpacity
-          style={[styles.backBtn, { backgroundColor: colors.surface }]}
-          onPress={() => router.back()}>
-          <IconSymbol name="chevron.left" size={20} color={colors.text} />
-        </TouchableOpacity>
-        <Text style={[styles.headerTitle, { color: colors.text }]}>Dev Log & Roadmaps</Text>
-        <View style={{ width: 40 }} />
+    <SafeAreaView edges={['top', 'left', 'right']} style={[styles.container, { backgroundColor: surface.canvas }]}>
+      {/* ─── Flush Soft-Brutalist Top Header ─── */}
+      <View style={styles.topHeaderWrap}>
+        <View
+          style={[
+            styles.brutalTopBar,
+            {
+              backgroundColor: surface.deckBlock,
+              borderColor: surface.borderStrong,
+              shadowColor: surface.cardSlab,
+            },
+          ]}>
+          <TouchableOpacity
+            style={[styles.topBarIconCell, { borderRightColor: surface.borderStrong }]}
+            onPress={() => router.back()}>
+            <IconSymbol name="arrow.left" size={18} color={surface.ink} />
+          </TouchableOpacity>
+
+          <View style={styles.topBarCenter}>
+            <Text style={[styles.headerTitle, { color: surface.ink }]}>Dev Log & Roadmaps</Text>
+          </View>
+
+          <View
+            style={[
+              styles.topBarIconCellRight,
+              { borderLeftColor: surface.borderStrong, backgroundColor: MatureTones.slate.base },
+            ]}>
+            <IconSymbol name="terminal.fill" size={17} color={MatureTones.slate.highlight} />
+          </View>
+        </View>
       </View>
 
       {isLoading ? (
         <View style={styles.center}>
-          <ActivityIndicator size="large" color={colors.primary} />
+          <ActivityIndicator size="large" color={MatureTones.mineral.highlight} />
         </View>
       ) : (
         <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
+          {logs.length > 0 && (
+            <View
+              style={[
+                styles.filterStrip,
+                {
+                  backgroundColor: surface.block,
+                  borderColor: surface.borderStrong,
+                  shadowColor: surface.cardSlab,
+                },
+              ]}>
+              {FILTER_TABS.map((tab, idx) => {
+                const active = categoryFilter === tab.key;
+                return (
+                  <TouchableOpacity
+                    key={tab.key}
+                    activeOpacity={0.85}
+                    style={[
+                      styles.filterCell,
+                      idx < FILTER_TABS.length - 1 && { borderRightWidth: 1.5, borderRightColor: surface.borderStrong },
+                      active ? { backgroundColor: MatureTones.slate.accent } : { backgroundColor: surface.blockRecessed },
+                    ]}
+                    onPress={() => setCategoryFilter(tab.key)}>
+                    <Text style={[styles.filterCellText, { color: active ? MatureTones.slate.text : surface.inkMuted }]}>
+                      {tab.label}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+          )}
+
           {groupedLogs.length === 0 ? (
-            <View style={styles.emptyContainer}>
-              <IconSymbol name="terminal.fill" size={48} color={colors.textSecondary + '40'} />
-              <Text style={[styles.emptyText, { color: colors.textSecondary }]}>No updates posted yet.</Text>
+            <View style={[styles.emptyCard, { backgroundColor: surface.block, borderColor: surface.borderStrong }]}>
+              <IconSymbol name="terminal.fill" size={36} color={surface.inkDim} />
+              <Text style={[styles.emptyText, { color: surface.inkMuted }]}>
+                {categoryFilter === 'all' ? 'No updates posted yet.' : 'No updates in this category.'}
+              </Text>
             </View>
           ) : (
             groupedLogs.map((group) => (
               <View key={group.date} style={styles.dateGroup}>
-                <Text style={[styles.articleDate, { color: colors.textSecondary }]}>
+                <Text style={[styles.articleDate, { color: surface.inkMuted }]}>
                   {formatDate(group.items[0].date)}
                 </Text>
                 
                 <View style={styles.timelineSection}>
-                  {/* Vertical Timeline Line */}
-                  <View style={[styles.timelineLine, { backgroundColor: colors.border }]} />
+                  <View style={[styles.timelineLine, { backgroundColor: surface.borderStrong }]} />
                   
                   <View style={styles.cardsContainer}>
-                    {group.items.map((log) => (
-                      <View key={log._id} style={styles.timelineItem}>
-                        {/* Timeline Dot */}
-                        <View style={[styles.timelineDot, { backgroundColor: colors.primary, borderColor: colors.background }]} />
-                        
-                        <TouchableOpacity 
-                          activeOpacity={0.8}
-                          onPress={() => setSelectedLog(log)}
-                          style={[styles.articleCard, { backgroundColor: colors.surface, borderColor: colors.cardBorder }]}>
-                          <View style={styles.articleHeader}>
-                            <Text style={[styles.categoryTag, { color: getCategoryColor(log.category), borderColor: getCategoryColor(log.category) + '40' }]}>
-                              {log.category.toUpperCase()}
-                            </Text>
-                            <Text style={[styles.articleTitle, { color: colors.text }]}>{log.title}</Text>
-                          </View>
-                          <View style={styles.clickPrompt}>
-                            <Text style={[styles.clickPromptText, { color: colors.primary }]}>Read more</Text>
-                            <IconSymbol name="chevron.right" size={12} color={colors.primary} />
-                          </View>
-                        </TouchableOpacity>
-                      </View>
-                    ))}
+                    {group.items.map((log) => {
+                      const tone = getCategoryTone(log.category);
+                      return (
+                        <View key={log._id} style={styles.timelineItem}>
+                          <View style={[styles.timelineDot, { backgroundColor: tone.highlight, borderColor: surface.canvas }]} />
+                          
+                          <TouchableOpacity
+                            activeOpacity={0.85}
+                            onPress={() => setSelectedLog(log)}
+                            style={[
+                              styles.articleCard,
+                              {
+                                backgroundColor: surface.block,
+                                borderColor: surface.borderStrong,
+                                shadowColor: surface.cardSlab,
+                              },
+                            ]}>
+                            <View style={styles.articleBody}>
+                              <View style={styles.categoryInlineRow}>
+                                <View style={[styles.categoryDot, { backgroundColor: tone.highlight }]} />
+                                <Text style={[styles.categoryInlineText, { color: tone.highlight }]}>
+                                  {log.category.toUpperCase()}
+                                </Text>
+                              </View>
+                              <Text style={[styles.articleTitle, { color: surface.ink }]}>{log.title}</Text>
+                              {!!log.content && (
+                                <Text style={[styles.articlePreview, { color: surface.inkMuted }]} numberOfLines={2}>
+                                  {log.content}
+                                </Text>
+                              )}
+                            </View>
+                            <View style={[styles.cardFooterBand, { borderTopColor: surface.borderStrong, backgroundColor: surface.blockRecessed }]}>
+                              <Text style={[styles.clickPromptText, { color: MatureTones.mineral.highlight }]}>Read update</Text>
+                              <IconSymbol name="chevron.right" size={12} color={MatureTones.mineral.highlight} />
+                            </View>
+                          </TouchableOpacity>
+                        </View>
+                      );
+                    })}
                   </View>
                 </View>
               </View>
@@ -140,36 +224,44 @@ export default function DevLogScreen() {
         </ScrollView>
       )}
 
-      {/* Article Detail Modal (Same as before) */}
+      {/* Article Detail Modal */}
       <Modal
         visible={!!selectedLog}
         animationType="slide"
         transparent={true}
         onRequestClose={() => setSelectedLog(null)}>
         <View style={styles.modalOverlay}>
-          <View style={[styles.modalContent, { backgroundColor: colors.background }]}>
-            <View style={[styles.modalHeader, { borderBottomColor: colors.border }]}>
-               <Text style={[styles.modalHeaderText, { color: colors.textSecondary }]}>
-                 {selectedLog ? formatDate(selectedLog.date) : ''}
-               </Text>
-               <TouchableOpacity 
-                 style={[styles.closeModalBtn, { backgroundColor: colors.surface }]}
-                 onPress={() => setSelectedLog(null)}>
-                 <IconSymbol name="xmark" size={20} color={colors.text} />
-               </TouchableOpacity>
+          <View style={[styles.modalContent, { backgroundColor: surface.canvas, borderColor: surface.borderStrong }]}>
+            <View style={[styles.modalHeader, { borderBottomColor: surface.borderStrong, backgroundColor: surface.deckBlock }]}>
+              <View style={{ flex: 1, paddingHorizontal: 16 }}>
+                <Text style={[styles.modalHeaderText, { color: surface.inkMuted }]}>
+                  {selectedLog ? formatDate(selectedLog.date) : ''}
+                </Text>
+              </View>
+              <TouchableOpacity
+                style={[styles.closeModalCell, { borderLeftColor: surface.borderStrong, backgroundColor: surface.blockRecessed }]}
+                onPress={() => setSelectedLog(null)}>
+                <IconSymbol name="xmark" size={18} color={surface.ink} />
+              </TouchableOpacity>
             </View>
 
             <ScrollView contentContainerStyle={styles.modalScroll}>
-              {selectedLog && (
-                <>
-                  <Text style={[styles.categoryTag, { color: getCategoryColor(selectedLog.category), borderColor: getCategoryColor(selectedLog.category) + '40', marginBottom: 12 }]}>
-                    {selectedLog.category.toUpperCase()}
-                  </Text>
-                  <Text style={[styles.modalTitle, { color: colors.text }]}>{selectedLog.title}</Text>
-                  <View style={[styles.modalDivider, { backgroundColor: colors.border }]} />
-                  <Text style={[styles.modalText, { color: colors.text }]}>{selectedLog.content}</Text>
-                </>
-              )}
+              {selectedLog && (() => {
+                const tone = getCategoryTone(selectedLog.category);
+                return (
+                  <>
+                    <View style={[styles.categoryInlineRow, { marginBottom: 10 }]}>
+                      <View style={[styles.categoryDot, { backgroundColor: tone.highlight }]} />
+                      <Text style={[styles.categoryInlineText, { color: tone.highlight }]}>
+                        {selectedLog.category.toUpperCase()}
+                      </Text>
+                    </View>
+                    <Text style={[styles.modalTitle, { color: surface.ink }]}>{selectedLog.title}</Text>
+                    <View style={[styles.modalDivider, { backgroundColor: surface.borderStrong }]} />
+                    <Text style={[styles.modalText, { color: surface.ink }]}>{selectedLog.content}</Text>
+                  </>
+                );
+              })()}
             </ScrollView>
           </View>
         </View>
@@ -180,113 +272,158 @@ export default function DevLogScreen() {
 
 const styles = StyleSheet.create({
   container: { flex: 1 },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
+  topHeaderWrap: {
     paddingHorizontal: Spacing.md,
-    paddingVertical: Spacing.sm,
-    borderBottomWidth: 1,
+    paddingTop: 6,
+    paddingBottom: 10,
   },
-  backBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    justifyContent: 'center',
+  brutalTopBar: {
+    flexDirection: 'row',
+    alignItems: 'stretch',
+    height: 46,
+    borderRadius: 14,
+    borderWidth: 1.5,
+    overflow: 'hidden',
+    shadowOffset: { width: 2, height: 3 },
+    shadowOpacity: 1,
+    shadowRadius: 0,
+    elevation: 3,
+  },
+  topBarIconCell: {
+    width: 44,
+    borderRightWidth: 1.5,
     alignItems: 'center',
+    justifyContent: 'center',
   },
-  headerTitle: { fontSize: 17, fontWeight: '700' },
-  scrollContent: { padding: Spacing.md, paddingBottom: 40 },
+  topBarCenter: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 12,
+  },
+  topBarIconCellRight: {
+    width: 44,
+    borderLeftWidth: 1.5,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  headerTitle: { fontSize: 15, fontWeight: '900', letterSpacing: -0.2 },
+  filterStrip: {
+    flexDirection: 'row',
+    height: 38,
+    borderRadius: 12,
+    borderWidth: 1.5,
+    overflow: 'hidden',
+    marginBottom: 18,
+    shadowOffset: { width: 2, height: 3 },
+    shadowOpacity: 1,
+    shadowRadius: 0,
+    elevation: 3,
+  },
+  filterCell: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  filterCellText: { fontSize: 10.5, fontWeight: '900' },
+  scrollContent: { paddingHorizontal: Spacing.md, paddingBottom: 40 },
   center: { flex: 1, justifyContent: 'center', alignItems: 'center' },
-  emptyContainer: { flex: 1, justifyContent: 'center', alignItems: 'center', marginTop: 100, gap: 12 },
-  emptyText: { fontSize: 15, fontWeight: '500' },
-  
-  dateGroup: { marginBottom: Spacing.xl },
-  articleDate: { 
-    fontSize: 12, 
-    fontWeight: '800', 
-    marginBottom: 16, 
-    marginLeft: 6, 
-    letterSpacing: 0.8,
+  emptyCard: {
+    padding: 32,
+    borderRadius: 14,
+    borderWidth: 1.5,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 10,
+    marginTop: 24,
+  },
+  emptyText: { fontSize: 13.5, fontWeight: '700' },
+
+  dateGroup: { marginBottom: 20 },
+  articleDate: {
+    fontSize: 10.5,
+    fontWeight: '900',
+    marginBottom: 12,
+    marginLeft: 2,
+    letterSpacing: 1,
     textTransform: 'uppercase',
   },
-  
+
   timelineSection: { flexDirection: 'row', position: 'relative' },
   timelineLine: {
     position: 'absolute',
     left: 6,
     top: 0,
-    bottom: 20,
+    bottom: 14,
     width: 2,
-    borderRadius: 1,
   },
-  cardsContainer: { flex: 1, paddingLeft: 24 },
-  timelineItem: { position: 'relative', marginBottom: Spacing.md },
+  cardsContainer: { flex: 1, paddingLeft: 22 },
+  timelineItem: { position: 'relative', marginBottom: 12 },
   timelineDot: {
     position: 'absolute',
-    left: -22,
-    top: 24,
+    left: -21,
+    top: 20,
     width: 10,
     height: 10,
-    borderRadius: 5,
-    borderWidth: 2,
+    borderRadius: 3,
+    borderWidth: 1.5,
     zIndex: 2,
   },
-  
+
   articleCard: {
-    borderRadius: BorderRadius.lg,
-    padding: Spacing.lg,
-    borderWidth: 1,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.1,
-    shadowRadius: 4,
-    elevation: 2,
+    borderRadius: 14,
+    borderWidth: 1.5,
+    overflow: 'hidden',
+    shadowOffset: { width: 2, height: 3 },
+    shadowOpacity: 1,
+    shadowRadius: 0,
+    elevation: 3,
   },
-  articleHeader: { marginBottom: Spacing.xs },
-  categoryTag: {
-    fontSize: 10,
-    fontWeight: '800',
-    marginBottom: 6,
-    borderWidth: 1,
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    borderRadius: 4,
-    alignSelf: 'flex-start',
+  articleBody: { padding: 14, gap: 6 },
+  categoryInlineRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  categoryDot: { width: 6, height: 6, borderRadius: 2 },
+  categoryInlineText: { fontSize: 9.5, fontWeight: '900', letterSpacing: 0.8 },
+  articleTitle: { fontSize: 16.5, fontWeight: '900', letterSpacing: -0.3 },
+  articlePreview: { fontSize: 12.5, lineHeight: 18 },
+  cardFooterBand: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 14,
+    height: 36,
+    borderTopWidth: 1.5,
   },
-  articleTitle: { fontSize: 20, fontWeight: '900', letterSpacing: -0.5 },
-  clickPrompt: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 8 },
-  clickPromptText: { fontSize: 12, fontWeight: '700' },
+  clickPromptText: { fontSize: 11.5, fontWeight: '800' },
 
   // Modal Styles
   modalOverlay: {
     flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.5)',
+    backgroundColor: 'rgba(10, 8, 14, 0.72)',
     justifyContent: 'flex-end',
   },
   modalContent: {
-    height: '85%',
-    borderTopLeftRadius: BorderRadius.xl,
-    borderTopRightRadius: BorderRadius.xl,
+    height: '84%',
+    borderTopLeftRadius: 20,
+    borderTopRightRadius: 20,
+    borderWidth: 1.5,
+    borderBottomWidth: 0,
     overflow: 'hidden',
   },
   modalHeader: {
     flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    padding: Spacing.lg,
-    borderBottomWidth: 1,
+    alignItems: 'stretch',
+    height: 48,
+    borderBottomWidth: 1.5,
   },
-  modalHeaderText: { fontSize: 13, fontWeight: '700', letterSpacing: 0.5 },
-  closeModalBtn: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
+  modalHeaderText: { fontSize: 12, fontWeight: '800', letterSpacing: 0.5, alignSelf: 'flex-start', paddingTop: 15 },
+  closeModalCell: {
+    width: 48,
+    borderLeftWidth: 1.5,
     justifyContent: 'center',
     alignItems: 'center',
   },
-  modalScroll: { padding: Spacing.xl },
-  modalTitle: { fontSize: 28, fontWeight: '900', letterSpacing: -0.8, marginBottom: 16 },
-  modalDivider: { height: 1, width: 40, marginBottom: 20 },
-  modalText: { fontSize: 16, lineHeight: 26, fontWeight: '500' },
+  modalScroll: { padding: Spacing.lg, paddingBottom: 40 },
+  modalTitle: { fontSize: 24, fontWeight: '900', letterSpacing: -0.6, marginBottom: 14 },
+  modalDivider: { height: 2, width: 40, marginBottom: 16 },
+  modalText: { fontSize: 15, lineHeight: 24, fontWeight: '500' },
 });
