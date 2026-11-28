@@ -2836,10 +2836,18 @@ export default function StoryDetailScreen() {
 
 const styles = StyleSheet.create({
   container: { flex: 1 },
-  scrollContent: { paddingBottom: 60 },
+  scrollContent: {
+    maxWidth: 1080,
+    width: '100%',
+    alignSelf: 'center',
+    paddingBottom: 60,
+  },
 
   // ─── Top Header ───
   topHeaderWrap: {
+    maxWidth: 1080,
+    width: '100%',
+    alignSelf: 'center',
     paddingHorizontal: Spacing.md,
     paddingTop: 6,
     paddingBottom: 10,

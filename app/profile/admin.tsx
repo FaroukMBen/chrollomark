@@ -689,6 +689,9 @@ export default function AdminDashboard() {
 const styles = StyleSheet.create({
   container: { flex: 1 },
   deckWrap: {
+    maxWidth: 1100,
+    width: '100%',
+    alignSelf: 'center',
     paddingHorizontal: Spacing.md,
     paddingTop: 6,
     paddingBottom: 8,
@@ -806,7 +809,15 @@ const styles = StyleSheet.create({
   },
   filterChipText: { fontSize: 11, fontWeight: '800' },
 
-  listContent: { paddingHorizontal: Spacing.md, paddingBottom: 60, paddingTop: 4, gap: 12 },
+  listContent: {
+    maxWidth: 1100,
+    width: '100%',
+    alignSelf: 'center',
+    paddingHorizontal: Spacing.md,
+    paddingBottom: 60,
+    paddingTop: 4,
+    gap: 12,
+  },
   reportCard: {
     borderRadius: 16,
     borderWidth: 1.5,

@@ -273,6 +273,9 @@ export default function DevLogScreen() {
 const styles = StyleSheet.create({
   container: { flex: 1 },
   topHeaderWrap: {
+    maxWidth: 880,
+    width: '100%',
+    alignSelf: 'center',
     paddingHorizontal: Spacing.md,
     paddingTop: 6,
     paddingBottom: 10,
@@ -326,7 +329,13 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   filterCellText: { fontSize: 10.5, fontWeight: '900' },
-  scrollContent: { paddingHorizontal: Spacing.md, paddingBottom: 40 },
+  scrollContent: {
+    maxWidth: 880,
+    width: '100%',
+    alignSelf: 'center',
+    paddingHorizontal: Spacing.md,
+    paddingBottom: 40,
+  },
   center: { flex: 1, justifyContent: 'center', alignItems: 'center' },
   emptyCard: {
     padding: 32,

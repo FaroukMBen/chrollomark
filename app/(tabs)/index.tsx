@@ -10,6 +10,7 @@ import {
   StyleSheet,
   Text,
   TouchableOpacity,
+  useWindowDimensions,
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -30,6 +31,8 @@ export default function HomeScreen() {
   const isDark = (colorScheme ?? 'dark') === 'dark';
   const surface = isDark ? Bento.dark : Bento.light;
   const router = useRouter();
+  const { width } = useWindowDimensions();
+  const isWideWeb = Platform.OS === 'web' && width >= 920;
 
   const [stats, setStats] = useState<any>(null);
   const [currentlyReading, setCurrentlyReading] = useState<any[]>([]);
@@ -156,194 +159,204 @@ export default function HomeScreen() {
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={MatureTones.plum.highlight} />}
         contentContainerStyle={styles.scrollContent}>
 
-        {/* ─── HEADER BENTO BOX: [ Greeting & Username ] | [ Avatar ] ─── */}
-        <View
-          style={[
-            styles.brutalCard,
-            { backgroundColor: surface.deckSurface, borderColor: surface.border, shadowColor: surface.cardSlab },
-          ]}>
-          <View style={styles.headerRow}>
-            <View style={[styles.headerLeftCell, { borderRightColor: surface.border }]}>
-              <Text style={[styles.greetingText, { color: surface.inkMuted }]}>{getGreeting()}</Text>
-              <Text style={[styles.usernameText, { color: surface.ink }]} numberOfLines={1}>
-                {user?.username}
-              </Text>
-            </View>
-
-            <TouchableOpacity
-              style={[styles.headerAvatarCell, { backgroundColor: surface.blockElevated }]}
-              onPress={() => router.push('/(tabs)/profile')}
-              activeOpacity={0.85}>
-              {user?.avatar ? (
-                <Image
-                  source={{ uri: api.resolveImageUrl(user.avatar) }}
-                  style={styles.avatarThumb}
-                  contentFit="cover"
-                />
-              ) : (
-                <View style={[styles.avatarThumb, { backgroundColor: MatureTones.plum.highlight, justifyContent: 'center', alignItems: 'center' }]}>
-                  <Text style={styles.avatarFallbackText}>{user?.username?.[0]?.toUpperCase()}</Text>
-                </View>
-              )}
-              {updateInfo && <View style={styles.updateDot} />}
-            </TouchableOpacity>
-          </View>
-        </View>
-
-        {/* ─── HERO CONTINUE READING BENTO BOX (Zero Fade) ─── */}
-        {heroItem ? (
-          <View
-            style={[
-              styles.brutalCard,
-              { backgroundColor: surface.block, borderColor: surface.border, shadowColor: surface.cardSlab },
-            ]}>
-            <View style={styles.heroSplitRow}>
-              <TouchableOpacity
-                activeOpacity={0.9}
-                onPress={() => router.push(`/story/${heroItem.story._id}` as any)}
-                style={[styles.heroPosterCell, { backgroundColor: surface.blockRecessed, borderRightColor: surface.border }]}>
-                {heroItem.story.coverImage ? (
-                  <Image
-                    source={{ uri: api.resolveImageUrl(heroItem.story.coverImage) }}
-                    style={StyleSheet.absoluteFill}
-                    contentFit="cover"
-                  />
-                ) : (
-                  <View style={styles.centerEmpty}>
-                    <IconSymbol name="book.fill" size={28} color={surface.inkDim} />
-                  </View>
-                )}
-              </TouchableOpacity>
-
-              <View style={styles.heroRightCol}>
-                <View style={[styles.heroBadgeBar, { backgroundColor: MatureTones.plum.base, borderBottomColor: surface.border }]}>
-                  <View style={styles.heroBadgeLeft}>
-                    <View style={[styles.brutalDot, { backgroundColor: MatureTones.plum.highlight }]} />
-                    <Text style={[styles.heroBadgeLabel, { color: MatureTones.plum.text }]}>
-                      CONTINUE READING
-                    </Text>
-                  </View>
-                  {heroItem.story.totalChapters > 0 && (
-                    <Text style={[styles.heroBadgePct, { color: MatureTones.plum.text }]}>
-                      {heroPct}%
-                    </Text>
-                  )}
+        {/* ─── TOP BENTO ZONE (2-Col Split on Wide Web, Stacked on Mobile) ─── */}
+        <View style={isWideWeb ? styles.webTopGrid : styles.mobileTopStack}>
+          {/* Left / Secondary Column on Wide Web: Greeting + Stats Matrix */}
+          <View style={isWideWeb ? styles.webTopLeftCol : styles.mobileTopStack}>
+            {/* HEADER BENTO BOX: [ Greeting & Username ] | [ Avatar ] */}
+            <View
+              style={[
+                styles.brutalCard,
+                { backgroundColor: surface.deckSurface, borderColor: surface.border, shadowColor: surface.cardSlab },
+              ]}>
+              <View style={styles.headerRow}>
+                <View style={[styles.headerLeftCell, { borderRightColor: surface.border }]}>
+                  <Text style={[styles.greetingText, { color: surface.inkMuted }]}>{getGreeting()}</Text>
+                  <Text style={[styles.usernameText, { color: surface.ink }]} numberOfLines={1}>
+                    {user?.username}
+                  </Text>
                 </View>
 
                 <TouchableOpacity
-                  activeOpacity={0.9}
-                  onPress={() => router.push(`/story/${heroItem.story._id}` as any)}
-                  style={styles.heroInfoBody}>
-                  <Text style={[styles.heroStoryTitle, { color: surface.ink }]} numberOfLines={2}>
-                    {heroItem.story.title}
-                  </Text>
-                  <Text style={[styles.heroStoryMeta, { color: surface.inkMuted }]}>
-                    {heroIsEpisodic
-                      ? `S${heroItem.currentSeason || 1} E${heroItem.currentChapter}`
-                      : `Chapter ${heroItem.currentChapter}`}
-                    {heroItem.story.totalChapters ? ` / ${heroItem.story.totalChapters}` : ''} · {heroItem.story.type}
-                  </Text>
-                  {heroItem.story.totalChapters > 0 && (
-                    <View style={[styles.heroTrack, { backgroundColor: surface.blockRecessed, borderColor: surface.border }]}>
-                      <View
-                        style={[
-                          styles.heroFill,
-                          { width: `${heroPct}%`, backgroundColor: MatureTones.plum.highlight },
-                        ]}
-                      />
+                  style={[styles.headerAvatarCell, { backgroundColor: surface.blockElevated }]}
+                  onPress={() => router.push('/(tabs)/profile')}
+                  activeOpacity={0.85}>
+                  {user?.avatar ? (
+                    <Image
+                      source={{ uri: api.resolveImageUrl(user.avatar) }}
+                      style={styles.avatarThumb}
+                      contentFit="cover"
+                    />
+                  ) : (
+                    <View style={[styles.avatarThumb, { backgroundColor: MatureTones.plum.highlight, justifyContent: 'center', alignItems: 'center' }]}>
+                      <Text style={styles.avatarFallbackText}>{user?.username?.[0]?.toUpperCase()}</Text>
                     </View>
                   )}
-                </TouchableOpacity>
-
-                <TouchableOpacity
-                  activeOpacity={0.85}
-                  onPress={async () => {
-                    try {
-                      const updated = await api.incrementChapter(heroItem._id);
-                      setCurrentlyReading((prev) => prev.map((p) => (p._id === heroItem._id ? updated : p)));
-                    } catch (err) {
-                      console.log(err);
-                    }
-                  }}
-                  style={[styles.heroActionBar, { backgroundColor: MatureTones.plum.highlight, borderTopColor: surface.border }]}>
-                  <IconSymbol name="plus" size={14} color="#fff5ff" />
-                  <Text style={styles.heroActionText}>
-                    {heroIsEpisodic ? 'Next Episode' : 'Next Chapter'}
-                  </Text>
+                  {updateInfo && <View style={styles.updateDot} />}
                 </TouchableOpacity>
               </View>
             </View>
-          </View>
-        ) : (
-          <TouchableOpacity
-            activeOpacity={0.85}
-            onPress={() => router.push('/(tabs)/explore')}
-            style={[
-              styles.brutalCard,
-              { backgroundColor: MatureTones.plum.base, borderColor: surface.border, shadowColor: surface.cardSlab, padding: 20, gap: 6 },
-            ]}>
-            <Text style={[styles.heroBadgeLabel, { color: MatureTones.plum.text }]}>DISCOVER</Text>
-            <Text style={[styles.heroStoryTitle, { color: '#fff5ff' }]}>Find your next favorite story</Text>
-            <Text style={[styles.heroStoryMeta, { color: MatureTones.plum.text }]}>
-              Explore manga, webtoons, anime, movies and TV series.
-            </Text>
-          </TouchableOpacity>
-        )}
 
-        {/* ─── 4-CELL STATS MATRIX + QUICK ACTIONS (Flush Bento Table) ─── */}
-        {stats && (
-          <View
-            style={[
-              styles.brutalCard,
-              { backgroundColor: surface.block, borderColor: surface.border, shadowColor: surface.cardSlab },
-            ]}>
-            <View style={styles.statsRow}>
-              {statCells.map((cell, idx) => (
-                <View
-                  key={cell.label}
-                  style={[
-                    styles.statCell,
-                    idx < 3 && { borderRightWidth: 1.5, borderRightColor: surface.border },
-                    { backgroundColor: cell.tone.base },
-                  ]}>
-                  <Text style={[styles.statVal, { color: cell.tone.highlight }]}>{cell.value}</Text>
-                  <Text style={[styles.statLbl, { color: cell.tone.text }]} numberOfLines={1}>
-                    {cell.label}
-                  </Text>
-                </View>
-              ))}
-            </View>
-
-            <View style={[styles.quickActionsBar, { borderTopColor: surface.border }]}>
-              <TouchableOpacity
-                style={[styles.quickActionCell, { backgroundColor: surface.blockElevated, borderRightColor: surface.border }]}
-                onPress={() => router.push('/(tabs)/explore')}>
-                <IconSymbol name="globe" size={15} color={MatureTones.terracotta.highlight} />
-                <Text style={[styles.quickActionLbl, { color: surface.ink }]}>Discover</Text>
-              </TouchableOpacity>
-
-              <TouchableOpacity
+            {/* 4-CELL STATS MATRIX + QUICK ACTIONS */}
+            {stats && (
+              <View
                 style={[
-                  styles.quickActionCell,
-                  { backgroundColor: surface.blockElevated },
-                  Platform.OS === 'web' && { borderRightWidth: 1.5, borderRightColor: surface.border },
-                ]}
-                onPress={() => router.push('/(tabs)/social')}>
-                <IconSymbol name="person.2.fill" size={15} color={MatureTones.mineral.highlight} />
-                <Text style={[styles.quickActionLbl, { color: surface.ink }]}>Friends</Text>
-              </TouchableOpacity>
+                  styles.brutalCard,
+                  { backgroundColor: surface.block, borderColor: surface.border, shadowColor: surface.cardSlab },
+                ]}>
+                <View style={styles.statsRow}>
+                  {statCells.map((cell, idx) => (
+                    <View
+                      key={cell.label}
+                      style={[
+                        styles.statCell,
+                        idx < 3 && { borderRightWidth: 1.5, borderRightColor: surface.border },
+                        { backgroundColor: cell.tone.base },
+                      ]}>
+                      <Text style={[styles.statVal, { color: cell.tone.highlight }]}>{cell.value}</Text>
+                      <Text style={[styles.statLbl, { color: cell.tone.text }]} numberOfLines={1}>
+                        {cell.label}
+                      </Text>
+                    </View>
+                  ))}
+                </View>
 
-              {Platform.OS === 'web' && (
-                <TouchableOpacity
-                  style={[styles.quickActionCell, { backgroundColor: MatureTones.mineral.base }]}
-                  onPress={() => router.push('/welcome' as any)}>
-                  <IconSymbol name="arrow.down.circle" size={15} color="#5fbaaf" />
-                  <Text style={[styles.quickActionLbl, { color: '#c2fcf4' }]}>Android APK</Text>
-                </TouchableOpacity>
-              )}
-            </View>
+                <View style={[styles.quickActionsBar, { borderTopColor: surface.border }]}>
+                  <TouchableOpacity
+                    style={[styles.quickActionCell, { backgroundColor: surface.blockElevated, borderRightColor: surface.border }]}
+                    onPress={() => router.push('/(tabs)/explore')}>
+                    <IconSymbol name="globe" size={15} color={MatureTones.terracotta.highlight} />
+                    <Text style={[styles.quickActionLbl, { color: surface.ink }]}>Discover</Text>
+                  </TouchableOpacity>
+
+                  <TouchableOpacity
+                    style={[
+                      styles.quickActionCell,
+                      { backgroundColor: surface.blockElevated },
+                      Platform.OS === 'web' && { borderRightWidth: 1.5, borderRightColor: surface.border },
+                    ]}
+                    onPress={() => router.push('/(tabs)/social')}>
+                    <IconSymbol name="person.2.fill" size={15} color={MatureTones.mineral.highlight} />
+                    <Text style={[styles.quickActionLbl, { color: surface.ink }]}>Friends</Text>
+                  </TouchableOpacity>
+
+                  {Platform.OS === 'web' && (
+                    <TouchableOpacity
+                      style={[styles.quickActionCell, { backgroundColor: MatureTones.mineral.base }]}
+                      onPress={() => router.push('/welcome' as any)}>
+                      <IconSymbol name="arrow.down.circle" size={15} color="#5fbaaf" />
+                      <Text style={[styles.quickActionLbl, { color: '#c2fcf4' }]}>Android APK</Text>
+                    </TouchableOpacity>
+                  )}
+                </View>
+              </View>
+            )}
           </View>
-        )}
+
+          {/* Right / Primary Hero Column on Wide Web: Continue Reading */}
+          <View style={isWideWeb ? styles.webTopRightCol : undefined}>
+            {heroItem ? (
+              <View
+                style={[
+                  styles.brutalCard,
+                  isWideWeb && { flex: 1 },
+                  { backgroundColor: surface.block, borderColor: surface.border, shadowColor: surface.cardSlab },
+                ]}>
+                <View style={[styles.heroSplitRow, isWideWeb && { flex: 1 }]}>
+                  <TouchableOpacity
+                    activeOpacity={0.9}
+                    onPress={() => router.push(`/story/${heroItem.story._id}` as any)}
+                    style={[styles.heroPosterCell, { backgroundColor: surface.blockRecessed, borderRightColor: surface.border }]}>
+                    {heroItem.story.coverImage ? (
+                      <Image
+                        source={{ uri: api.resolveImageUrl(heroItem.story.coverImage) }}
+                        style={StyleSheet.absoluteFill}
+                        contentFit="cover"
+                      />
+                    ) : (
+                      <View style={styles.centerEmpty}>
+                        <IconSymbol name="book.fill" size={28} color={surface.inkDim} />
+                      </View>
+                    )}
+                  </TouchableOpacity>
+
+                  <View style={styles.heroRightCol}>
+                    <View style={[styles.heroBadgeBar, { backgroundColor: MatureTones.plum.base, borderBottomColor: surface.border }]}>
+                      <View style={styles.heroBadgeLeft}>
+                        <View style={[styles.brutalDot, { backgroundColor: MatureTones.plum.highlight }]} />
+                        <Text style={[styles.heroBadgeLabel, { color: MatureTones.plum.text }]}>
+                          CONTINUE READING
+                        </Text>
+                      </View>
+                      {heroItem.story.totalChapters > 0 && (
+                        <Text style={[styles.heroBadgePct, { color: MatureTones.plum.text }]}>
+                          {heroPct}%
+                        </Text>
+                      )}
+                    </View>
+
+                    <TouchableOpacity
+                      activeOpacity={0.9}
+                      onPress={() => router.push(`/story/${heroItem.story._id}` as any)}
+                      style={styles.heroInfoBody}>
+                      <Text style={[styles.heroStoryTitle, { color: surface.ink }]} numberOfLines={2}>
+                        {heroItem.story.title}
+                      </Text>
+                      <Text style={[styles.heroStoryMeta, { color: surface.inkMuted }]}>
+                        {heroIsEpisodic
+                          ? `S${heroItem.currentSeason || 1} E${heroItem.currentChapter}`
+                          : `Chapter ${heroItem.currentChapter}`}
+                        {heroItem.story.totalChapters ? ` / ${heroItem.story.totalChapters}` : ''} · {heroItem.story.type}
+                      </Text>
+                      {heroItem.story.totalChapters > 0 && (
+                        <View style={[styles.heroTrack, { backgroundColor: surface.blockRecessed, borderColor: surface.border }]}>
+                          <View
+                            style={[
+                              styles.heroFill,
+                              { width: `${heroPct}%`, backgroundColor: MatureTones.plum.highlight },
+                            ]}
+                          />
+                        </View>
+                      )}
+                    </TouchableOpacity>
+
+                    <TouchableOpacity
+                      activeOpacity={0.85}
+                      onPress={async () => {
+                        try {
+                          const updated = await api.incrementChapter(heroItem._id);
+                          setCurrentlyReading((prev) => prev.map((p) => (p._id === heroItem._id ? updated : p)));
+                        } catch (err) {
+                          console.log(err);
+                        }
+                      }}
+                      style={[styles.heroActionBar, { backgroundColor: MatureTones.plum.highlight, borderTopColor: surface.border }]}>
+                      <IconSymbol name="plus" size={14} color="#fff5ff" />
+                      <Text style={styles.heroActionText}>
+                        {heroIsEpisodic ? 'Next Episode' : 'Next Chapter'}
+                      </Text>
+                    </TouchableOpacity>
+                  </View>
+                </View>
+              </View>
+            ) : (
+              <TouchableOpacity
+                activeOpacity={0.85}
+                onPress={() => router.push('/(tabs)/explore')}
+                style={[
+                  styles.brutalCard,
+                  isWideWeb && { flex: 1, justifyContent: 'center' },
+                  { backgroundColor: MatureTones.plum.base, borderColor: surface.border, shadowColor: surface.cardSlab, padding: 20, gap: 6 },
+                ]}>
+                <Text style={[styles.heroBadgeLabel, { color: MatureTones.plum.text }]}>DISCOVER</Text>
+                <Text style={[styles.heroStoryTitle, { color: '#fff5ff' }]}>Find your next favorite story</Text>
+                <Text style={[styles.heroStoryMeta, { color: MatureTones.plum.text }]}>
+                  Explore manga, webtoons, anime, movies and TV series.
+                </Text>
+              </TouchableOpacity>
+            )}
+          </View>
+        </View>
 
         {/* ─── TRENDING NOW ─── */}
         {trendingStories.length > 0 && (
@@ -509,85 +522,89 @@ export default function HomeScreen() {
               </View>
             </View>
 
-            {latestLog && (
-              <TouchableOpacity
-                activeOpacity={0.88}
-                onPress={() => router.push('/profile/dev-log')}
-                style={[
-                  styles.brutalCard,
-                  { backgroundColor: surface.block, borderColor: surface.border, shadowColor: surface.cardSlab, marginBottom: 4 },
-                ]}>
-                <View style={[styles.devLogTopStrip, { backgroundColor: MatureTones.plum.base, borderBottomColor: surface.border }]}>
-                  <Text style={[styles.devLogTag, { color: MatureTones.plum.text }]}>
-                    {latestLog.category.toUpperCase()}
-                  </Text>
-                  <Text style={[styles.devLogDate, { color: surface.inkMuted }]}>
-                    {new Date(latestLog.date).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}
-                  </Text>
-                </View>
-                <View style={styles.devLogBody}>
-                  <Text style={[styles.devLogTitle, { color: surface.ink }]} numberOfLines={2}>
-                    {latestLog.title}
-                  </Text>
-                  <View style={styles.devLogLinkRow}>
-                    <Text style={[styles.devLogLink, { color: MatureTones.plum.highlight }]}>
-                      View Patch Notes
+            <View style={isWideWeb ? styles.webActivitySplit : styles.mobileTopStack}>
+              {latestLog && (
+                <TouchableOpacity
+                  activeOpacity={0.88}
+                  onPress={() => router.push('/profile/dev-log')}
+                  style={[
+                    styles.brutalCard,
+                    isWideWeb ? { flex: 1 } : { marginBottom: 4 },
+                    { backgroundColor: surface.block, borderColor: surface.border, shadowColor: surface.cardSlab },
+                  ]}>
+                  <View style={[styles.devLogTopStrip, { backgroundColor: MatureTones.plum.base, borderBottomColor: surface.border }]}>
+                    <Text style={[styles.devLogTag, { color: MatureTones.plum.text }]}>
+                      {latestLog.category.toUpperCase()}
                     </Text>
-                    <IconSymbol name="arrow.right" size={12} color={MatureTones.plum.highlight} />
+                    <Text style={[styles.devLogDate, { color: surface.inkMuted }]}>
+                      {new Date(latestLog.date).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}
+                    </Text>
                   </View>
-                </View>
-              </TouchableOpacity>
-            )}
+                  <View style={styles.devLogBody}>
+                    <Text style={[styles.devLogTitle, { color: surface.ink }]} numberOfLines={2}>
+                      {latestLog.title}
+                    </Text>
+                    <View style={styles.devLogLinkRow}>
+                      <Text style={[styles.devLogLink, { color: MatureTones.plum.highlight }]}>
+                        View Patch Notes
+                      </Text>
+                      <IconSymbol name="arrow.right" size={12} color={MatureTones.plum.highlight} />
+                    </View>
+                  </View>
+                </TouchableOpacity>
+              )}
 
-            {recentlyUpdated.length > 0 && (
-              <View
-                style={[
-                  styles.brutalCard,
-                  { backgroundColor: surface.block, borderColor: surface.border, shadowColor: surface.cardSlab },
-                ]}>
-                {recentlyUpdated.map((item, idx) => {
-                  const sTone = StatusTones[item.status] || MatureTones.graphite;
-                  const isEpisodic = item.story?.type === 'Anime' || item.story?.type === 'Series';
-                  return (
-                    <TouchableOpacity
-                      key={item._id}
-                      activeOpacity={0.85}
-                      onPress={() => router.push(`/story/${item.story?._id}` as any)}
-                      style={[
-                        styles.activityCellRow,
-                        idx < recentlyUpdated.length - 1 && { borderBottomWidth: 1.5, borderBottomColor: surface.border },
-                      ]}>
-                      <View style={[styles.activityThumbBox, { backgroundColor: surface.blockRecessed, borderColor: surface.border }]}>
-                        {item.story?.coverImage ? (
-                          <Image
-                            source={{ uri: api.resolveImageUrl(item.story.coverImage) }}
-                            style={StyleSheet.absoluteFill}
-                            contentFit="cover"
-                          />
-                        ) : (
-                          <IconSymbol name="book.fill" size={14} color={surface.inkDim} />
-                        )}
-                      </View>
-                      <View style={styles.activityInfo}>
-                        <Text style={[styles.activityTitle, { color: surface.ink }]} numberOfLines={1}>
-                          {item.story?.title}
-                        </Text>
-                        <View style={styles.activityMetaRow}>
-                          <View style={[styles.activityStatusPill, { backgroundColor: sTone.base, borderColor: surface.border }]}>
-                            <Text style={[styles.activityStatusText, { color: sTone.text }]}>{item.status}</Text>
-                          </View>
-                          <Text style={[styles.activitySub, { color: surface.inkMuted }]}>
-                            {isEpisodic ? `S${item.currentSeason || 1} E${item.currentChapter}` : `Ch. ${item.currentChapter}`}
-                            {item.story?.totalChapters ? ` / ${item.story.totalChapters}` : ''}
-                          </Text>
+              {recentlyUpdated.length > 0 && (
+                <View
+                  style={[
+                    styles.brutalCard,
+                    isWideWeb && { flex: 1.45 },
+                    { backgroundColor: surface.block, borderColor: surface.border, shadowColor: surface.cardSlab },
+                  ]}>
+                  {recentlyUpdated.map((item, idx) => {
+                    const sTone = StatusTones[item.status] || MatureTones.graphite;
+                    const isEpisodic = item.story?.type === 'Anime' || item.story?.type === 'Series';
+                    return (
+                      <TouchableOpacity
+                        key={item._id}
+                        activeOpacity={0.85}
+                        onPress={() => router.push(`/story/${item.story?._id}` as any)}
+                        style={[
+                          styles.activityCellRow,
+                          idx < recentlyUpdated.length - 1 && { borderBottomWidth: 1.5, borderBottomColor: surface.border },
+                        ]}>
+                        <View style={[styles.activityThumbBox, { backgroundColor: surface.blockRecessed, borderColor: surface.border }]}>
+                          {item.story?.coverImage ? (
+                            <Image
+                              source={{ uri: api.resolveImageUrl(item.story.coverImage) }}
+                              style={StyleSheet.absoluteFill}
+                              contentFit="cover"
+                            />
+                          ) : (
+                            <IconSymbol name="book.fill" size={14} color={surface.inkDim} />
+                          )}
                         </View>
-                      </View>
-                      <IconSymbol name="chevron.right" size={14} color={surface.inkMuted} />
-                    </TouchableOpacity>
-                  );
-                })}
-              </View>
-            )}
+                        <View style={styles.activityInfo}>
+                          <Text style={[styles.activityTitle, { color: surface.ink }]} numberOfLines={1}>
+                            {item.story?.title}
+                          </Text>
+                          <View style={styles.activityMetaRow}>
+                            <View style={[styles.activityStatusPill, { backgroundColor: sTone.base, borderColor: surface.border }]}>
+                              <Text style={[styles.activityStatusText, { color: sTone.text }]}>{item.status}</Text>
+                            </View>
+                            <Text style={[styles.activitySub, { color: surface.inkMuted }]}>
+                              {isEpisodic ? `S${item.currentSeason || 1} E${item.currentChapter}` : `Ch. ${item.currentChapter}`}
+                              {item.story?.totalChapters ? ` / ${item.story.totalChapters}` : ''}
+                            </Text>
+                          </View>
+                        </View>
+                        <IconSymbol name="chevron.right" size={14} color={surface.inkMuted} />
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+              )}
+            </View>
           </View>
         )}
       </ScrollView>
@@ -598,12 +615,33 @@ export default function HomeScreen() {
 const styles = StyleSheet.create({
   container: { flex: 1 },
   scrollContent: {
-    maxWidth: 1100,
+    maxWidth: 1220,
     width: '100%',
     alignSelf: 'center',
     paddingHorizontal: Spacing.md,
     paddingTop: 10,
     paddingBottom: 100,
+    gap: 14,
+  },
+  mobileTopStack: {
+    gap: 14,
+  },
+  webTopGrid: {
+    flexDirection: 'row',
+    alignItems: 'stretch',
+    gap: 14,
+  },
+  webTopLeftCol: {
+    flex: 1,
+    gap: 14,
+    justifyContent: 'space-between',
+  },
+  webTopRightCol: {
+    flex: 1.25,
+  },
+  webActivitySplit: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
     gap: 14,
   },
   brutalCard: {
