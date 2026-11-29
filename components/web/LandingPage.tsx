@@ -1,7 +1,9 @@
+import { Image } from 'expo-image';
 import { useRouter } from 'expo-router';
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Linking,
+  Modal,
   ScrollView,
   StyleSheet,
   Text,
@@ -9,257 +11,198 @@ import {
   useWindowDimensions,
   View,
 } from 'react-native';
+import Animated, {
+  Easing,
+  FadeInDown,
+  FadeInUp,
+  useAnimatedStyle,
+  useSharedValue,
+  withRepeat,
+  withSequence,
+  withTiming,
+} from 'react-native-reanimated';
 
 import { AppLogo } from '@/components/ui/app-logo';
-import { FacetedMediaCard, facetStyles } from '@/components/ui/faceted-media-card';
 import { IconSymbol } from '@/components/ui/icon-symbol';
-import { Bento, MatureTone, MatureTones, Spacing } from '@/constants/theme';
-import { api } from '@/services/api';
+import { Bento, MatureTones, Spacing } from '@/constants/theme';
 import { useAuth } from '@/store/AuthContext';
 import { useUpdate } from '@/store/UpdateContext';
 
-interface DemoMediaItem {
-  _id: string;
-  title: string;
-  author: string;
-  type: 'Manga' | 'Manhwa' | 'Anime' | 'Movie' | 'Series';
-  status: 'Reading' | 'Completed' | 'Plan to Read';
-  currentChapter: number;
-  totalChapters?: number;
-  currentSeason?: number;
-  rewatchCount?: number;
-  isFavorite?: boolean;
-  coverImage: string;
-  toneKey: 'plum' | 'umber' | 'mineral' | 'terracotta' | 'crimson' | 'slate';
-}
-
-const CURATED_DEMO_ITEMS: DemoMediaItem[] = [
+const HERO_PHONES = [
   {
-    _id: 'sample-manga',
-    title: 'Hunter × Hunter',
-    author: 'Yoshihiro Togashi',
-    type: 'Manga',
-    status: 'Reading',
-    currentChapter: 405,
-    totalChapters: 410,
-    isFavorite: true,
-    coverImage: 'https://images.unsplash.com/photo-1578632767115-351597cf2477?auto=format&fit=crop&w=600&q=80',
-    toneKey: 'plum',
+    id: 'explore',
+    label: 'EXPLORE',
+    source: require('../../assets/images/showcase/screen-explore.jpg'),
+    tone: MatureTones.terracotta,
   },
   {
-    _id: 'sample-anime',
-    title: 'Frieren: Beyond Journey’s End',
-    author: 'Keiichiro Saito · Madhouse',
-    type: 'Anime',
-    status: 'Reading',
-    currentSeason: 1,
-    currentChapter: 24,
-    totalChapters: 28,
-    isFavorite: true,
-    coverImage: 'https://images.unsplash.com/photo-1560972550-aba3456b5564?auto=format&fit=crop&w=600&q=80',
-    toneKey: 'mineral',
+    id: 'home',
+    label: 'HOME',
+    source: require('../../assets/images/showcase/screen-home.jpg'),
+    tone: MatureTones.plum,
   },
   {
-    _id: 'sample-movie',
-    title: 'Dune: Part Two',
-    author: 'Denis Villeneuve',
-    type: 'Movie',
-    status: 'Completed',
-    currentChapter: 1,
-    rewatchCount: 2,
-    isFavorite: true,
-    coverImage: 'https://images.unsplash.com/photo-1534447677768-be436bb09401?auto=format&fit=crop&w=600&q=80',
-    toneKey: 'umber',
-  },
-  {
-    _id: 'sample-series',
-    title: 'Severance',
-    author: 'Dan Erickson · Ben Stiller',
-    type: 'Series',
-    status: 'Reading',
-    currentSeason: 2,
-    currentChapter: 6,
-    totalChapters: 10,
-    isFavorite: false,
-    coverImage: 'https://images.unsplash.com/photo-1518709268805-4e9042af9f23?auto=format&fit=crop&w=600&q=80',
-    toneKey: 'slate',
+    id: 'library',
+    label: 'LIBRARY',
+    source: require('../../assets/images/showcase/screen-library.jpg'),
+    tone: MatureTones.mineral,
   },
 ];
 
-const FEATURE_MATRIX: Array<{
-  num: string;
-  eyebrow: string;
-  title: string;
-  description: string;
-  icon: any;
-  tone: MatureTone;
-  specs: [string, string, string];
-}> = [
+const QUICK_PILLARS = [
   {
-    num: '01',
-    eyebrow: 'UNIFIED MEDIA ENGINE',
-    title: 'Manga, Anime, Movies & TV Series',
-    description:
-      'Tailored progress mechanics per format: chapter scrubbing for Manga & Webtoons, Season/Episode roll-over for Anime & Series, and Watch/Rewatch counters with optional pause timestamps for Movies.',
-    icon: 'books.vertical.fill',
+    icon: 'books.vertical.fill' as const,
+    title: '6 Formats',
+    sub: 'Manga, Anime, Movies & TV',
     tone: MatureTones.plum,
-    specs: ['Ch. & S# E# Tracking', 'Movie Rewatches (×N)', 'Optional Pause Minute'],
   },
   {
-    num: '02',
-    eyebrow: 'CHROLLOMARK + 3 APIS',
-    title: 'Community Catalog & Instant Import',
-    description:
-      'Search ChrolloMark’s community database first with threaded reviews and rating distributions—or jump to MangaDex, AniList, and TMDB to import any missing title in one tap without duplicates.',
-    icon: 'globe',
+    icon: 'globe' as const,
+    title: '3 Live APIs',
+    sub: 'MangaDex · AniList · TMDB',
     tone: MatureTones.terracotta,
-    specs: ['ChrolloMark Primary', 'MangaDex · AniList · TMDB', 'Smart Duplicate Guard'],
   },
   {
-    num: '03',
-    eyebrow: 'CURATION & TIERING',
-    title: '3 Library Views & Drag-and-Drop Rank',
-    description:
-      'Switch seamlessly between wide Faceted Illustration Cards (2-per-row on PC), Soft-Brutalist Poster Grids, Compact 3/6-col Tiles, and Drag-and-Drop Ranked lists. Build & clone custom Collections.',
-    icon: 'list.number',
+    icon: 'list.number' as const,
+    title: 'Ranked & Lists',
+    sub: 'Drag tiering & collections',
     tone: MatureTones.umber,
-    specs: ['Faceted · Grid · Compact', 'Drag & Drop Tiering', 'Clonable Collections'],
   },
   {
-    num: '04',
-    eyebrow: 'SOCIAL, PRIVACY & SHIELD',
-    title: 'Live Friends, Threaded Reviews & Ad-Shield',
-    description:
-      'See friends’ chapter and watch updates live over Socket.io, debate in threaded review replies, lock private titles in Incognito mode, and read safely via the domain-blocking Ad-Shield Browser.',
-    icon: 'shield.fill',
+    icon: 'person.2.fill' as const,
+    title: 'Social & Reviews',
+    sub: 'Live friends & replies',
     tone: MatureTones.mineral,
-    specs: ['Socket.io Friend Feed', 'Incognito Per-Title Lock', 'Ad-Shield Navigator'],
   },
 ];
 
-const WORKFLOW_STEPS = [
-  {
-    step: 'STEP 01',
-    title: 'Search or Import in 1 Tap',
-    body: 'Browse the ChrolloMark catalog directly, or pull any Manga, Manhwa, Anime, Movie, or TV Series from MangaDex, AniList, and TMDB.',
-    tone: MatureTones.plum,
-    icon: 'magnifyingglass' as const,
-  },
-  {
-    step: 'STEP 02',
-    title: 'Log Chapters, Episodes & Watches',
-    body: 'Increment chapters or S# E# episodes with a single tap, mark movies watched, log rewatches, or save an optional mid-movie pause minute.',
-    tone: MatureTones.terracotta,
-    icon: 'play.circle.fill' as const,
-  },
-  {
-    step: 'STEP 03',
-    title: 'Rank, Review & Sync Everywhere',
-    body: 'Drag-rank your all-time favorites, post rated reviews with threaded replies, and stay synced across Web Desktop and Android.',
-    tone: MatureTones.mineral,
-    icon: 'arrow.triangle.2.circlepath' as const,
-  },
-];
+function PhoneMockup({
+  source,
+  width,
+  height,
+  accentColor,
+  slabShadow,
+  isCenter = false,
+  onPress,
+}: {
+  source: any;
+  width: number;
+  height: number;
+  accentColor: string;
+  slabShadow: string;
+  isCenter?: boolean;
+  onPress: () => void;
+}) {
+  const outerRadius = Math.round(width * 0.16);
+  const innerRadius = Math.round(width * 0.12);
+  const bezelBorder = isCenter ? accentColor : '#282832';
+  const btnColor = isCenter ? accentColor : '#3E3E4A';
+
+  return (
+    <TouchableOpacity
+      activeOpacity={0.92}
+      onPress={onPress}
+      style={[
+        styles.phoneShell,
+        {
+          width,
+          height,
+          borderRadius: outerRadius,
+          borderColor: bezelBorder,
+          shadowColor: slabShadow,
+        },
+      ]}>
+      {/* Right Power Button (btn1) */}
+      <View
+        style={[
+          styles.phoneRightBtn,
+          {
+            backgroundColor: btnColor,
+            top: Math.round(height * 0.3),
+            height: Math.round(height * 0.11),
+          },
+        ]}
+      />
+      {/* Left Volume Up (btn2) */}
+      <View
+        style={[
+          styles.phoneLeftBtn,
+          {
+            backgroundColor: btnColor,
+            top: Math.round(height * 0.25),
+            height: Math.round(height * 0.075),
+          },
+        ]}
+      />
+      {/* Left Volume Down (btn3) */}
+      <View
+        style={[
+          styles.phoneLeftBtn,
+          {
+            backgroundColor: btnColor,
+            top: Math.round(height * 0.35),
+            height: Math.round(height * 0.075),
+          },
+        ]}
+      />
+
+      {/* Inner Padded Screen (card-int) */}
+      <View style={[styles.phoneScreenInner, { borderRadius: innerRadius }]}>
+        <Image source={source} style={styles.fanPhoneImg} contentFit="cover" />
+
+        {/* Top Notch Assembly (.top -> .speaker + .camera -> .int) */}
+        <View
+          style={[
+            styles.phoneTopNotch,
+            {
+              width: Math.round(width * 0.36),
+            },
+          ]}>
+          <View style={styles.phoneSpeaker} />
+          <View style={styles.phoneCamera}>
+            <View style={styles.phoneCameraLens} />
+          </View>
+        </View>
+      </View>
+    </TouchableOpacity>
+  );
+}
 
 export function LandingPage() {
   const router = useRouter();
   const { isAuthenticated } = useAuth();
   const { releaseInfo, APP_VERSION } = useUpdate();
-  const { width } = useWindowDimensions();
+  const { width, height } = useWindowDimensions();
   const surface = Bento.dark;
 
   const isDesktop = width >= 980;
   const isTablet = width >= 680;
+  const [activeShot, setActiveShot] = useState<(typeof HERO_PHONES)[number] | null>(null);
 
-  const [demoItems, setDemoItems] = useState<DemoMediaItem[]>(CURATED_DEMO_ITEMS);
-  const [demoFilter, setDemoFilter] = useState<'ALL' | 'READ' | 'WATCH'>('ALL');
-
+  // Subtle living float animation for the 3-phone centerpiece
+  const floatVal = useSharedValue(0);
   useEffect(() => {
-    let mounted = true;
-    api
-      .getStories({ sort: 'popularity', limit: '6' })
-      .then((res) => {
-        if (!mounted || !Array.isArray(res?.stories) || res.stories.length === 0) return;
-        const toneCycle: DemoMediaItem['toneKey'][] = ['plum', 'mineral', 'umber', 'terracotta'];
-        const liveMapped: DemoMediaItem[] = res.stories.slice(0, 4).map((s: any, idx: number) => {
-          const t: DemoMediaItem['type'] =
-            s.type === 'Movie' || s.type === 'Series' || s.type === 'Anime' || s.type === 'Manhwa'
-              ? s.type
-              : 'Manga';
-          const isMovie = t === 'Movie';
-          const isEp = t === 'Anime' || t === 'Series';
-          return {
-            _id: s._id,
-            title: s.title || CURATED_DEMO_ITEMS[idx]?.title || 'Untitled',
-            author:
-              s.author && s.author !== 'Unknown'
-                ? s.author
-                : s.genres?.[0] || t,
-            type: t,
-            status: isMovie ? 'Completed' : 'Reading',
-            currentChapter: isMovie
-              ? 1
-              : s.totalChapters
-                ? Math.max(1, Math.floor(s.totalChapters * 0.8))
-                : isEp
-                  ? 8 + idx * 3
-                  : 42 + idx * 24,
-            totalChapters: s.totalChapters || undefined,
-            currentSeason: isEp ? 1 : undefined,
-            rewatchCount: isMovie ? 1 : 0,
-            isFavorite: idx % 2 === 0,
-            coverImage: s.coverImage
-              ? api.resolveImageUrl(s.coverImage)
-              : CURATED_DEMO_ITEMS[idx % CURATED_DEMO_ITEMS.length].coverImage,
-            toneKey: toneCycle[idx % toneCycle.length],
-          };
-        });
-
-        // Ensure we also showcase a Movie & Series in the interactive demo if DB top 4 are all Manga
-        const hasCinema = liveMapped.some((i) => i.type === 'Movie' || i.type === 'Series');
-        const merged = hasCinema
-          ? liveMapped
-          : [liveMapped[0], liveMapped[1] || CURATED_DEMO_ITEMS[1], CURATED_DEMO_ITEMS[2], CURATED_DEMO_ITEMS[3]].filter(Boolean);
-
-        setDemoItems(merged);
-      })
-      .catch(() => {
-        // Keep curated demo items when offline
-      });
-    return () => {
-      mounted = false;
-    };
-  }, []);
-
-  const visibleDemoItems = useMemo(() => {
-    if (demoFilter === 'READ') {
-      const filtered = demoItems.filter((i) => i.type === 'Manga' || i.type === 'Manhwa');
-      return filtered.length > 0 ? filtered : CURATED_DEMO_ITEMS.slice(0, 2);
-    }
-    if (demoFilter === 'WATCH') {
-      const filtered = demoItems.filter(
-        (i) => i.type === 'Anime' || i.type === 'Movie' || i.type === 'Series'
-      );
-      return filtered.length > 0 ? filtered : CURATED_DEMO_ITEMS.slice(1, 4);
-    }
-    return demoItems.slice(0, 3);
-  }, [demoItems, demoFilter]);
-
-  const handleDemoIncrement = (id: string) => {
-    setDemoItems((prev) =>
-      prev.map((item) => {
-        if (item._id !== id) return item;
-        if (item.type === 'Movie') {
-          const nextWatches = (item.rewatchCount || 0) + 1;
-          return { ...item, rewatchCount: nextWatches, status: 'Completed' };
-        }
-        const nextCh = item.totalChapters
-          ? Math.min(item.totalChapters, item.currentChapter + 1)
-          : item.currentChapter + 1;
-        return { ...item, currentChapter: nextCh };
-      })
+    floatVal.value = withRepeat(
+      withSequence(
+        withTiming(1, { duration: 2400, easing: Easing.inOut(Easing.sin) }),
+        withTiming(0, { duration: 2400, easing: Easing.inOut(Easing.sin) })
+      ),
+      -1,
+      false
     );
-  };
+  }, [floatVal]);
+
+  const centerFloatStyle = useAnimatedStyle(() => ({
+    transform: [{ translateY: -6 * floatVal.value }],
+  }));
+
+  const leftFloatStyle = useAnimatedStyle(() => ({
+    transform: [{ translateY: 5 * floatVal.value }],
+  }));
+
+  const rightFloatStyle = useAnimatedStyle(() => ({
+    transform: [{ translateY: 5 * floatVal.value }],
+  }));
 
   const handleDownloadApk = () => {
     const url = releaseInfo?.downloadUrl || 'https://github.com/FaroukMBen/chrollomark/releases/latest';
@@ -267,13 +210,24 @@ export function LandingPage() {
   };
 
   const displayVersion = releaseInfo?.version || APP_VERSION;
+  const safeHeight = Math.max(560, height || 760);
+  const heroMinHeight = Math.max(460, safeHeight - 94);
+
+  // Size phones dynamically so the entire Hero + Fanned Phones fit above the fold without scrolling
+  const phoneH = isDesktop
+    ? Math.min(430, Math.max(270, Math.floor(heroMinHeight * 0.72)))
+    : isTablet
+      ? Math.min(310, Math.max(210, Math.floor((safeHeight - 360) * 0.88)))
+      : Math.min(250, Math.max(170, Math.floor((safeHeight - 400) * 0.82)));
+  const phoneW = Math.round(phoneH * 0.495);
+  const sideOffset = Math.round(phoneW * 0.78);
 
   return (
     <ScrollView
       style={[styles.container, { backgroundColor: surface.canvas }]}
       contentContainerStyle={styles.scrollContent}
       showsVerticalScrollIndicator={false}>
-      {/* ─── 1. FLUSH SOFT-BRUTALIST TOP NAVIGATION DECK ─── */}
+      {/* ─── 1. TOP NAVIGATION BAR ─── */}
       <View style={styles.outerSection}>
         <View
           style={[
@@ -370,7 +324,7 @@ export function LandingPage() {
                     activeOpacity={0.85}
                     onPress={() => router.push('/auth/register')}
                     style={[styles.navCellBtn, { backgroundColor: MatureTones.plum.highlight }]}>
-                    <Text style={[styles.navCellText, { color: '#fff5ff' }]}>CREATE ACCOUNT</Text>
+                    <Text style={[styles.navCellText, { color: '#fff5ff' }]}>GET STARTED</Text>
                   </TouchableOpacity>
                 )}
               </>
@@ -379,298 +333,199 @@ export function LandingPage() {
         </View>
       </View>
 
-      {/* ─── 2. HERO MASTER SLAB (Soft-Brutalist Flush-Grid) ─── */}
+      {/* ─── 2. ABOVE-THE-FOLD HERO + 3-PHONE FANNED CENTERPIECE ─── */}
       <View style={styles.outerSection}>
         <View
           style={[
-            styles.brutalSlab,
-            {
-              backgroundColor: surface.block,
-              borderColor: surface.borderStrong,
-              shadowColor: surface.cardSlab,
-            },
+            styles.heroViewportWrap,
+            isDesktop && { minHeight: heroMinHeight, justifyContent: 'center' },
           ]}>
-          {/* Top Eyebrow Strip */}
-          <View
-            style={[
-              styles.heroEyebrowBand,
-              {
-                backgroundColor: surface.deckSurface,
-                borderBottomColor: surface.borderStrong,
-              },
-            ]}>
-            <View style={styles.eyebrowLeft}>
-              <View style={[styles.squareDot, { backgroundColor: MatureTones.plum.highlight }]} />
-              <Text style={[styles.eyebrowText, { color: surface.ink }]} numberOfLines={1}>
-                MANGA · WEBTOON · ANIME · MOVIES · TV SERIES
-              </Text>
-            </View>
-            {isTablet && (
+          <View style={[styles.heroStageGrid, isDesktop && styles.heroStageGridDesktop]}>
+            {/* Left / Top: Pitch + CTAs + Compact Pillars */}
+            <Animated.View
+              entering={FadeInDown.duration(420)}
+              style={[
+                styles.heroTextCol,
+                isDesktop ? { flex: 1.05, alignItems: 'flex-start' } : { alignItems: 'center' },
+              ]}>
               <View
                 style={[
-                  styles.eyebrowRightCell,
+                  styles.freeBadge,
                   {
                     backgroundColor: MatureTones.plum.base,
-                    borderLeftColor: surface.borderStrong,
+                    borderColor: MatureTones.plum.accent,
                   },
                 ]}>
-                <Text style={[styles.eyebrowRightText, { color: MatureTones.plum.text }]}>
-                  WEB DESKTOP + ANDROID
+                <View style={[styles.squareDot, { backgroundColor: MatureTones.mineral.highlight }]} />
+                <Text style={[styles.freeBadgeText, { color: MatureTones.plum.text }]}>
+                  100% FREE · AD-FREE · WEB & ANDROID
                 </Text>
               </View>
-            )}
-          </View>
 
-          {/* Main 2-Column Hero Split */}
-          <View style={[styles.heroMainSplit, isDesktop && styles.heroMainSplitDesktop]}>
-            {/* Left Editorial Pitch */}
-            <View
-              style={[
-                styles.heroLeftCol,
-                isDesktop
-                  ? { flex: 1.08, borderRightWidth: 1.5, borderRightColor: surface.borderStrong }
-                  : { borderBottomWidth: 1.5, borderBottomColor: surface.borderStrong },
-              ]}>
-              <View style={styles.heroPitchBody}>
-                <Text style={[styles.heroHeadline, isDesktop && styles.heroHeadlineDesktop]}>
-                  Every Story You Read & Watch.{'\n'}
-                  <Text style={{ color: MatureTones.plum.highlight }}>Unified, Ranked & Synced.</Text>
-                </Text>
+              <Text
+                style={[
+                  styles.heroHeadline,
+                  isDesktop && [styles.heroHeadlineDesktop, { textAlign: 'left' }],
+                ]}>
+                Track Every Story.{'\n'}
+                <Text style={{ color: MatureTones.plum.highlight }}>Watch Every Frame.</Text>
+              </Text>
 
-                <Text style={[styles.heroLead, { color: surface.inkMuted }]}>
-                  ChrolloMark brings your entire media life under one roof—from weekly Manga & Manhwa chapters to Anime seasons, Movies, and TV Series. Built in crisp Soft-Brutalist segments with zero clutter, live friend milestones, and seamless Web + Android continuity.
-                </Text>
+              <Text
+                style={[
+                  styles.heroSub,
+                  { color: surface.inkMuted },
+                  isDesktop && { textAlign: 'left' },
+                ]}>
+                Manga, Webtoons, Anime, Movies & TV Series — unified in one fast library.
+              </Text>
 
-                <View style={styles.formatTagsWrap}>
-                  {[
-                    { label: 'MANGA & MANHWA', tone: MatureTones.plum },
-                    { label: 'ANIME SERIES', tone: MatureTones.umber },
-                    { label: 'MOVIES (WATCH ×N)', tone: MatureTones.mineral },
-                    { label: 'TV SERIES (S# E#)', tone: MatureTones.slate },
-                  ].map((tag) => (
-                    <View
-                      key={tag.label}
-                      style={[
-                        styles.formatBadge,
-                        { backgroundColor: tag.tone.base, borderColor: tag.tone.accent },
-                      ]}>
-                      <View style={[styles.microDot, { backgroundColor: tag.tone.highlight }]} />
-                      <Text style={[styles.formatBadgeText, { color: tag.tone.text }]}>
-                        {tag.label}
-                      </Text>
-                    </View>
-                  ))}
-                </View>
-              </View>
-
-              {/* Flush 2-Cell Hero CTA Strip */}
               <View
                 style={[
-                  styles.heroCtaBand,
-                  !isTablet && { flexDirection: 'column' },
-                  { borderTopColor: surface.borderStrong },
+                  styles.heroCtaRow,
+                  isDesktop && { justifyContent: 'flex-start' },
+                  !isTablet && { flexDirection: 'column', width: '100%' },
                 ]}>
                 <TouchableOpacity
                   activeOpacity={0.85}
-                  onPress={() =>
-                    router.push((isAuthenticated ? '/(tabs)' : '/auth/register') as any)
-                  }
+                  onPress={() => router.push((isAuthenticated ? '/(tabs)' : '/auth/register') as any)}
                   style={[
-                    styles.heroCtaCell,
-                    { backgroundColor: MatureTones.plum.highlight },
-                    isTablet
-                      ? { borderRightWidth: 1.5, borderRightColor: surface.borderStrong }
-                      : { borderBottomWidth: 1.5, borderBottomColor: surface.borderStrong },
+                    styles.ctaBtnPrimary,
+                    {
+                      backgroundColor: MatureTones.plum.highlight,
+                      borderColor: surface.borderStrong,
+                      shadowColor: surface.cardSlab,
+                    },
                   ]}>
-                  <IconSymbol name="sparkles" size={17} color="#fff5ff" />
-                  <View>
-                    <Text style={styles.heroCtaPrimaryTitle}>
-                      {isAuthenticated ? 'LAUNCH WEB DASHBOARD' : 'START ON WEB — FREE'}
-                    </Text>
-                    <Text style={styles.heroCtaPrimarySub}>
-                      Instant access · Cloud library sync
-                    </Text>
-                  </View>
+                  <IconSymbol name="sparkles" size={16} color="#fff5ff" />
+                  <Text style={styles.ctaBtnPrimaryText}>
+                    {isAuthenticated ? 'OPEN WEB APP' : 'START FREE ON WEB'}
+                  </Text>
                 </TouchableOpacity>
 
                 <TouchableOpacity
                   activeOpacity={0.85}
                   onPress={handleDownloadApk}
                   style={[
-                    styles.heroCtaCell,
-                    { backgroundColor: MatureTones.mineral.base },
+                    styles.ctaBtnSecondary,
+                    {
+                      backgroundColor: surface.blockElevated,
+                      borderColor: surface.borderStrong,
+                      shadowColor: surface.cardSlab,
+                    },
                   ]}>
-                  <IconSymbol name="arrow.down.circle.fill" size={18} color={MatureTones.mineral.highlight} />
-                  <View>
-                    <Text style={[styles.heroCtaSecondaryTitle, { color: MatureTones.mineral.text }]}>
-                      DOWNLOAD ANDROID APK
-                    </Text>
-                    <Text style={[styles.heroCtaSecondarySub, { color: surface.inkMuted }]}>
-                      Release v{displayVersion} · Direct install
-                    </Text>
-                  </View>
+                  <IconSymbol name="arrow.down.circle.fill" size={17} color={MatureTones.mineral.highlight} />
+                  <Text style={[styles.ctaBtnSecondaryText, { color: surface.ink }]}>
+                    DOWNLOAD APK v{displayVersion}
+                  </Text>
                 </TouchableOpacity>
               </View>
-            </View>
+            </Animated.View>
 
-            {/* Right Interactive Live FacetedMediaCard Preview */}
+            {/* Right / Bottom: Fanned 3-Screenshot Stage (Held at one bottom point) */}
             <View
               style={[
-                styles.heroRightCol,
-                isDesktop && { flex: 1 },
-                { backgroundColor: surface.blockRecessed },
+                styles.fanStage,
+                isDesktop && { flex: 1, marginTop: 0 },
+                { height: phoneH + 28 },
               ]}>
-              {/* Interactive Demo Switcher Strip */}
-              <View
+              {/* Left Phone (Leaning Left) */}
+              <Animated.View
+                entering={FadeInUp.delay(140).duration(480)}
                 style={[
-                  styles.demoHeaderBand,
+                  styles.fanPhoneAnchor,
                   {
-                    backgroundColor: surface.blockElevated,
-                    borderBottomColor: surface.borderStrong,
+                    zIndex: 1,
+                    transform: [
+                      { translateX: -sideOffset },
+                      { translateY: 16 },
+                      { rotate: '-9deg' },
+                    ],
                   },
                 ]}>
-                <View style={styles.demoHeaderTitleBox}>
-                  <IconSymbol name="play.circle.fill" size={14} color={MatureTones.terracotta.highlight} />
-                  <Text style={[styles.demoHeaderTitle, { color: surface.ink }]}>
-                    INTERACTIVE PREVIEW — TAP + / ✓
-                  </Text>
-                </View>
+                <Animated.View style={leftFloatStyle}>
+                  <PhoneMockup
+                    source={HERO_PHONES[0].source}
+                    width={phoneW}
+                    height={phoneH}
+                    accentColor={HERO_PHONES[0].tone.highlight}
+                    slabShadow={surface.cardSlab}
+                    onPress={() => setActiveShot(HERO_PHONES[0])}
+                  />
+                </Animated.View>
+              </Animated.View>
 
-                <View style={[styles.demoFilterGroup, { borderLeftColor: surface.borderStrong }]}>
-                  {(['ALL', 'READ', 'WATCH'] as const).map((tab, idx) => {
-                    const active = demoFilter === tab;
-                    return (
-                      <TouchableOpacity
-                        key={tab}
-                        activeOpacity={0.85}
-                        onPress={() => setDemoFilter(tab)}
-                        style={[
-                          styles.demoFilterCell,
-                          idx < 2 && { borderRightWidth: 1.5, borderRightColor: surface.borderStrong },
-                          active
-                            ? { backgroundColor: MatureTones.terracotta.highlight }
-                            : { backgroundColor: surface.deckSurface },
-                        ]}>
-                        <Text
-                          style={[
-                            styles.demoFilterText,
-                            { color: active ? '#fff5ff' : surface.inkMuted },
-                          ]}>
-                          {tab}
-                        </Text>
-                      </TouchableOpacity>
-                    );
-                  })}
-                </View>
-              </View>
+              {/* Right Phone (Leaning Right) */}
+              <Animated.View
+                entering={FadeInUp.delay(220).duration(480)}
+                style={[
+                  styles.fanPhoneAnchor,
+                  {
+                    zIndex: 2,
+                    transform: [
+                      { translateX: sideOffset },
+                      { translateY: 16 },
+                      { rotate: '9deg' },
+                    ],
+                  },
+                ]}>
+                <Animated.View style={rightFloatStyle}>
+                  <PhoneMockup
+                    source={HERO_PHONES[2].source}
+                    width={phoneW}
+                    height={phoneH}
+                    accentColor={HERO_PHONES[2].tone.highlight}
+                    slabShadow={surface.cardSlab}
+                    onPress={() => setActiveShot(HERO_PHONES[2])}
+                  />
+                </Animated.View>
+              </Animated.View>
 
-              {/* Real FacetedMediaCard Stack */}
-              <View style={styles.demoCardsBody}>
-                {visibleDemoItems.map((item) => {
-                  const tone = MatureTones[item.toneKey];
-                  const isMovie = item.type === 'Movie';
-                  const isMovieWatched = isMovie && (item.rewatchCount || 0) > 0;
-                  const isEpisodic = item.type === 'Anime' || item.type === 'Series';
-                  const progressLabel = isMovie
-                    ? isMovieWatched
-                      ? `Watched ×${item.rewatchCount}`
-                      : 'Unwatched'
-                    : isEpisodic
-                      ? `S${item.currentSeason || 1} E${item.currentChapter}${item.totalChapters ? ` / ${item.totalChapters}` : ''}`
-                      : `Ch. ${item.currentChapter}${item.totalChapters ? ` / ${item.totalChapters}` : ''}`;
-
-                  return (
-                    <FacetedMediaCard
-                      key={item._id}
-                      coverUri={item.coverImage}
-                      tone={tone}
-                      onPress={() =>
-                        item._id.startsWith('sample-')
-                          ? router.push('/(tabs)/explore')
-                          : router.push(`/story/${item._id}` as any)
-                      }
-                      rightRail={
-                        <TouchableOpacity
-                          activeOpacity={0.85}
-                          onPress={(e) => {
-                            e.stopPropagation();
-                            handleDemoIncrement(item._id);
-                          }}
-                          style={[
-                            styles.demoRailBtn,
-                            {
-                              backgroundColor: isMovie
-                                ? isMovieWatched
-                                  ? MatureTones.mineral.highlight
-                                  : MatureTones.plum.highlight
-                                : tone.highlight,
-                            },
-                          ]}>
-                          <IconSymbol
-                            name={
-                              isMovie
-                                ? isMovieWatched
-                                  ? 'checkmark.circle.fill'
-                                  : 'play.fill'
-                                : 'plus'
-                            }
-                            size={18}
-                            color="#fff5ff"
-                          />
-                        </TouchableOpacity>
-                      }>
-                      <View style={facetStyles.info}>
-                        <Text style={facetStyles.title} numberOfLines={1}>
-                          {item.title}
-                        </Text>
-                        <Text style={facetStyles.author} numberOfLines={1}>
-                          {item.author} · {item.type}
-                        </Text>
-                        <View style={facetStyles.meta}>
-                          <View style={[facetStyles.statusPill, { backgroundColor: tone.accent }]}>
-                            <View style={[facetStyles.statusDot, { backgroundColor: tone.highlight }]} />
-                            <Text style={[facetStyles.statusText, { color: tone.text }]}>
-                              {(isMovie && isMovieWatched ? 'WATCHED' : item.status).toUpperCase()}
-                            </Text>
-                          </View>
-                          <Text style={facetStyles.chapter} numberOfLines={1}>
-                            {progressLabel}
-                          </Text>
-                        </View>
-                      </View>
-                    </FacetedMediaCard>
-                  );
-                })}
-              </View>
+              {/* Center Phone (Upright Hero) */}
+              <Animated.View
+                entering={FadeInUp.delay(60).duration(450)}
+                style={[styles.fanPhoneAnchor, { zIndex: 3 }]}>
+                <Animated.View style={centerFloatStyle}>
+                  <PhoneMockup
+                    source={HERO_PHONES[1].source}
+                    width={phoneW + 14}
+                    height={phoneH + 16}
+                    accentColor={HERO_PHONES[1].tone.highlight}
+                    slabShadow={surface.cardSlab}
+                    isCenter
+                    onPress={() => setActiveShot(HERO_PHONES[1])}
+                  />
+                </Animated.View>
+              </Animated.View>
             </View>
           </View>
 
-          {/* Bottom 4-Cell Telemetry Strip */}
+          {/* Compact 4-Cell Feature Strip (Bottom of First Screen) */}
           <View
             style={[
-              styles.telemetryBand,
+              styles.pillarsSlab,
               !isTablet && { flexWrap: 'wrap' },
-              { borderTopColor: surface.borderStrong },
+              {
+                backgroundColor: surface.block,
+                borderColor: surface.borderStrong,
+                shadowColor: surface.cardSlab,
+              },
             ]}>
-            {[
-              { val: '6 FORMATS', lbl: 'Manga · Webtoon · Anime · Film · TV', tone: MatureTones.plum },
-              { val: 'CHROLLO + 3 APIS', lbl: 'Native DB + MangaDex · AniList · TMDB', tone: MatureTones.terracotta },
-              { val: '3 VIEWS + RANK', lbl: 'Faceted · Grid · Compact · Drag Tier', tone: MatureTones.umber },
-              { val: 'ZERO ADS', lbl: 'Ad-Shield Browser & Incognito Lock', tone: MatureTones.mineral },
-            ].map((cell, idx) => (
+            {QUICK_PILLARS.map((p, idx) => (
               <View
-                key={cell.val}
+                key={p.title}
                 style={[
-                  styles.telemetryCell,
+                  styles.pillarCell,
                   !isTablet && { width: '50%', flex: undefined },
                   isTablet && idx < 3 && { borderRightWidth: 1.5, borderRightColor: surface.borderStrong },
                   !isTablet && idx % 2 === 0 && { borderRightWidth: 1.5, borderRightColor: surface.borderStrong },
                   !isTablet && idx < 2 && { borderBottomWidth: 1.5, borderBottomColor: surface.borderStrong },
-                  { backgroundColor: cell.tone.base },
+                  { backgroundColor: p.tone.base },
                 ]}>
-                <Text style={[styles.telemetryVal, { color: cell.tone.highlight }]}>{cell.val}</Text>
-                <Text style={[styles.telemetryLbl, { color: cell.tone.text }]} numberOfLines={1}>
-                  {cell.lbl}
+                <IconSymbol name={p.icon} size={15} color={p.tone.highlight} />
+                <Text style={[styles.pillarTitle, { color: surface.ink }]}>{p.title}</Text>
+                <Text style={[styles.pillarSub, { color: p.tone.text }]} numberOfLines={1}>
+                  {p.sub}
                 </Text>
               </View>
             ))}
@@ -678,142 +533,7 @@ export function LandingPage() {
         </View>
       </View>
 
-      {/* ─── 3. CORE ARCHITECTURE: 2×2 FLUSH FEATURE MATRIX ─── */}
-      <View style={styles.outerSection}>
-        <View style={styles.sectionHeaderRow}>
-          <View style={[styles.sectionAccentBar, { backgroundColor: MatureTones.plum.highlight }]} />
-          <View>
-            <Text style={[styles.sectionEyebrow, { color: MatureTones.plum.highlight }]}>
-              PLATFORM CAPABILITIES
-            </Text>
-            <Text style={[styles.sectionTitle, { color: surface.ink }]}>
-              Built in Solid Segments for Serious Collectors
-            </Text>
-          </View>
-        </View>
-
-        <View style={[styles.featureGrid, isDesktop && styles.featureGridDesktop]}>
-          {FEATURE_MATRIX.map((feat) => (
-            <View
-              key={feat.num}
-              style={[
-                styles.brutalSlab,
-                isDesktop && styles.featureCardHalf,
-                {
-                  backgroundColor: surface.block,
-                  borderColor: surface.borderStrong,
-                  shadowColor: surface.cardSlab,
-                },
-              ]}>
-              {/* Flush Feature Header */}
-              <View
-                style={[
-                  styles.featHeaderBand,
-                  {
-                    backgroundColor: feat.tone.base,
-                    borderBottomColor: surface.borderStrong,
-                  },
-                ]}>
-                <View
-                  style={[
-                    styles.featNumCell,
-                    {
-                      backgroundColor: feat.tone.accent,
-                      borderRightColor: surface.borderStrong,
-                    },
-                  ]}>
-                  <Text style={[styles.featNumText, { color: feat.tone.highlight }]}>{feat.num}</Text>
-                </View>
-                <View style={styles.featEyebrowCell}>
-                  <IconSymbol name={feat.icon} size={15} color={feat.tone.highlight} />
-                  <Text style={[styles.featEyebrowText, { color: feat.tone.text }]}>
-                    {feat.eyebrow}
-                  </Text>
-                </View>
-              </View>
-
-              {/* Feature Body */}
-              <View style={styles.featBody}>
-                <Text style={[styles.featTitle, { color: surface.ink }]}>{feat.title}</Text>
-                <Text style={[styles.featDesc, { color: surface.inkMuted }]}>{feat.description}</Text>
-              </View>
-
-              {/* Flush 3-Cell Spec Strip */}
-              <View
-                style={[
-                  styles.featSpecBand,
-                  {
-                    backgroundColor: surface.blockElevated,
-                    borderTopColor: surface.borderStrong,
-                  },
-                ]}>
-                {feat.specs.map((spec, idx) => (
-                  <View
-                    key={spec}
-                    style={[
-                      styles.featSpecCell,
-                      idx < 2 && { borderRightWidth: 1.5, borderRightColor: surface.borderStrong },
-                    ]}>
-                    <Text style={[styles.featSpecText, { color: surface.ink }]} numberOfLines={1}>
-                      {spec}
-                    </Text>
-                  </View>
-                ))}
-              </View>
-            </View>
-          ))}
-        </View>
-      </View>
-
-      {/* ─── 4. HOW IT WORKS: 3-COLUMN FLUSH WORKFLOW SLAB ─── */}
-      <View style={styles.outerSection}>
-        <View
-          style={[
-            styles.brutalSlab,
-            {
-              backgroundColor: surface.block,
-              borderColor: surface.borderStrong,
-              shadowColor: surface.cardSlab,
-            },
-          ]}>
-          <View
-            style={[
-              styles.workflowHeaderBand,
-              {
-                backgroundColor: surface.deckSurface,
-                borderBottomColor: surface.borderStrong,
-              },
-            ]}>
-            <IconSymbol name="sparkles" size={15} color={MatureTones.umber.highlight} />
-            <Text style={[styles.workflowHeaderText, { color: surface.ink }]}>
-              HOW CHROLLOMARK WORKS — ZERO FRICTION FROM DISCOVERY TO TIER LIST
-            </Text>
-          </View>
-
-          <View style={[styles.workflowRow, !isDesktop && { flexDirection: 'column' }]}>
-            {WORKFLOW_STEPS.map((w, idx) => (
-              <View
-                key={w.step}
-                style={[
-                  styles.workflowCell,
-                  isDesktop && idx < 2 && { borderRightWidth: 1.5, borderRightColor: surface.borderStrong },
-                  !isDesktop && idx < 2 && { borderBottomWidth: 1.5, borderBottomColor: surface.borderStrong },
-                ]}>
-                <View style={styles.workflowStepTop}>
-                  <View style={[styles.workflowBadge, { backgroundColor: w.tone.base, borderColor: w.tone.accent }]}>
-                    <Text style={[styles.workflowBadgeText, { color: w.tone.highlight }]}>{w.step}</Text>
-                  </View>
-                  <IconSymbol name={w.icon} size={18} color={w.tone.highlight} />
-                </View>
-                <Text style={[styles.workflowTitle, { color: surface.ink }]}>{w.title}</Text>
-                <Text style={[styles.workflowBody, { color: surface.inkMuted }]}>{w.body}</Text>
-              </View>
-            ))}
-          </View>
-        </View>
-      </View>
-
-      {/* ─── 5. ANDROID APK DISTRIBUTION & LIVE PATCH NOTES HUB ─── */}
+      {/* ─── 3. ANDROID APK DISTRIBUTION & LIVE PATCH NOTES HUB ─── */}
       <View style={styles.outerSection}>
         <View style={styles.sectionHeaderRow}>
           <View style={[styles.sectionAccentBar, { backgroundColor: MatureTones.mineral.highlight }]} />
@@ -836,7 +556,6 @@ export function LandingPage() {
               shadowColor: surface.cardSlab,
             },
           ]}>
-          {/* Top Release Strip */}
           <View
             style={[
               styles.apkTopBand,
@@ -900,7 +619,6 @@ export function LandingPage() {
                 </View>
               </View>
 
-              {/* Flush 4-Cell Build Telemetry */}
               <View
                 style={[
                   styles.apkSpecsStrip,
@@ -987,7 +705,7 @@ export function LandingPage() {
         </View>
       </View>
 
-      {/* ─── 6. FLUSH FOOTER SLAB ─── */}
+      {/* ─── 4. FOOTER ─── */}
       <View style={styles.outerSection}>
         <View
           style={[
@@ -1002,7 +720,7 @@ export function LandingPage() {
             <AppLogo size={22} />
             <Text style={[styles.footerBrandText, { color: surface.ink }]}>CHROLLOMARK</Text>
             <Text style={[styles.footerSubText, { color: surface.inkMuted }]}>
-              · Web & Android Media Tracker · v{displayVersion}
+              · 100% Free Media Tracker · v{displayVersion}
             </Text>
           </View>
 
@@ -1033,25 +751,64 @@ export function LandingPage() {
           </View>
         </View>
       </View>
+
+      {/* ─── LIGHTBOX FOR SCREENSHOT PREVIEW ─── */}
+      <Modal
+        visible={!!activeShot}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setActiveShot(null)}>
+        <TouchableOpacity
+          activeOpacity={1}
+          onPress={() => setActiveShot(null)}
+          style={styles.lightboxOverlay}>
+          {activeShot && (
+            <View
+              style={[
+                styles.lightboxCard,
+                {
+                  backgroundColor: surface.block,
+                  borderColor: activeShot.tone.highlight,
+                  shadowColor: surface.cardSlab,
+                },
+              ]}>
+              <View
+                style={[
+                  styles.lightboxHeader,
+                  {
+                    backgroundColor: activeShot.tone.base,
+                    borderBottomColor: surface.borderStrong,
+                  },
+                ]}>
+                <Text style={[styles.screenTagText, { color: activeShot.tone.text }]}>
+                  {activeShot.label}
+                </Text>
+                <TouchableOpacity hitSlop={10} onPress={() => setActiveShot(null)}>
+                  <IconSymbol name="xmark" size={16} color="#fff5ff" />
+                </TouchableOpacity>
+              </View>
+              <Image source={activeShot.source} style={styles.lightboxImg} contentFit="contain" />
+            </View>
+          )}
+        </TouchableOpacity>
+      </Modal>
     </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-  },
+  container: { flex: 1 },
   scrollContent: {
     paddingVertical: 12,
     paddingBottom: 56,
-    gap: 24,
+    gap: 28,
   },
   outerSection: {
     maxWidth: 1220,
     width: '100%',
     alignSelf: 'center',
     paddingHorizontal: Spacing.md,
-    gap: 12,
+    gap: 14,
   },
   brutalSlab: {
     borderRadius: 16,
@@ -1063,7 +820,7 @@ const styles = StyleSheet.create({
     elevation: 5,
   },
 
-  // ─── Top Navbar ───
+  // ─── Navbar ───
   navSlab: {
     flexDirection: 'row',
     alignItems: 'stretch',
@@ -1099,9 +856,7 @@ const styles = StyleSheet.create({
     fontSize: 10,
     fontWeight: '900',
   },
-  navSpacer: {
-    flex: 1,
-  },
+  navSpacer: { flex: 1 },
   navRightGroup: {
     flexDirection: 'row',
     alignItems: 'stretch',
@@ -1120,201 +875,216 @@ const styles = StyleSheet.create({
     letterSpacing: 0.5,
   },
 
-  // ─── Hero Slab ───
-  heroEyebrowBand: {
-    flexDirection: 'row',
-    alignItems: 'stretch',
-    justifyContent: 'space-between',
-    minHeight: 40,
-    borderBottomWidth: 1.5,
+  // ─── Hero Centerpiece ───
+  heroViewportWrap: {
+    gap: 18,
   },
-  eyebrowLeft: {
-    flex: 1,
+  heroStageGrid: {
+    flexDirection: 'column',
+    alignItems: 'center',
+    gap: 16,
+  },
+  heroStageGridDesktop: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 24,
+  },
+  heroTextCol: {
+    gap: 12,
+  },
+  freeBadge: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    paddingHorizontal: 16,
-    paddingVertical: 8,
+    paddingHorizontal: 14,
+    paddingVertical: 6,
+    borderRadius: 999,
+    borderWidth: 1.5,
   },
   squareDot: {
-    width: 8,
-    height: 8,
+    width: 7,
+    height: 7,
     borderRadius: 2,
   },
-  eyebrowText: {
-    fontSize: 11,
-    fontWeight: '900',
-    letterSpacing: 0.8,
-    flexShrink: 1,
-  },
-  eyebrowRightCell: {
-    justifyContent: 'center',
-    paddingHorizontal: 16,
-    borderLeftWidth: 1.5,
-  },
-  eyebrowRightText: {
+  freeBadgeText: {
     fontSize: 10.5,
     fontWeight: '900',
-    letterSpacing: 0.7,
-  },
-  heroMainSplit: {
-    flexDirection: 'column',
-  },
-  heroMainSplitDesktop: {
-    flexDirection: 'row',
-    alignItems: 'stretch',
-  },
-  heroLeftCol: {
-    justifyContent: 'space-between',
-  },
-  heroPitchBody: {
-    padding: 24,
-    gap: 16,
+    letterSpacing: 0.9,
   },
   heroHeadline: {
     color: '#F1F5F9',
-    fontSize: 30,
-    lineHeight: 36,
+    fontSize: 34,
+    lineHeight: 40,
     fontWeight: '900',
-    letterSpacing: -0.8,
+    letterSpacing: -0.9,
+    textAlign: 'center',
   },
   heroHeadlineDesktop: {
-    fontSize: 40,
-    lineHeight: 46,
+    fontSize: 48,
+    lineHeight: 54,
   },
-  heroLead: {
-    fontSize: 14.5,
+  heroSub: {
+    fontSize: 15,
     lineHeight: 22,
     fontWeight: '600',
+    textAlign: 'center',
+    maxWidth: 580,
   },
-  formatTagsWrap: {
+  heroCtaRow: {
     flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 8,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 12,
     marginTop: 4,
   },
-  formatBadge: {
+  ctaBtnPrimary: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 8,
+    justifyContent: 'center',
+    gap: 8,
+    paddingHorizontal: 22,
+    paddingVertical: 14,
+    borderRadius: 12,
     borderWidth: 1.5,
+    shadowOffset: { width: 3, height: 4 },
+    shadowOpacity: 1,
+    shadowRadius: 0,
+    elevation: 4,
   },
-  microDot: {
-    width: 6,
-    height: 6,
-    borderRadius: 1.5,
-  },
-  formatBadgeText: {
-    fontSize: 10.5,
-    fontWeight: '900',
-    letterSpacing: 0.5,
-  },
-  heroCtaBand: {
-    flexDirection: 'row',
-    borderTopWidth: 1.5,
-  },
-  heroCtaCell: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    paddingHorizontal: 18,
-    paddingVertical: 16,
-  },
-  heroCtaPrimaryTitle: {
+  ctaBtnPrimaryText: {
     color: '#fff5ff',
     fontSize: 13,
     fontWeight: '900',
-    letterSpacing: 0.5,
+    letterSpacing: 0.6,
   },
-  heroCtaPrimarySub: {
-    color: 'rgba(255,245,255,0.82)',
-    fontSize: 11,
-    fontWeight: '700',
-    marginTop: 1,
+  ctaBtnSecondary: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    paddingHorizontal: 20,
+    paddingVertical: 14,
+    borderRadius: 12,
+    borderWidth: 1.5,
+    shadowOffset: { width: 3, height: 4 },
+    shadowOpacity: 1,
+    shadowRadius: 0,
+    elevation: 4,
   },
-  heroCtaSecondaryTitle: {
+  ctaBtnSecondaryText: {
     fontSize: 13,
     fontWeight: '900',
     letterSpacing: 0.5,
   },
-  heroCtaSecondarySub: {
-    fontSize: 11,
-    fontWeight: '700',
-    marginTop: 1,
-  },
 
-  // ─── Right Demo Column ───
-  heroRightCol: {
-    justifyContent: 'space-between',
-  },
-  demoHeaderBand: {
-    flexDirection: 'row',
-    alignItems: 'stretch',
-    justifyContent: 'space-between',
-    height: 40,
-    borderBottomWidth: 1.5,
-  },
-  demoHeaderTitleBox: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 7,
-    paddingHorizontal: 14,
-  },
-  demoHeaderTitle: {
-    fontSize: 10.5,
-    fontWeight: '900',
-    letterSpacing: 0.7,
-  },
-  demoFilterGroup: {
-    flexDirection: 'row',
-    borderLeftWidth: 1.5,
-  },
-  demoFilterCell: {
-    paddingHorizontal: 11,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  demoFilterText: {
-    fontSize: 10,
-    fontWeight: '900',
-    letterSpacing: 0.5,
-  },
-  demoCardsBody: {
-    padding: 14,
-    gap: 4,
-    justifyContent: 'center',
-    flex: 1,
-  },
-  demoRailBtn: {
-    flex: 1,
+  // ─── Fanned 3-Phone Stage ───
+  fanStage: {
     width: '100%',
     alignItems: 'center',
+    justifyContent: 'flex-end',
+    marginTop: 18,
+    marginBottom: 4,
+    overflow: 'visible',
+  },
+  fanPhoneAnchor: {
+    position: 'absolute',
+    bottom: 0,
+  },
+  phoneShell: {
+    position: 'relative',
+    backgroundColor: '#050508',
+    borderWidth: 2,
+    padding: 6,
+    shadowOffset: { width: 4, height: 6 },
+    shadowOpacity: 0.9,
+    shadowRadius: 10,
+    elevation: 10,
+  },
+  phoneScreenInner: {
+    flex: 1,
+    overflow: 'hidden',
+    position: 'relative',
+    alignItems: 'center',
+    backgroundColor: '#0B0B10',
+  },
+  phoneTopNotch: {
+    position: 'absolute',
+    top: 0,
+    height: 15,
+    backgroundColor: '#050508',
+    borderBottomLeftRadius: 9,
+    borderBottomRightRadius: 9,
+    alignItems: 'center',
     justifyContent: 'center',
   },
-
-  // ─── Telemetry Strip ───
-  telemetryBand: {
-    flexDirection: 'row',
-    borderTopWidth: 1.5,
+  phoneSpeaker: {
+    position: 'absolute',
+    top: 3,
+    width: '40%',
+    height: 2,
+    borderRadius: 2,
+    backgroundColor: '#1E1E26',
   },
-  telemetryCell: {
+  phoneCamera: {
+    position: 'absolute',
+    top: 5,
+    right: '16%',
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: 'rgba(255, 255, 255, 0.08)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  phoneCameraLens: {
+    width: 3,
+    height: 3,
+    borderRadius: 1.5,
+    backgroundColor: 'rgba(142, 108, 239, 0.55)',
+  },
+  phoneRightBtn: {
+    position: 'absolute',
+    right: -4,
+    width: 2.5,
+    borderTopRightRadius: 2,
+    borderBottomRightRadius: 2,
+  },
+  phoneLeftBtn: {
+    position: 'absolute',
+    left: -4,
+    width: 2.5,
+    borderTopLeftRadius: 2,
+    borderBottomLeftRadius: 2,
+  },
+  fanPhoneImg: {
+    width: '100%',
+    height: '100%',
+  },
+
+  // ─── Compact 4-Cell Pillars ───
+  pillarsSlab: {
+    flexDirection: 'row',
+    borderRadius: 14,
+    borderWidth: 1.5,
+    overflow: 'hidden',
+    shadowOffset: { width: 3, height: 4 },
+    shadowOpacity: 1,
+    shadowRadius: 0,
+    elevation: 4,
+  },
+  pillarCell: {
     flex: 1,
     paddingHorizontal: 14,
-    paddingVertical: 12,
-    gap: 2,
+    paddingVertical: 14,
+    gap: 4,
   },
-  telemetryVal: {
-    fontSize: 13,
+  pillarTitle: {
+    fontSize: 14,
     fontWeight: '900',
-    letterSpacing: 0.5,
+    marginTop: 2,
   },
-  telemetryLbl: {
-    fontSize: 11,
+  pillarSub: {
+    fontSize: 11.5,
     fontWeight: '700',
   },
 
@@ -1341,131 +1111,7 @@ const styles = StyleSheet.create({
     letterSpacing: -0.4,
   },
 
-  // ─── 2x2 Feature Matrix ───
-  featureGrid: {
-    gap: 14,
-  },
-  featureGridDesktop: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    justifyContent: 'space-between',
-  },
-  featureCardHalf: {
-    width: '49.1%',
-    justifyContent: 'space-between',
-  },
-  featHeaderBand: {
-    flexDirection: 'row',
-    alignItems: 'stretch',
-    height: 42,
-    borderBottomWidth: 1.5,
-  },
-  featNumCell: {
-    width: 48,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRightWidth: 1.5,
-  },
-  featNumText: {
-    fontSize: 13,
-    fontWeight: '900',
-  },
-  featEyebrowCell: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    paddingHorizontal: 14,
-  },
-  featEyebrowText: {
-    fontSize: 11,
-    fontWeight: '900',
-    letterSpacing: 0.8,
-  },
-  featBody: {
-    padding: 18,
-    gap: 8,
-    flex: 1,
-  },
-  featTitle: {
-    fontSize: 18,
-    fontWeight: '900',
-    letterSpacing: -0.3,
-  },
-  featDesc: {
-    fontSize: 13.5,
-    lineHeight: 20.5,
-    fontWeight: '600',
-  },
-  featSpecBand: {
-    flexDirection: 'row',
-    borderTopWidth: 1.5,
-    minHeight: 36,
-  },
-  featSpecCell: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: 8,
-    paddingVertical: 8,
-  },
-  featSpecText: {
-    fontSize: 10.5,
-    fontWeight: '800',
-  },
-
-  // ─── 3-Step Workflow Slab ───
-  workflowHeaderBand: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    paddingHorizontal: 16,
-    paddingVertical: 11,
-    borderBottomWidth: 1.5,
-  },
-  workflowHeaderText: {
-    fontSize: 11,
-    fontWeight: '900',
-    letterSpacing: 0.7,
-    flexShrink: 1,
-  },
-  workflowRow: {
-    flexDirection: 'row',
-  },
-  workflowCell: {
-    flex: 1,
-    padding: 18,
-    gap: 8,
-  },
-  workflowStepTop: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: 2,
-  },
-  workflowBadge: {
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 6,
-    borderWidth: 1.5,
-  },
-  workflowBadgeText: {
-    fontSize: 10,
-    fontWeight: '900',
-    letterSpacing: 0.7,
-  },
-  workflowTitle: {
-    fontSize: 16,
-    fontWeight: '900',
-    letterSpacing: -0.2,
-  },
-  workflowBody: {
-    fontSize: 13,
-    lineHeight: 19.5,
-    fontWeight: '600',
-  },
-
-  // ─── Android APK Hub ───
+  // ─── Android APK Hub (Untouched) ───
   apkTopBand: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1473,6 +1119,24 @@ const styles = StyleSheet.create({
     paddingRight: 16,
     minHeight: 42,
     borderBottomWidth: 1.5,
+  },
+  eyebrowLeft: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+  },
+  eyebrowText: {
+    fontSize: 11,
+    fontWeight: '900',
+    letterSpacing: 0.8,
+    flexShrink: 1,
+  },
+  heroMainSplitDesktop: {
+    flexDirection: 'row',
+    alignItems: 'stretch',
   },
   apkMainSplit: {
     flexDirection: 'column',
@@ -1488,6 +1152,11 @@ const styles = StyleSheet.create({
     fontSize: 22,
     fontWeight: '900',
     letterSpacing: -0.4,
+  },
+  featDesc: {
+    fontSize: 13.5,
+    lineHeight: 20.5,
+    fontWeight: '600',
   },
   apkButtonsCol: {
     marginTop: 6,
@@ -1543,6 +1212,11 @@ const styles = StyleSheet.create({
     paddingRight: 16,
     height: 40,
     borderBottomWidth: 1.5,
+  },
+  demoHeaderTitle: {
+    fontSize: 10.5,
+    fontWeight: '900',
+    letterSpacing: 0.7,
   },
   devLogLink: {
     fontSize: 11,
@@ -1604,5 +1278,44 @@ const styles = StyleSheet.create({
   footerLink: {
     fontSize: 12.5,
     fontWeight: '800',
+  },
+
+  // ─── Lightbox ───
+  screenTagText: {
+    fontSize: 11,
+    fontWeight: '900',
+    letterSpacing: 0.8,
+  },
+  lightboxOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(11, 11, 16, 0.86)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: Spacing.lg,
+  },
+  lightboxCard: {
+    width: '100%',
+    maxWidth: 420,
+    height: '86%',
+    maxHeight: 780,
+    borderRadius: 16,
+    borderWidth: 2,
+    overflow: 'hidden',
+    shadowOffset: { width: 5, height: 5 },
+    shadowOpacity: 1,
+    shadowRadius: 0,
+    elevation: 8,
+  },
+  lightboxHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 14,
+    paddingVertical: 11,
+    borderBottomWidth: 1.5,
+  },
+  lightboxImg: {
+    flex: 1,
+    width: '100%',
   },
 });
