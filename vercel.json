@@ -1,0 +1,8 @@
+{
+  "rewrites": [
+    {
+      "source": "/((?!_expo|assets|robots\\.txt|sitemap\\.xml|manifest\\.webmanifest|og-image\\.png|icon-512\\.png|favicon\\.ico).*)",
+      "destination": "/index.html"
+    }
+  ]
+}
