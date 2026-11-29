@@ -1,0 +1,17 @@
+User-agent: *
+Allow: /
+Allow: /welcome
+Allow: /explore
+Allow: /story/
+Allow: /user/
+Allow: /collection/
+Allow: /profile/dev-log
+
+Disallow: /auth/
+Disallow: /profile/admin
+Disallow: /profile/feedback
+Disallow: /profile/report-bug
+Disallow: /navigator
+Disallow: /reader
+
+Sitemap: https://chrollomark.com/sitemap.xml

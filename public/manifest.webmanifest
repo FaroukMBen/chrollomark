@@ -1,0 +1,17 @@
+{
+  "name": "ChrolloMark",
+  "short_name": "ChrolloMark",
+  "description": "Track Manga, Webtoons, Anime, Movies & TV Series across Web and Android.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0B0B10",
+  "theme_color": "#0B0B10",
+  "icons": [
+    {
+      "src": "/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

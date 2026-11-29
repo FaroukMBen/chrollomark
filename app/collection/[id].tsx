@@ -1,6 +1,6 @@
 import { Image } from 'expo-image';
-import { useFocusEffect } from 'expo-router';
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
+import Head from 'expo-router/head';
 import React, { useCallback, useState, useTransition } from 'react';
 import {
   ActivityIndicator,
@@ -346,6 +346,17 @@ export default function CollectionDetailScreen() {
 
   return (
     <SafeAreaView edges={['top', 'left', 'right']} style={[styles.container, { backgroundColor: surface.canvas }]}>
+      <Head>
+        <title>{`${collection.name} — ChrolloMark Collection`}</title>
+        <meta
+          name="description"
+          content={
+            collection.description
+              ? collection.description.slice(0, 155)
+              : `Explore the ${collection.name} collection (${storyCount} titles) on ChrolloMark.`
+          }
+        />
+      </Head>
       <ScrollView
         showsVerticalScrollIndicator={false}
         contentContainerStyle={[styles.scrollContent, isRankedMode && { paddingBottom: 10 }]}

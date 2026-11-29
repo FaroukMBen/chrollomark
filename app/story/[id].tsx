@@ -1,5 +1,6 @@
 import { Image } from 'expo-image';
 import { useLocalSearchParams, useRouter } from 'expo-router';
+import Head from 'expo-router/head';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
@@ -1138,6 +1139,17 @@ export default function StoryDetailScreen() {
 
   return (
     <SafeAreaView edges={['top', 'left', 'right']} style={[styles.container, { backgroundColor: surface.canvas }]}>
+      <Head>
+        <title>{`${story.title} (${story.type || 'Story'}) — ChrolloMark`}</title>
+        <meta
+          name="description"
+          content={
+            story.description
+              ? story.description.slice(0, 155)
+              : `Track ${story.title} on ChrolloMark — reviews, progress, and collections.`
+          }
+        />
+      </Head>
       <KeyboardAvoidingView
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         style={{ flex: 1 }}

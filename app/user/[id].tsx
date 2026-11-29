@@ -1,5 +1,6 @@
 import { Image } from 'expo-image';
 import { useLocalSearchParams, useRouter } from 'expo-router';
+import Head from 'expo-router/head';
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
@@ -147,6 +148,17 @@ export default function UserProfileScreen() {
 
   return (
     <SafeAreaView edges={['top', 'left', 'right']} style={[styles.container, { backgroundColor: surface.canvas }]}>
+      <Head>
+        <title>{`@${profile.user?.username || 'Reader'} — ChrolloMark Profile`}</title>
+        <meta
+          name="description"
+          content={
+            profile.user?.bio
+              ? profile.user.bio.slice(0, 155)
+              : `View @${profile.user?.username || 'Reader'}'s tracked Manga, Anime, Movies & TV Series on ChrolloMark.`
+          }
+        />
+      </Head>
       {/* ─── Flush Soft-Brutalist Top Header ─── */}
       <View style={styles.topHeaderWrap}>
         <View

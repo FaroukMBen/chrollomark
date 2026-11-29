@@ -1,8 +1,8 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Image } from 'expo-image';
 import Animated, { FadeInDown } from 'react-native-reanimated';
-import { useFocusEffect } from 'expo-router';
-import { useRouter } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
+import Head from 'expo-router/head';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
@@ -984,6 +984,13 @@ export default function ExploreScreen() {
 
   return (
     <SafeAreaView edges={['top', 'left', 'right']} style={[styles.container, { backgroundColor: surface.canvas }]}>
+      <Head>
+        <title>Explore Catalog — ChrolloMark</title>
+        <meta
+          name="description"
+          content="Search and import Manga, Webtoons, Anime, Movies, and TV Series from ChrolloMark, MangaDex, AniList, and TMDB."
+        />
+      </Head>
       {/* ──── SOFT-BRUTALIST FLUSH-GRID CONTROL DECK ──── */}
       <View style={styles.deckOuterWrapper}>
         <View
