@@ -1,37 +1,45 @@
-# ChrolloMark v2.0.0
+# ChrolloMark v4.0.0
 
-[![Expo](https://img.shields.io/badge/Expo-000020?style=for-the-badge&logo=expo&logoColor=white)](https://expo.dev)
-[![React Native](https://img.shields.io/badge/React_Native-20232A?style=for-the-badge&logo=react&logoColor=61DAFB)](https://reactnative.dev/)
-[![Node.js](https://img.shields.io/badge/Node.js-339933?style=for-the-badge&logo=nodedotjs&logoColor=white)](https://nodejs.org/)
-[![MongoDB](https://img.shields.io/badge/MongoDB-47A248?style=for-the-badge&logo=mongodb&logoColor=white)](https://www.mongodb.com/)
+[![Live Web App](https://img.shields.io/badge/Web-chrollomark.com-8E6CEF?style=for-the-badge)](https://chrollomark.com)
+[![Web & Android](https://img.shields.io/badge/Platform-Web_&_Android-4FA38D?style=for-the-badge)](https://github.com/FaroukMBen/chrollomark/releases/latest)
+[![Free & Ad-Free](https://img.shields.io/badge/Price-100%25_Free_&_Ad--Free-D49B54?style=for-the-badge)](https://chrollomark.com)
 
-**ChrolloMark** is the ultimate community-driven story tracker. Track your manga, webtoons, and comics, discover trending masterpieces through a weighted engagement engine, and sync progress in real-time with your friends.
+**ChrolloMark** is a **100% free, ad-free** tracker for **Manga, Webtoons, Manhwa, Anime, Movies, and TV Series**. Log your chapters, episodes, and movie rewatches, rank your all-time favorites, share reviews with friends, and stay synced across **Web Desktop** and **Android**.
 
 ---
 
-## ✨ What's New in v2.0.0
+## ✨ What's New in v4.0.0
 
-### 🎨 Immersive Experience
-- **Total Home Rework**: A brand new "Hero" section for your active reading with localized greetings and premium glassmorphism stats.
-- **Trending Feed**: Dynamic horizontal lists powered by our community engagement algorithm.
-- **Global Search**: Instantly find stories and collections with optimized indexing.
+### 🎨 A Bold New Dark Design
+- **Complete Visual Redesign**: Every screen—Home, Library, Explore, Story Pages, Collections, Ranked Lists, Stats, Social, and the Welcome Page—now shares a clean, high-contrast Dark Theme.
+- **Desktop & Mobile Friendly**: On PC, enjoy a top navigation bar and wide 2-column media cards that show more of each cover; on smaller screens, it adapts smoothly to a mobile layout.
 
-### 🔥 Popularity Engine (Engagement v2)
-The discovery algorithm now weights community efforts:
-- **Views**: +2 pts
-- **Likes**: +3 pts (Sentiment control)
-- **Library/Collections**: +3 to +5 pts
-- **Reviews**: Star-weighted scoring from -2 to +6 pts.
+### 🎬 Movies & TV Series Support
+- **Movies**: Mark films as watched in one tap, count how many times you've rewatched them, and optionally note the exact minute you paused if you stop halfway.
+- **TV Series & Anime**: Track progress by **Season and Episode**, with automatic roll-over to the next season.
+- **Rich Cinema Details**: Automatically pulls Directors, Creators, Seasons, and Episode counts for Movies and Series.
 
-### 🤝 Real-Time Social
-- **Socket.io Integration**: Live synchronization of friend feeds and progress.
-- **Mutual Stories**: Explore shared interests on friend profiles.
-- **Public Profiles**: Showcase your library and collections to the world.
+### 🧭 Smarter Discovery & Social
+- **ChrolloMark First**: Search the community catalog first, or switch to **MangaDex, AniList, and TMDB** anytime to import missing titles in one tap without creating duplicates.
+- **Threaded Reviews & Reactions**: Like or dislike reviews, reply in threads, and filter ratings by star count.
+- **Live Friend Activity & Privacy**: Follow friends' updates in real time, or lock any title in **Private / Incognito** mode.
 
-### ⚙️ Technical & Performance
-- **GridFS Migration**: Scalable image storage for high-resolution covers and avatars.
-- **Admin Hub**: Centralized dashboard for managing reports and feedback.
-- **Multi-Platform Polish**: Full UI/UX audit for Android navigation and keyboard accessibility.
+### 🛠️ Smoother Updates & Support
+- **Bug Report Screenshots**: Attach screenshots directly when reporting a bug so issues can be fixed faster.
+- **Upgraded App Updater**: Download and install new Android releases directly from inside the app with live progress.
+
+---
+
+## 📸 App Preview
+
+<p align="center">
+  <img width="185" alt="Home" src="assets/images/showcase/screen-home.jpg" />
+  <img width="185" alt="Explore" src="assets/images/showcase/screen-explore.jpg" />
+  <img width="185" alt="Library" src="assets/images/showcase/screen-library.jpg" />
+  <img width="185" alt="Ranked" src="assets/images/showcase/screen-ranked.jpg" />
+  <img width="185" alt="Stats" src="assets/images/showcase/screen-stats.jpg" />
+  <img width="185" alt="Social" src="assets/images/showcase/screen-social.jpg" />
+</p>
 
 ---
 
@@ -40,7 +48,6 @@ The discovery algorithm now weights community efforts:
 ### Prerequisites
 - Node.js (v18+)
 - MongoDB (Atlas or local)
-- Expo Go (for mobile testing)
 
 ### Installation
 
@@ -55,7 +62,10 @@ The discovery algorithm now weights community efforts:
    ```bash
    cd server
    npm install
-   # Create a .env file with MONGODB_URI and JWT_SECRET
+   # Create a .env file with:
+   # MONGODB_URI=...
+   # JWT_SECRET=...
+   # TMDB_ACCESS_TOKEN=... (or TMDB_API_KEY=...)
    npm run dev
    ```
 
@@ -65,19 +75,17 @@ The discovery algorithm now weights community efforts:
    npx expo start
    ```
 
----
-
-## 🛠️ Tech Stack
-- **Frontend**: React Native, Expo, Expo Router
-- **Backend**: Node.js, Express, Socket.io
-- **Database**: MongoDB (Mongoose), GridFS for media
-- **State**: React Context API, AsyncStorage
+4. **Web Build**
+   ```bash
+   npx expo export --platform web
+   ```
 
 ---
 
 ## 📦 Releases
 
-- **[v2.0.0 (Latest Release)](https://github.com/FaroukMBen/chrollomark/releases/latest)** — The Social Discovery Update.
+- **[v4.0.0 (Latest Release)](https://github.com/FaroukMBen/chrollomark/releases/latest)** — Web Desktop + Android APK.
+- **[v2.0.0](https://github.com/FaroukMBen/chrollomark/releases/tag/v2.0.0)** — The Social Discovery Update.
 - **[v1.5.0](https://github.com/FaroukMBen/chrollomark/releases/tag/v1.5)** — Performance & UI Polish.
 
 ---
@@ -86,19 +94,22 @@ The discovery algorithm now weights community efforts:
 
 ChrolloMark is built for **non-commercial community tracking**. We do **not** bulk-copy or mirror third-party databases (AniList, MangaDex, TMDB). Instead, we follow a 3-phase transition toward an independent, community-curated catalog:
 
-1. **Phase 1 — Non-Commercial On-Demand Bridge (Current)**
-   - Discovery and metadata lookup use **AniList** (Manga/Anime), **MangaDex** (Manga), and **TMDB** (Movies/Series) on demand with attribution.
-   - Only titles actively tracked by users are stored locally in MongoDB/GridFS.
+1. **Phase 1 — On-Demand Bridge (Current)**
+   - Discovery and metadata lookup use **AniList**, **MangaDex**, and **TMDB** on demand with attribution.
+   - Only titles actively tracked by users are stored locally.
 2. **Phase 2 — Community & Open-Domain Hybrid**
-   - Users and moderators can submit and edit catalog entries directly through ChrolloMark's moderation/Admin Hub.
-   - Integration of **Wikidata / Open-Domain (CC0)** prefill helpers so contributors can populate titles, creators, years, and summaries without relying on proprietary APIs.
+   - Contributors and moderators can submit and edit entries directly inside ChrolloMark using open-domain helpers.
 3. **Phase 3 — Self-Sustaining Community Catalog**
-   - Once the community catalog reaches sufficient coverage, ChrolloMark decouples from AniList, MangaDex, and TMDB APIs for core search and tracking, retaining open-domain identifiers (`wikidataId`) as optional references.
+   - Once community coverage is complete, ChrolloMark relies on its own catalog for core search and tracking.
 
 ---
 
-## 🤝 Contributing
-Contributions are welcome! Please open an issue or submit a pull request for any bugs or feature requests.
+## 📄 License — Source-Available (All Rights Reserved)
 
-## 📄 License
-This project is licensed under the MIT License.
+Copyright © 2026 **FaroukMBen**. All rights reserved.
+
+This repository is **source-available** for transparency and educational inspection only:
+- **Permitted**: Viewing and reading the source code on GitHub, and using the official ChrolloMark Web app or official releases as an end user.
+- **Prohibited**: Copying, modifying, redistributing, hosting public forks/clones, selling, sublicensing, or using any part of this codebase or its assets for commercial purposes or monetization without explicit prior written permission from the author (**FaroukMBen**).
+
+See [LICENSE](LICENSE) for full terms.
