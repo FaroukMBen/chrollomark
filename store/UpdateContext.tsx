@@ -7,7 +7,7 @@ import React, { createContext, useContext, useEffect, useRef, useState } from 'r
 import { Linking, Platform } from 'react-native';
 import { useToast } from './ToastContext';
 
-const APP_VERSION: string = Constants.expoConfig?.version || '3.0.3';
+const APP_VERSION: string = Constants.expoConfig?.version || '4.0.0';
 const CHANGELOG_URL = 'https://raw.githubusercontent.com/FaroukMBen/chrollomark/main/version.json';
 const GITHUB_RELEASES_API = 'https://api.github.com/repos/FaroukMBen/chrollomark/releases/latest';
 const DEFAULT_DOWNLOAD_URL = 'https://github.com/FaroukMBen/chrollomark/releases/latest';

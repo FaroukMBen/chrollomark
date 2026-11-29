@@ -2,7 +2,7 @@
   "expo": {
     "name": "chrollomark",
     "slug": "chrollomark",
-    "version": "3.0.3",
+    "version": "4.0.0",
     "orientation": "portrait",
     "icon": "./assets/images/app-icon-v2.png",
     "scheme": "chrollomark",
@@ -12,7 +12,7 @@
     },
     "android": {
       "adaptiveIcon": {
-        "backgroundColor": "#0B0B14",
+        "backgroundColor": "#0B0B10",
         "foregroundImage": "./assets/images/app-icon-v2.png",
         "backgroundImage": "./assets/images/android-icon-background.png",
         "monochromeImage": "./assets/images/android-icon-monochrome.png"
@@ -38,7 +38,7 @@
           "image": "./assets/images/splash-v2.png",
           "imageWidth": 240,
           "resizeMode": "contain",
-          "backgroundColor": "#0B0B14",
+          "backgroundColor": "#0B0B10",
           "dark": {
             "backgroundColor": "#0B0B14"
           }
