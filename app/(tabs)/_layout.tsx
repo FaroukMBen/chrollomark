@@ -384,7 +384,7 @@ const styles = StyleSheet.create({
     paddingBottom: 6,
   },
   webTopDeck: {
-    maxWidth: 1220,
+    maxWidth: 1560,
     width: '100%',
     alignSelf: 'center',
     flexDirection: 'row',

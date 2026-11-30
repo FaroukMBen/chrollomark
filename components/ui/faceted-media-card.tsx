@@ -16,11 +16,11 @@ import { MatureTone, Shadows, Spacing } from '@/constants/theme';
 
 /** Fold position (px from the left, at mid-height). */
 export const FACET_RIDGE = 112;
-export const FACET_RIDGE_PC = 176;
+export const FACET_RIDGE_PC = 152;
 const FACET_ANGLE = 12;
 /** Content starts after the fold's highest point (ridge + slant + breathing room). */
 const CONTENT_LEFT = 142;
-const CONTENT_LEFT_PC = 204;
+const CONTENT_LEFT_PC = 178;
 
 type Props = {
   coverUri?: string;
@@ -32,6 +32,10 @@ type Props = {
   badges?: React.ReactNode;
   /** Optional flush right-edge Bento action column. */
   rightRail?: React.ReactNode;
+  /** Optional subtle motif overlay rendered inside the thumbnail frame. */
+  thumbOverlay?: React.ReactNode;
+  /** Optional full-width strip along the top edge of the lower facet. */
+  topStrip?: React.ReactNode;
   /** Content of the lower facet (info + actions), laid out in a row. */
   children: React.ReactNode;
   style?: StyleProp<ViewStyle>;
@@ -44,6 +48,8 @@ export function FacetedMediaCard({
   leading,
   badges,
   rightRail,
+  thumbOverlay,
+  topStrip,
   children,
   style,
 }: Props) {
@@ -115,19 +121,22 @@ export function FacetedMediaCard({
 
       {/* Thumbnail on the raised side */}
       <View style={[styles.thumbZone, { width: ridgeAt }, isPC && styles.thumbZonePC]}>
-        {showCover ? (
-          <Image
-            source={{ uri: coverUri }}
-            style={[styles.thumb, isPC && styles.thumbPC]}
-            contentFit="cover"
-            transition={180}
-            onError={() => setImgError(true)}
-          />
-        ) : (
-          <View style={[styles.thumb, isPC && styles.thumbPC, styles.thumbEmpty]}>
-            <IconSymbol name="book.fill" size={20} color="rgba(255,255,255,0.5)" />
-          </View>
-        )}
+        <View style={[styles.thumb, isPC && styles.thumbPC, { overflow: 'hidden' }]}>
+          {showCover ? (
+            <Image
+              source={{ uri: coverUri }}
+              style={StyleSheet.absoluteFill}
+              contentFit="cover"
+              transition={180}
+              onError={() => setImgError(true)}
+            />
+          ) : (
+            <View style={[StyleSheet.absoluteFill, styles.thumbEmpty]}>
+              <IconSymbol name="book.fill" size={20} color="rgba(255,255,255,0.5)" />
+            </View>
+          )}
+          {thumbOverlay}
+        </View>
         <View style={[styles.thumbBar, { backgroundColor: tone.highlight }]} />
       </View>
 
@@ -138,7 +147,10 @@ export function FacetedMediaCard({
           { left: contentLeft },
           rightRail ? styles.contentWithRail : null,
         ]}>
-        <View style={styles.contentInner}>{children}</View>
+        <View style={styles.contentMainCol}>
+          {topStrip}
+          <View style={styles.contentInner}>{children}</View>
+        </View>
         {rightRail ? (
           <View style={[styles.rightRail, { borderLeftColor: tone.accent }]}>{rightRail}</View>
         ) : null}
@@ -203,7 +215,7 @@ const styles = StyleSheet.create({
     ...Shadows.md,
   },
   cardPC: {
-    height: 144,
+    height: 126,
   },
   lowerBlurImage: {
     position: 'absolute',
@@ -238,9 +250,9 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(255,255,255,0.25)',
   },
   thumbPC: {
-    width: 72,
-    height: 104,
-    borderRadius: 12,
+    width: 66,
+    height: 94,
+    borderRadius: 10,
   },
   thumbEmpty: {
     backgroundColor: 'rgba(255,255,255,0.1)',
@@ -262,6 +274,11 @@ const styles = StyleSheet.create({
   contentWithRail: {
     paddingRight: 0,
     gap: 0,
+  },
+  contentMainCol: {
+    flex: 1,
+    height: '100%',
+    flexDirection: 'column',
   },
   contentInner: {
     flex: 1,
