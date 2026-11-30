@@ -1,7 +1,12 @@
 import { Image } from 'expo-image';
-import { useFocusEffect } from 'expo-router';
-import { useRouter } from 'expo-router';
-import React, { useCallback, useRef, useState, useTransition } from 'react';
+import { useFocusEffect, useRouter } from 'expo-router';
+import React, { useCallback, useEffect, useRef, useState, useTransition } from 'react';
+import Animated, {
+  Easing,
+  useAnimatedStyle,
+  useSharedValue,
+  withTiming,
+} from 'react-native-reanimated';
 import {
   ActivityIndicator,
   FlatList,
@@ -35,7 +40,9 @@ export default function LibraryScreen() {
   const surface = isDark ? Bento.dark : Bento.light;
   const router = useRouter();
   const { width } = useWindowDimensions();
-  const isWide = width >= 900;
+  const isUltraWide = width >= 1380;
+  const isWide = width >= 880;
+  const isMedium = width >= 680;
 
   const [progress, setProgress] = useState<any[]>([]);
   const [collections, setCollections] = useState<any[]>([]);
@@ -49,7 +56,7 @@ export default function LibraryScreen() {
   activeSectionRef.current = activeSection;
   const [statusFilter, setStatusFilter] = useState<string>('All');
   const [mediaTypeFilter, setMediaTypeFilter] = useState<'All' | 'Manga' | 'Anime' | 'Movie' | 'Series'>('All');
-  const [viewMode, setViewMode] = useState<'list' | 'grid' | 'compact'>('list');
+  const [viewMode, setViewMode] = useState<'list' | 'grid' | 'compact' | 'slim'>('list');
   const [sortBy, setSortBy] = useState<'newest' | 'oldest' | 'az' | 'za'>('newest');
   const [isSearchVisible, setIsSearchVisible] = useState(false);
   const [isFiltersExpanded, setIsFiltersExpanded] = useState(false);
@@ -61,12 +68,117 @@ export default function LibraryScreen() {
   const [rankInputText, setRankInputText] = useState('');
   const [savingRankId, setSavingRankId] = useState<string | null>(null);
 
+  const [deckMode, setDeckMode] = useState<'base' | 'minimal' | 'micro'>('base');
+  const lastScrollYRef = useRef(0);
+  const scrollAccRef = useRef(0);
+
+  const upperDeckAnim = useSharedValue(1);
+  const mainDeckAnim = useSharedValue(1);
+  const microDeckAnim = useSharedValue(0);
+
+  useEffect(() => {
+    const timing = { duration: 220, easing: Easing.out(Easing.cubic) };
+    upperDeckAnim.value = withTiming(deckMode === 'base' ? 1 : 0, timing);
+    mainDeckAnim.value = withTiming(deckMode === 'micro' ? 0 : 1, timing);
+    microDeckAnim.value = withTiming(deckMode === 'micro' ? 1 : 0, timing);
+  }, [deckMode, upperDeckAnim, mainDeckAnim, microDeckAnim]);
+
+  const upperDeckStyle = useAnimatedStyle(() => ({
+    maxHeight: upperDeckAnim.value * 115,
+    opacity: upperDeckAnim.value,
+    overflow: 'hidden',
+  }));
+
+  const mainDeckStyle = useAnimatedStyle(() => ({
+    maxHeight: mainDeckAnim.value * 165,
+    opacity: mainDeckAnim.value,
+    overflow: 'hidden',
+  }));
+
+  const microDeckStyle = useAnimatedStyle(() => ({
+    maxHeight: microDeckAnim.value * 38,
+    opacity: microDeckAnim.value,
+    overflow: 'hidden',
+  }));
+
+  const transitionDeckMode = useCallback((next: 'base' | 'minimal' | 'micro') => {
+    setDeckMode((prev) => {
+      if (prev === next) return prev;
+      scrollAccRef.current = 0;
+      return next;
+    });
+  }, []);
+
+  const handleFeedScroll = useCallback(
+    (e: any) => {
+      const y = e?.nativeEvent?.contentOffset?.y ?? 0;
+      const dy = y - lastScrollYRef.current;
+      lastScrollYRef.current = y;
+
+      if (isSearchVisible || isFiltersExpanded) {
+        transitionDeckMode('base');
+        return;
+      }
+
+      if (y <= 32) {
+        scrollAccRef.current = 0;
+        transitionDeckMode('base');
+        return;
+      }
+
+      if (Math.abs(dy) < 1) return;
+
+      if (dy * scrollAccRef.current < 0) {
+        scrollAccRef.current = dy;
+      } else {
+        scrollAccRef.current += dy;
+      }
+
+      if (deckMode === 'base') {
+        if (scrollAccRef.current > 45 && y > 48) {
+          transitionDeckMode('minimal');
+        }
+      } else if (deckMode === 'minimal') {
+        if (scrollAccRef.current > 130 && y > 200) {
+          transitionDeckMode('micro');
+        }
+      } else if (deckMode === 'micro') {
+        if (scrollAccRef.current < -32) {
+          transitionDeckMode('minimal');
+        }
+      }
+    },
+    [isSearchVisible, isFiltersExpanded, deckMode, transitionDeckMode]
+  );
+
   const numColumns =
-    viewMode === 'list' ? (isWide ? 2 : 1) : viewMode === 'grid' ? (isWide ? 4 : 2) : isWide ? 6 : 3;
-  const contentContainerWidth = Math.min(width, 1220) - Spacing.md * 2;
+    viewMode === 'list'
+      ? isUltraWide
+        ? 3
+        : isWide
+          ? 2
+          : 1
+      : viewMode === 'slim'
+        ? 1
+        : viewMode === 'grid'
+          ? isUltraWide
+            ? 6
+            : isWide
+              ? 5
+              : isMedium
+                ? 4
+                : 2
+          : isUltraWide
+            ? 8
+            : isWide
+              ? 7
+              : isMedium
+                ? 5
+                : 3;
+  const contentContainerWidth = Math.min(width, 1560) - Spacing.md * 2;
   const cardWidth =
     numColumns > 1 ? Math.floor((contentContainerWidth - 10 * (numColumns - 1)) / numColumns) : undefined;
-  const collColumns = isWide ? 3 : 2;
+  const collColumns = isUltraWide ? 4 : isWide ? 3 : 2;
   const collCardWidth = Math.floor((contentContainerWidth - 10 * (collColumns - 1)) / collColumns);
 
   const loadData = useCallback(async () => {
@@ -352,6 +464,8 @@ export default function LibraryScreen() {
     const tone = getMatureTone(item.status);
     const isMovie = item.story?.type === 'Movie';
     const isMovieWatched = isMovie && (item.rewatchCount || 0) > 0;
+    const isCompleted = item.status === 'Completed' || isMovieWatched;
+    const hideCompletedProgress = isCompleted && !isMovie;
     const isEpisodic = item.story?.type === 'Anime' || item.story?.type === 'Series';
     const listProgressLabel = isMovie
       ? item.rewatchCount > 0
@@ -379,6 +493,111 @@ export default function LibraryScreen() {
         ? '+1 EP'
         : '+1 CH';
     const movieActionBg = isMovieWatched ? MatureTones.mineral.highlight : MatureTones.plum.highlight;
+
+    // 4th Mode: 1-per-line Flush Soft-Brutalist Ledger Row
+    if (viewMode === 'slim') {
+      return (
+        <View
+          key={itemKey}
+          style={[
+            styles.slimBrutalRow,
+            {
+              backgroundColor: surface.block,
+              borderColor: surface.border,
+              shadowColor: surface.cardSlab,
+            },
+          ]}>
+          {/* Cell 1-4: Clickable Cover + Title + Status + Progress */}
+          <TouchableOpacity
+            activeOpacity={0.85}
+            onPress={() => router.push(`/story/${item.story?._id}` as any)}
+            style={styles.slimMainTouch}>
+            <View style={[styles.slimThumbBox, { backgroundColor: surface.blockRecessed, borderRightColor: surface.border }]}>
+              {item.story?.coverImage ? (
+                <Image
+                  source={{ uri: api.resolveImageUrl(item.story.coverImage) }}
+                  style={StyleSheet.absoluteFill}
+                  contentFit="cover"
+                />
+              ) : (
+                <IconSymbol name="book.fill" size={14} color={surface.inkDim} />
+              )}
+            </View>
+
+            <View style={styles.slimTitleCol}>
+              <Text style={[styles.slimTitleText, { color: surface.ink }]} numberOfLines={1}>
+                {item.story?.title}
+              </Text>
+              <Text style={[styles.slimSubText, { color: surface.inkMuted }]} numberOfLines={1}>
+                {item.story?.author
+                  ? `${item.story.author} · ${item.story?.type || 'Story'}`
+                  : item.story?.type || 'Story'}
+              </Text>
+            </View>
+
+            {isWide && (
+              <View style={[styles.slimStatusCell, { backgroundColor: tone.base, borderLeftColor: surface.border }]}>
+                <View style={[styles.slimStatusDot, { backgroundColor: tone.highlight }]} />
+                <Text style={[styles.slimStatusText, { color: tone.text }]} numberOfLines={1}>
+                  {item.status.toUpperCase()}
+                </Text>
+              </View>
+            )}
+
+            {!hideCompletedProgress && (
+              <View style={[styles.slimProgressCell, { backgroundColor: surface.blockRecessed, borderLeftColor: surface.border }]}>
+                <Text style={[styles.slimProgressText, { color: surface.ink }]} numberOfLines={1}>
+                  {listProgressLabel}
+                </Text>
+              </View>
+            )}
+          </TouchableOpacity>
+
+          {/* Cell 5: Favorite Toggle */}
+          <TouchableOpacity
+            activeOpacity={0.8}
+            onPress={() => handleToggleFavorite(item.story?._id)}
+            style={[
+              styles.slimFavCell,
+              {
+                backgroundColor: item.isFavorite ? 'rgba(200, 90, 106, 0.14)' : surface.block,
+                borderLeftColor: surface.border,
+              },
+            ]}>
+            <IconSymbol
+              name={item.isFavorite ? 'heart.fill' : 'heart'}
+              size={14}
+              color={item.isFavorite ? '#FF5C77' : surface.inkMuted}
+            />
+          </TouchableOpacity>
+
+          {/* Cell 6: Quick +1 / Watch Cell */}
+          <TouchableOpacity
+            activeOpacity={0.85}
+            onPress={async () => {
+              try {
+                const updated = await api.incrementChapter(item._id);
+                setProgress((prev) => prev.map((p) => (p._id === item._id ? updated : p)));
+              } catch (err) {
+                console.log(err);
+              }
+            }}
+            style={[
+              styles.slimPlusCell,
+              {
+                backgroundColor: surface.blockElevated,
+                borderLeftColor: surface.border,
+              },
+            ]}>
+            <IconSymbol
+              name={isMovie ? (isMovieWatched ? 'checkmark.circle.fill' : 'play.fill') : 'plus'}
+              size={15}
+              color={isMovie ? movieActionBg : tone.highlight}
+            />
+          </TouchableOpacity>
+        </View>
+      );
+    }
 
     if (viewMode === 'list') {
       return (
@@ -448,10 +667,11 @@ export default function LibraryScreen() {
                   <IconSymbol name="lock.fill" size={9} color={tone.text} />
                 </View>
               )}
-              <Text style={facetStyles.chapter} numberOfLines={1}>
-                {listProgressLabel}
-                {!isMovie && item.story?.totalChapters ? ` / ${item.story.totalChapters}` : ''}
-              </Text>
+              {!hideCompletedProgress && (
+                <Text style={facetStyles.chapter} numberOfLines={1}>
+                  {listProgressLabel}
+                </Text>
+              )}
             </View>
           </View>
         </FacetedMediaCard>
@@ -465,7 +685,11 @@ export default function LibraryScreen() {
           style={[
             styles.brutalGridCard,
             cardWidth ? { width: cardWidth } : undefined,
-            { backgroundColor: surface.block, borderColor: surface.border, shadowColor: surface.cardSlab },
+            {
+              backgroundColor: surface.block,
+              borderColor: surface.border,
+              shadowColor: surface.cardSlab,
+            },
           ]}>
           {/* Cell 1: Cover */}
           <TouchableOpacity
@@ -496,16 +720,28 @@ export default function LibraryScreen() {
 
           {/* Cell 2: Split Status & Chapter */}
           <View style={[styles.brutalSplitStrip, { borderBottomColor: surface.border }]}>
-            <View style={[styles.splitCellLeft, { backgroundColor: tone.base, borderRightColor: surface.border }]}>
-              <Text style={[styles.splitCellText, { color: tone.text }]} numberOfLines={1}>
+            <View
+              style={[
+                styles.splitCellLeft,
+                {
+                  backgroundColor: tone.base,
+                  borderRightColor: surface.border,
+                  borderRightWidth: hideCompletedProgress ? 0 : 1.5,
+                },
+              ]}>
+              <Text
+                style={[styles.splitCellText, { color: tone.text }]}
+                numberOfLines={1}>
                 {item.status.toUpperCase()}
               </Text>
             </View>
-            <View style={[styles.splitCellRight, { backgroundColor: surface.blockElevated }]}>
-              <Text style={[styles.splitCellText, { color: surface.inkMuted }]} numberOfLines={1}>
-                {gridProgressLabel}
-              </Text>
-            </View>
+            {!hideCompletedProgress && (
+              <View style={[styles.splitCellRight, { backgroundColor: surface.blockElevated }]}>
+                <Text style={[styles.splitCellText, { color: surface.inkMuted }]} numberOfLines={1}>
+                  {gridProgressLabel}
+                </Text>
+              </View>
+            )}
           </View>
 
           {/* Cell 3: Title */}
@@ -531,20 +767,20 @@ export default function LibraryScreen() {
             }}
             style={[
               styles.gridPlusCell,
-              { backgroundColor: isMovie ? movieActionBg : tone.highlight, borderTopColor: surface.border },
+              { backgroundColor: surface.blockElevated, borderTopColor: surface.border },
             ]}>
             <IconSymbol
               name={isMovie ? (isMovieWatched ? 'checkmark.circle.fill' : 'play.fill') : 'plus'}
               size={13}
-              color="#fff5ff"
+              color={isMovie ? movieActionBg : tone.highlight}
             />
-            <Text style={styles.gridPlusText}>{gridPlusLabel}</Text>
+            <Text style={[styles.gridPlusText, { color: surface.ink }]}>{gridPlusLabel}</Text>
           </TouchableOpacity>
         </View>
       );
     }
 
-    // Compact Mode (3-column flush tiles)
+    // Compact Mode (Clean Flush Poster Tiles)
     return (
       <TouchableOpacity
         key={itemKey}
@@ -553,7 +789,11 @@ export default function LibraryScreen() {
         style={[
           styles.compactBrutalCard,
           cardWidth ? { width: cardWidth } : undefined,
-          { backgroundColor: surface.block, borderColor: surface.border, shadowColor: surface.cardSlab },
+          {
+            backgroundColor: surface.block,
+            borderColor: surface.border,
+            shadowColor: surface.cardSlab,
+          },
         ]}>
         <View style={[styles.compactCoverCell, { backgroundColor: surface.blockRecessed, borderBottomColor: surface.border }]}>
           {item.story?.coverImage ? (
@@ -572,6 +812,11 @@ export default function LibraryScreen() {
           <Text style={[styles.compactTitle, { color: surface.ink }]} numberOfLines={1}>
             {item.story?.title}
           </Text>
+          {!hideCompletedProgress && (
+            <Text style={[styles.compactSubText, { color: surface.inkMuted }]} numberOfLines={1}>
+              {gridProgressLabel}
+            </Text>
+          )}
         </View>
       </TouchableOpacity>
     );
@@ -697,13 +942,69 @@ export default function LibraryScreen() {
 
   return (
     <SafeAreaView edges={['top', 'left', 'right']} style={[styles.container, { backgroundColor: surface.canvas }]}>
-      {/* ──── SOFT-BRUTALIST LIBRARY HEADER BOX ──── */}
-      <View style={styles.headerOuterWrapper}>
+      {/* ──── SOFT-BRUTALIST 3-STATE RETRACTABLE LIBRARY DECK ──── */}
+      <View style={[styles.headerOuterWrapper, deckMode === 'micro' && styles.headerOuterMicro]}>
+        {/* STATE 3: Micro Flush Dock Strip */}
+        <Animated.View style={microDeckStyle} pointerEvents={deckMode === 'micro' ? 'auto' : 'none'}>
+          <TouchableOpacity
+            activeOpacity={0.85}
+            onPress={() => transitionDeckMode('base')}
+            style={[
+              styles.microFlushBar,
+              {
+                backgroundColor: surface.deckSurface,
+                borderColor: surface.border,
+                shadowColor: surface.cardSlab,
+              },
+            ]}>
+            <View
+              style={[
+                styles.microSectionCell,
+                {
+                  backgroundColor: activeTone.accent,
+                  borderRightColor: surface.border,
+                  borderBottomWidth: 2,
+                  borderBottomColor: activeTone.highlight,
+                },
+              ]}>
+              <IconSymbol name={SECTION_ICONS[activeSection] as any} size={11} color={activeTone.highlight} />
+              <Text style={[styles.microSectionText, { color: activeTone.text }]}>
+                {activeSection.toUpperCase()}
+              </Text>
+            </View>
+
+            <View style={styles.microCenterCell}>
+              <Text style={[styles.microPeekText, { color: surface.inkMuted }]} numberOfLines={1}>
+                {librarySearchQuery.trim()
+                  ? `"${librarySearchQuery.trim()}"`
+                  : showPrivateOnly
+                    ? `PRIVATE · ${visibleCount}`
+                    : `${visibleCount} TITLES`}
+              </Text>
+            </View>
+
+            <View
+              style={[
+                styles.microExpandCell,
+                {
+                  backgroundColor: surface.blockElevated,
+                  borderLeftColor: surface.border,
+                },
+              ]}>
+              <IconSymbol name="chevron.down" size={12} color={surface.inkMuted} />
+            </View>
+          </TouchableOpacity>
+        </Animated.View>
+
+        {/* STATES 1 & 2: Base & Minimalistic Deck */}
+        <Animated.View style={mainDeckStyle} pointerEvents={deckMode === 'micro' ? 'none' : 'auto'}>
         <View
           style={[
             styles.brutalHeaderBox,
+            deckMode === 'minimal' && styles.brutalHeaderMinimal,
             { backgroundColor: surface.deckSurface, borderColor: surface.border, shadowColor: surface.cardSlab },
           ]}>
+          <Animated.View style={upperDeckStyle} pointerEvents={deckMode === 'base' ? 'auto' : 'none'}>
           {/* Band 1: Title + Quick Icon Cells (or Search Well) */}
           <View style={[styles.brutalHeaderBand, { borderBottomColor: surface.border }]}>
             {isSearchVisible ? (
@@ -783,6 +1084,7 @@ export default function LibraryScreen() {
                   activeOpacity={0.85}
                   onPress={() => {
                     if (section === activeSection) return;
+                    transitionDeckMode('base');
                     setActiveSection(section);
                     startTransition(() => {
                       setRenderedSection(section);
@@ -806,78 +1108,233 @@ export default function LibraryScreen() {
             })}
           </View>
 
-          {/* Band 3: Flush Toolbar (Filters | Fav | Sort | ViewMode) — Stories tab only */}
-          {activeSection === 'Stories' && (
+          </Animated.View>
+
+          {/* Band 3: Flush Toolbar (Base on Stories, or Compact Minimalistic Bar) */}
+          {(activeSection === 'Stories' || deckMode === 'minimal') && (
             <View style={styles.toolbarBand}>
-              <TouchableOpacity
-                style={[
-                  styles.toolbarBtnCell,
-                  { borderRightColor: surface.border },
-                  isFiltersExpanded && { backgroundColor: MatureTones.slate.base },
-                ]}
-                onPress={() => setIsFiltersExpanded(!isFiltersExpanded)}>
-                <IconSymbol
-                  name="line.3.horizontal.decrease"
-                  size={13}
-                  color={isFiltersExpanded ? MatureTones.slate.highlight : surface.ink}
-                />
-                <Text style={[styles.toolbarBtnText, { color: isFiltersExpanded ? MatureTones.slate.text : surface.ink }]}>
-                  Filters
-                </Text>
-              </TouchableOpacity>
+              {deckMode === 'minimal' && (
+                <TouchableOpacity
+                  activeOpacity={0.85}
+                  onPress={() => transitionDeckMode('base')}
+                  style={[
+                    styles.minimalSectionCell,
+                    {
+                      backgroundColor: activeTone.accent,
+                      borderRightColor: surface.border,
+                      borderBottomWidth: 2.5,
+                      borderBottomColor: activeTone.highlight,
+                    },
+                  ]}>
+                  <IconSymbol name={SECTION_ICONS[activeSection] as any} size={12} color={activeTone.highlight} />
+                  <Text style={[styles.minimalSectionText, { color: activeTone.text }]}>
+                    {activeSection.toUpperCase()}
+                  </Text>
+                  <IconSymbol name="chevron.down" size={11} color={activeTone.text} />
+                </TouchableOpacity>
+              )}
 
-              <TouchableOpacity
-                style={[
-                  styles.toolbarIconCell,
-                  { borderRightColor: surface.border },
-                  showFavoritesOnly && { backgroundColor: MatureTones.crimson.base },
-                ]}
-                onPress={() => setShowFavoritesOnly(!showFavoritesOnly)}>
-                <IconSymbol
-                  name={showFavoritesOnly ? 'heart.fill' : 'heart'}
-                  size={14}
-                  color={showFavoritesOnly ? '#ff4b7b' : surface.inkMuted}
-                />
-              </TouchableOpacity>
-
-              <TouchableOpacity
-                style={[styles.toolbarIconCell, { borderRightColor: surface.border }]}
-                onPress={toggleSort}>
-                <IconSymbol
-                  name={getSortIcon() as any}
-                  size={14}
-                  color={surface.ink}
-                  style={sortBy === 'za' ? { transform: [{ rotate: '180deg' }] } : undefined}
-                />
-              </TouchableOpacity>
-
-              {(['list', 'grid', 'compact'] as const).map((mode, idx) => {
-                const isModeActive = viewMode === mode;
-                const modeIcons = {
-                  list: 'list.bullet',
-                  grid: 'square.grid.2x2.fill',
-                  compact: 'square.grid.3x3.fill',
-                };
-                return (
+              {activeSection === 'Stories' ? (
+                <>
                   <TouchableOpacity
-                    key={mode}
-                    onPress={() => setViewMode(mode)}
+                    style={[
+                      styles.toolbarBtnCell,
+                      { borderRightColor: surface.border },
+                      isFiltersExpanded && { backgroundColor: MatureTones.slate.base },
+                    ]}
+                    onPress={() => setIsFiltersExpanded(!isFiltersExpanded)}>
+                    <IconSymbol
+                      name="line.3.horizontal.decrease"
+                      size={13}
+                      color={isFiltersExpanded ? MatureTones.slate.highlight : surface.ink}
+                    />
+                    <Text
+                      style={[styles.toolbarBtnText, { color: isFiltersExpanded ? MatureTones.slate.text : surface.ink }]}
+                      numberOfLines={1}>
+                      Filters
+                    </Text>
+                  </TouchableOpacity>
+
+                  <TouchableOpacity
                     style={[
                       styles.toolbarIconCell,
-                      idx < 2 && { borderRightWidth: 1.5, borderRightColor: surface.border },
-                      isModeActive && { backgroundColor: MatureTones.plum.highlight },
-                    ]}>
+                      deckMode === 'minimal' && !isWide && styles.toolbarIconCellCompact,
+                      { borderRightColor: surface.border },
+                      showFavoritesOnly && { backgroundColor: MatureTones.crimson.base },
+                    ]}
+                    onPress={() => setShowFavoritesOnly(!showFavoritesOnly)}>
                     <IconSymbol
-                      name={modeIcons[mode] as any}
+                      name={showFavoritesOnly ? 'heart.fill' : 'heart'}
                       size={14}
-                      color={isModeActive ? '#fff5ff' : surface.inkMuted}
+                      color={showFavoritesOnly ? '#ff4b7b' : surface.inkMuted}
                     />
+                  </TouchableOpacity>
+
+                  <TouchableOpacity
+                    style={[
+                      styles.toolbarIconCell,
+                      deckMode === 'minimal' && !isWide && styles.toolbarIconCellCompact,
+                      { borderRightColor: surface.border },
+                    ]}
+                    onPress={toggleSort}>
+                    <IconSymbol
+                      name={getSortIcon() as any}
+                      size={14}
+                      color={surface.ink}
+                      style={sortBy === 'za' ? { transform: [{ rotate: '180deg' }] } : undefined}
+                    />
+                  </TouchableOpacity>
+
+                  {deckMode === 'minimal' && !isWide ? (
+                    <TouchableOpacity
+                      onPress={() => {
+                        const order: ('list' | 'grid' | 'compact' | 'slim')[] = ['list', 'grid', 'compact', 'slim'];
+                        const next = order[(order.indexOf(viewMode) + 1) % order.length];
+                        setViewMode(next);
+                      }}
+                      style={[
+                        styles.toolbarIconCell,
+                        styles.toolbarIconCellCompact,
+                        { borderRightWidth: 1.5, borderRightColor: surface.border, backgroundColor: MatureTones.plum.base },
+                      ]}>
+                      <IconSymbol
+                        name={
+                          (
+                            {
+                              list: 'list.bullet',
+                              grid: 'square.grid.2x2.fill',
+                              compact: 'square.grid.3x3.fill',
+                              slim: 'line.3.horizontal',
+                            } as const
+                          )[viewMode] as any
+                        }
+                        size={14}
+                        color={MatureTones.plum.highlight}
+                      />
+                    </TouchableOpacity>
+                  ) : (
+                    (['list', 'grid', 'compact', 'slim'] as const).map((mode, idx) => {
+                      const isModeActive = viewMode === mode;
+                      const modeIcons = {
+                        list: 'list.bullet',
+                        grid: 'square.grid.2x2.fill',
+                        compact: 'square.grid.3x3.fill',
+                        slim: 'line.3.horizontal',
+                      };
+                      return (
+                        <TouchableOpacity
+                          key={mode}
+                          onPress={() => setViewMode(mode)}
+                          style={[
+                            styles.toolbarIconCell,
+                            (idx < 3 || deckMode === 'minimal') && { borderRightWidth: 1.5, borderRightColor: surface.border },
+                            isModeActive && { backgroundColor: MatureTones.plum.highlight },
+                          ]}>
+                          <IconSymbol
+                            name={modeIcons[mode] as any}
+                            size={14}
+                            color={isModeActive ? '#fff5ff' : surface.inkMuted}
+                          />
+                        </TouchableOpacity>
+                      );
+                    })
+                  )}
+
+                  {deckMode === 'minimal' && (
+                    <TouchableOpacity
+                      style={[
+                        styles.toolbarIconCell,
+                        !isWide && styles.toolbarIconCellCompact,
+                      ]}
+                      onPress={() => {
+                        transitionDeckMode('base');
+                        setIsSearchVisible(true);
+                      }}>
+                      <IconSymbol name="magnifyingglass" size={14} color={surface.ink} />
+                    </TouchableOpacity>
+                  )}
+                </>
+              ) : (
+                <>
+                  <View style={styles.minimalCountCell}>
+                    <Text style={[styles.microPeekText, { color: surface.inkMuted }]}>
+                      {visibleCount} {activeSection.toUpperCase()}
+                    </Text>
+                  </View>
+                  <TouchableOpacity
+                    style={[styles.toolbarIconCell, { borderLeftWidth: 1.5, borderLeftColor: surface.border }]}
+                    onPress={() => {
+                      transitionDeckMode('base');
+                      setIsSearchVisible(true);
+                    }}>
+                    <IconSymbol name="magnifyingglass" size={14} color={surface.ink} />
+                  </TouchableOpacity>
+                </>
+              )}
+            </View>
+          )}
+        </View>
+        </Animated.View>
+
+        {/* Collapsible Filter Drawer (always visible below deck regardless of scroll position) */}
+        {activeSection === 'Stories' && isFiltersExpanded && deckMode !== 'micro' && (
+          <View
+            style={[
+              styles.filterBrutalBox,
+              { marginTop: 8, marginBottom: 2, backgroundColor: surface.block, borderColor: surface.border, shadowColor: surface.cardSlab },
+            ]}>
+            {/* Media Type */}
+            <Text style={[styles.filterLabel, { color: surface.inkMuted }]}>MEDIA TYPE</Text>
+            <View style={styles.filterWrapRow}>
+              {(['All', 'Manga', 'Anime', 'Movie', 'Series'] as const).map((type) => {
+                const isActive = mediaTypeFilter === type;
+                return (
+                  <TouchableOpacity
+                    key={type}
+                    style={[
+                      styles.filterChip,
+                      isActive
+                        ? { backgroundColor: MatureTones.slate.highlight, borderColor: surface.border }
+                        : { backgroundColor: surface.blockRecessed, borderColor: surface.border },
+                    ]}
+                    onPress={() => {
+                      setMediaTypeFilter(type);
+                      setIsLoading(true);
+                    }}>
+                    <Text style={[styles.filterChipText, { color: isActive ? '#fff5ff' : surface.ink }]}>
+                      {type}
+                    </Text>
                   </TouchableOpacity>
                 );
               })}
             </View>
-          )}
-        </View>
+
+            {/* Status */}
+            <Text style={[styles.filterLabel, { color: surface.inkMuted, marginTop: 8 }]}>STATUS</Text>
+            <View style={styles.filterWrapRow}>
+              {['All', ...ReadingStatuses].map((filter) => {
+                const isActive = statusFilter === filter;
+                const fTone = getMatureTone(filter === 'All' ? null : filter);
+                const count = getStatusCount(filter);
+                return (
+                  <TouchableOpacity
+                    key={filter}
+                    style={[
+                      styles.filterChip,
+                      isActive
+                        ? { backgroundColor: fTone.highlight, borderColor: surface.border }
+                        : { backgroundColor: surface.blockRecessed, borderColor: surface.border },
+                    ]}
+                    onPress={() => handleStatusFilterToggle(filter)}>
+                    <Text style={[styles.filterChipText, { color: isActive ? '#fff5ff' : surface.ink }]}>
+                      {filter} {count > 0 ? `(${count})` : ''}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+          </View>
+        )}
       </View>
 
       {/* ──── CONTENT ──── */}
@@ -894,7 +1351,7 @@ export default function LibraryScreen() {
         (isLoading &&
           ((renderedSection === 'Collections' && collections.length === 0) ||
             (renderedSection !== 'Collections' && progress.length === 0))) ? (
-        <LibrarySkeleton section={activeSection} viewMode={viewMode} />
+        <LibrarySkeleton section={activeSection} viewMode={viewMode === 'slim' ? 'list' : viewMode} />
       ) : renderedSection === 'Ranked' ? (
         progress.length === 0 ? (
           <View style={styles.listWrapper}>{renderEmptyState('Stories')}</View>
@@ -932,6 +1389,8 @@ export default function LibraryScreen() {
       ) : renderedSection === 'Collections' ? (
         <ScrollView
           showsVerticalScrollIndicator={false}
+          onScroll={handleFeedScroll}
+          scrollEventThrottle={16}
           refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={MatureTones.slate.highlight} />}
           contentContainerStyle={styles.listContent}>
           <View style={{ gap: 12 }}>
@@ -961,6 +1420,8 @@ export default function LibraryScreen() {
           columnWrapperStyle={numColumns > 1 ? styles.gridColumnRow : undefined}
           renderItem={({ item }) => renderStoryItem(item)}
           showsVerticalScrollIndicator={false}
+          onScroll={handleFeedScroll}
+          scrollEventThrottle={16}
           contentContainerStyle={styles.listContent}
           initialNumToRender={12}
           maxToRenderPerBatch={10}
@@ -968,66 +1429,6 @@ export default function LibraryScreen() {
           removeClippedSubviews={Platform.OS !== 'web'}
           refreshControl={
             <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={MatureTones.slate.highlight} />
-          }
-          ListHeaderComponent={
-            isFiltersExpanded ? (
-              <View
-                style={[
-                  styles.filterBrutalBox,
-                  { backgroundColor: surface.block, borderColor: surface.border, shadowColor: surface.cardSlab },
-                ]}>
-                {/* Media Type */}
-                <Text style={[styles.filterLabel, { color: surface.inkMuted }]}>MEDIA TYPE</Text>
-                <View style={styles.filterWrapRow}>
-                  {(['All', 'Manga', 'Anime', 'Movie', 'Series'] as const).map((type) => {
-                    const isActive = mediaTypeFilter === type;
-                    return (
-                      <TouchableOpacity
-                        key={type}
-                        style={[
-                          styles.filterChip,
-                          isActive
-                            ? { backgroundColor: MatureTones.slate.highlight, borderColor: surface.border }
-                            : { backgroundColor: surface.blockRecessed, borderColor: surface.border },
-                        ]}
-                        onPress={() => {
-                          setMediaTypeFilter(type);
-                          setIsLoading(true);
-                        }}>
-                        <Text style={[styles.filterChipText, { color: isActive ? '#fff5ff' : surface.ink }]}>
-                          {type}
-                        </Text>
-                      </TouchableOpacity>
-                    );
-                  })}
-                </View>
-
-                {/* Status */}
-                <Text style={[styles.filterLabel, { color: surface.inkMuted, marginTop: 8 }]}>STATUS</Text>
-                <View style={styles.filterWrapRow}>
-                  {['All', ...ReadingStatuses].map((filter) => {
-                    const isActive = statusFilter === filter;
-                    const fTone = getMatureTone(filter === 'All' ? null : filter);
-                    const count = getStatusCount(filter);
-                    return (
-                      <TouchableOpacity
-                        key={filter}
-                        style={[
-                          styles.filterChip,
-                          isActive
-                            ? { backgroundColor: fTone.highlight, borderColor: surface.border }
-                            : { backgroundColor: surface.blockRecessed, borderColor: surface.border },
-                        ]}
-                        onPress={() => handleStatusFilterToggle(filter)}>
-                        <Text style={[styles.filterChipText, { color: isActive ? '#fff5ff' : surface.ink }]}>
-                          {filter} {count > 0 ? `(${count})` : ''}
-                        </Text>
-                      </TouchableOpacity>
-                    );
-                  })}
-                </View>
-              </View>
-            ) : undefined
           }
           ListEmptyComponent={renderEmptyState('Stories')}
         />
@@ -1102,7 +1503,7 @@ const styles = StyleSheet.create({
     position: 'relative',
     zIndex: 50,
     elevation: 50,
-    maxWidth: 1220,
+    maxWidth: 1560,
     width: '100%',
     alignSelf: 'center',
     paddingHorizontal: Spacing.md,
@@ -1185,6 +1586,8 @@ const styles = StyleSheet.create({
   },
   toolbarBtnCell: {
     flex: 1,
+    minWidth: 74,
+    paddingHorizontal: 8,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
@@ -1200,16 +1603,179 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  toolbarIconCellCompact: {
+    width: 38,
+  },
+  headerOuterMicro: {
+    paddingTop: 2,
+    paddingBottom: 4,
+  },
+  brutalHeaderMinimal: {
+    borderRadius: 12,
+    shadowOffset: { width: 2, height: 3 },
+  },
+  microFlushBar: {
+    width: '100%',
+    flexDirection: 'row',
+    alignItems: 'stretch',
+    height: 30,
+    borderRadius: 10,
+    borderWidth: 1.5,
+    overflow: 'hidden',
+    opacity: 0.92,
+    shadowOffset: { width: 2, height: 2 },
+    shadowOpacity: 1,
+    shadowRadius: 0,
+    elevation: 3,
+  },
+  microSectionCell: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 10,
+    borderRightWidth: 1.5,
+  },
+  microSectionText: {
+    fontSize: 9.5,
+    fontWeight: '900',
+    letterSpacing: 0.6,
+  },
+  microCenterCell: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 10,
+  },
+  microPeekText: {
+    fontSize: 10,
+    fontWeight: '800',
+    letterSpacing: 0.6,
+  },
+  microExpandCell: {
+    width: 34,
+    borderLeftWidth: 1.5,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  minimalSectionCell: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 11,
+    borderRightWidth: 1.5,
+    justifyContent: 'center',
+  },
+  minimalSectionText: {
+    fontSize: 10,
+    fontWeight: '900',
+    letterSpacing: 0.5,
+  },
+  minimalCountCell: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  compactSubText: {
+    fontSize: 9.5,
+    fontWeight: '800',
+    marginTop: 1,
+  },
+  slimBrutalRow: {
+    flexDirection: 'row',
+    alignItems: 'stretch',
+    height: 48,
+    marginBottom: 8,
+    borderRadius: 10,
+    borderWidth: 1.5,
+    overflow: 'hidden',
+    shadowOffset: { width: 2, height: 2 },
+    shadowOpacity: 1,
+    shadowRadius: 0,
+    elevation: 2,
+  },
+  slimMainTouch: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'stretch',
+  },
+  slimThumbBox: {
+    width: 38,
+    height: '100%',
+    borderRightWidth: 1.5,
+    overflow: 'hidden',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  slimTitleCol: {
+    flex: 1,
+    justifyContent: 'center',
+    paddingHorizontal: 11,
+    gap: 1,
+  },
+  slimTitleText: {
+    fontSize: 13.5,
+    fontWeight: '800',
+    letterSpacing: -0.2,
+  },
+  slimSubText: {
+    fontSize: 11,
+    fontWeight: '600',
+  },
+  slimStatusCell: {
+    width: 112,
+    height: '100%',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 5,
+    paddingHorizontal: 8,
+    borderLeftWidth: 1.5,
+  },
+  slimStatusDot: {
+    width: 5,
+    height: 5,
+    borderRadius: 2.5,
+  },
+  slimStatusText: {
+    fontSize: 8.5,
+    fontWeight: '900',
+    letterSpacing: 0.6,
+  },
+  slimProgressCell: {
+    minWidth: 88,
+    height: '100%',
+    paddingHorizontal: 10,
+    borderLeftWidth: 1.5,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  slimProgressText: {
+    fontSize: 10.5,
+    fontWeight: '900',
+  },
+  slimFavCell: {
+    width: 40,
+    borderLeftWidth: 1.5,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  slimPlusCell: {
+    width: 44,
+    borderLeftWidth: 1.5,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
 
   // Content
   listWrapper: {
-    maxWidth: 1220,
+    maxWidth: 1560,
     width: '100%',
     alignSelf: 'center',
     paddingHorizontal: Spacing.md,
   },
   listContent: {
-    maxWidth: 1220,
+    maxWidth: 1560,
     width: '100%',
     alignSelf: 'center',
     paddingHorizontal: Spacing.md,
@@ -1307,7 +1873,9 @@ const styles = StyleSheet.create({
   },
   splitCellLeft: {
     flex: 1,
-    justifyContent: 'center',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
     paddingHorizontal: 8,
     borderRightWidth: 1.5,
   },
@@ -1473,7 +2041,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'stretch',
     height: 32,
-    maxWidth: 1220,
+    maxWidth: 1560,
     width: '92%',
     alignSelf: 'center',
     borderRadius: 10,

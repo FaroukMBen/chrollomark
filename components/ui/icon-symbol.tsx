@@ -118,6 +118,7 @@ const MAPPING = {
   'rectangle.portrait.and.arrow.right': 'logout',
 
   // Grid
+  'rectangle.grid.1x2.fill': 'view-quilt',
   'square.grid.2x2.fill': 'grid-view',
   'square.grid.3x3.fill': 'view-module',
 
