@@ -1,6 +1,12 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Image } from 'expo-image';
-import Animated, { FadeInDown } from 'react-native-reanimated';
+import Animated, {
+  Easing,
+  FadeInDown,
+  useAnimatedStyle,
+  useSharedValue,
+  withTiming,
+} from 'react-native-reanimated';
 import { useFocusEffect, useRouter } from 'expo-router';
 import Head from 'expo-router/head';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -19,6 +25,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { AddToLibraryModal, AddToLibraryPayload } from '@/components/ui/add-to-library-modal';
 import { AuthGateCard } from '@/components/ui/auth-gate-card';
 import { IconSymbol } from '@/components/ui/icon-symbol';
 import {
@@ -77,7 +84,9 @@ const getReleaseTone = (status?: string): MatureTone => {
 
 type BentoRow =
   | { key: string; kind: 'spotlight'; items: Array<{ item: any; globalIndex: number }> }
-  | { key: string; kind: 'grid'; columns: number; items: Array<{ item: any; globalIndex: number }> };
+  | { key: string; kind: 'grid'; columns: number; items: Array<{ item: any; globalIndex: number }> }
+  | { key: string; kind: 'compact'; columns: number; items: Array<{ item: any; globalIndex: number }> }
+  | { key: string; kind: 'slim'; item: any; globalIndex: number };
 
 export default function ExploreScreen() {
   const { isAuthenticated } = useAuth();
@@ -88,18 +97,31 @@ export default function ExploreScreen() {
   const { showToast } = useToast();
   const { width } = useWindowDimensions();
 
+  const isUltraWideWeb = width >= 1400;
   const isWideWeb = width >= 1040;
   const isTablet = width >= 700;
-  const gridColumns = isWideWeb ? 4 : isTablet ? 3 : 2;
-  const spotlightColumns = isWideWeb ? 2 : 1;
+  const gridColumns = isUltraWideWeb ? 6 : isWideWeb ? 5 : isTablet ? 3 : 2;
+  const compactColumns = isUltraWideWeb ? 8 : isWideWeb ? 7 : isTablet ? 5 : 3;
+  const spotlightColumns = isUltraWideWeb ? 3 : isWideWeb ? 2 : 1;
 
   // Shared state
+  const [viewMode, setViewMode] = useState<'mosaic' | 'grid' | 'compact' | 'slim'>('mosaic');
   const [search, setSearch] = useState('');
   const searchRef = useRef('');
   const [source, setSource] = useState<SourceTab>('local');
   const [lastExternalSource, setLastExternalSource] = useState<Exclude<SourceTab, 'local'>>('mangadex');
   const [extTipDismissed, setExtTipDismissed] = useState(true);
+  const [deckMode, setDeckMode] = useState<'base' | 'minimal' | 'micro'>('base');
+  const lastScrollYRef = useRef(0);
+  const scrollAccRef = useRef(0);
+  const feedListRef = useRef<FlatList<BentoRow>>(null);
   const isExternalMode = source !== 'local';
+
+  const scrollFeedToTop = useCallback(() => {
+    lastScrollYRef.current = 0;
+    scrollAccRef.current = 0;
+    feedListRef.current?.scrollToOffset({ offset: 0, animated: false });
+  }, []);
 
   useEffect(() => {
     AsyncStorage.getItem('chrollomark_explore_ext_tip_seen')
@@ -113,6 +135,15 @@ export default function ExploreScreen() {
     setExtTipDismissed(true);
     AsyncStorage.setItem('chrollomark_explore_ext_tip_seen', '1').catch(() => {});
   };
+
+  const activeSourceIcon =
+    source === 'mangadex'
+      ? ('book.fill' as const)
+      : source === 'anilist'
+        ? ('sparkles' as const)
+        : source === 'tmdb'
+          ? ('play.circle.fill' as const)
+          : ('books.vertical.fill' as const);
 
   const selectSource = (next: SourceTab) => {
     if (next !== 'local') {
@@ -163,6 +194,90 @@ export default function ExploreScreen() {
   const [contentRating, setContentRating] = useState('safe,suggestive');
   const [showFilters, setShowFilters] = useState(false);
 
+  const upperDeckAnim = useSharedValue(1);
+  const searchDeckAnim = useSharedValue(1);
+  const microDeckAnim = useSharedValue(0);
+
+  useEffect(() => {
+    const timing = { duration: 220, easing: Easing.out(Easing.cubic) };
+    upperDeckAnim.value = withTiming(deckMode === 'base' ? 1 : 0, timing);
+    searchDeckAnim.value = withTiming(deckMode === 'micro' ? 0 : 1, timing);
+    microDeckAnim.value = withTiming(deckMode === 'micro' ? 1 : 0, timing);
+  }, [deckMode, upperDeckAnim, searchDeckAnim, microDeckAnim]);
+
+  const upperDeckStyle = useAnimatedStyle(() => ({
+    maxHeight: upperDeckAnim.value * 300,
+    opacity: upperDeckAnim.value,
+    overflow: 'hidden',
+  }));
+
+  const mainDeckStyle = useAnimatedStyle(() => ({
+    maxHeight: searchDeckAnim.value * 360,
+    opacity: searchDeckAnim.value,
+    overflow: 'hidden',
+  }));
+
+  const microDeckStyle = useAnimatedStyle(() => ({
+    maxHeight: microDeckAnim.value * 38,
+    opacity: microDeckAnim.value,
+    overflow: 'hidden',
+  }));
+
+  const transitionDeckMode = useCallback((next: 'base' | 'minimal' | 'micro') => {
+    setDeckMode((prev) => {
+      if (prev === next) return prev;
+      scrollAccRef.current = 0;
+      return next;
+    });
+  }, []);
+
+  const handleFeedScroll = useCallback(
+    (e: any) => {
+      const y = e?.nativeEvent?.contentOffset?.y ?? 0;
+      const dy = y - lastScrollYRef.current;
+      lastScrollYRef.current = y;
+
+      if (y <= 32) {
+        scrollAccRef.current = 0;
+        transitionDeckMode('base');
+        return;
+      }
+
+      if (Math.abs(dy) < 1) return;
+
+      // Reset directional accumulator when scroll direction reverses
+      if (dy * scrollAccRef.current < 0) {
+        scrollAccRef.current = dy;
+      } else {
+        scrollAccRef.current += dy;
+      }
+
+      if (showFilters) {
+        if (deckMode === 'micro') transitionDeckMode('minimal');
+        return;
+      }
+
+      // Strict step-by-step state machine:
+      // - base -> minimal -> micro on scroll down
+      // - micro -> minimal on scroll up
+      // - base only at top (y <= 32) or via expand button
+      if (deckMode === 'base') {
+        if (scrollAccRef.current > 45 && y > 48) {
+          transitionDeckMode('minimal');
+        }
+      } else if (deckMode === 'minimal') {
+        if (scrollAccRef.current > 130 && y > 200) {
+          transitionDeckMode('micro');
+        }
+      } else if (deckMode === 'micro') {
+        if (scrollAccRef.current < -32) {
+          transitionDeckMode('minimal');
+        }
+      }
+    },
+    [showFilters, deckMode, transitionDeckMode]
+  );
+
   // Sync & Privacy Modals
   const [syncTarget, setSyncTarget] = useState<{ external: any; local: any; source: SourceTab } | null>(null);
   const [syncLoading, setSyncLoading] = useState(false);
@@ -170,7 +285,7 @@ export default function ExploreScreen() {
   const [syncedIds, setSyncedIds] = useState<Set<string>>(new Set());
   const [syncPhase, setSyncPhase] = useState<number>(0);
   const [syncProgress, setSyncProgress] = useState(0);
-  const [privacyTarget, setPrivacyTarget] = useState<any>(null);
+  const [addTarget, setAddTarget] = useState<{ item: any; sourceTab: SourceTab } | null>(null);
 
   const activeSourceTone = SourceTones[source];
 
@@ -367,6 +482,7 @@ export default function ExploreScreen() {
 
   useEffect(() => {
     if (!isAuthenticated) return;
+    scrollFeedToTop();
     if (source === 'local') {
       loadLocal(1);
     } else if (source === 'mangadex') {
@@ -376,7 +492,7 @@ export default function ExploreScreen() {
     } else {
       loadAniList(1);
     }
-  }, [isAuthenticated, source, loadLocal, loadMangaDex, loadAniList, loadTmdb]);
+  }, [isAuthenticated, source, loadLocal, loadMangaDex, loadAniList, loadTmdb, scrollFeedToTop]);
 
   const onRefresh = async () => {
     setRefreshing(true);
@@ -401,24 +517,24 @@ export default function ExploreScreen() {
   };
 
   const doSearch = useCallback(() => {
+    scrollFeedToTop();
     if (source === 'local') loadLocal(1);
     else if (source === 'mangadex') loadMangaDex(0);
     else if (source === 'tmdb') loadTmdb(1);
     else loadAniList(1);
-  }, [source, loadLocal, loadMangaDex, loadAniList, loadTmdb]);
+  }, [source, loadLocal, loadMangaDex, loadAniList, loadTmdb, scrollFeedToTop]);
 
-  const handleAddToLibrary = async (item: any, sourceTab: SourceTab, forcePrivate?: boolean) => {
-    const isMature =
-      item.contentRating === 'erotica' ||
-      item.contentRating === 'pornographic' ||
-      item.contentRating === 'suggestive';
-    if (isMature && forcePrivate === undefined && !privacyTarget) {
-      setPrivacyTarget({ item, sourceTab });
-      return;
-    }
+  const handleAddToLibrary = (item: any, sourceTab: SourceTab) => {
+    setAddTarget({ item, sourceTab });
+  };
+
+  const confirmAddToLibrary = async (payload: AddToLibraryPayload) => {
+    if (!addTarget) return;
+    const { item, sourceTab } = addTarget;
 
     try {
-      const finalPrivate = Boolean(forcePrivate);
+      let storyId = item._id;
+
       if (sourceTab === 'mangadex') {
         const result = await api.cloneMangaDex({
           mangadexId: item.id,
@@ -432,12 +548,8 @@ export default function ExploreScreen() {
           year: item.year,
           contentRating: item.contentRating,
         });
-        await api.updateProgress({
-          storyId: result.story._id,
-          status: 'Plan to Read',
-          isPrivate: finalPrivate,
-        });
-        setUserLibraryIds((prev) => new Set([...prev, item.id, result.story._id]));
+        storyId = result.story._id;
+        setUserLibraryIds((prev) => new Set([...prev, item.id, storyId]));
       } else if (sourceTab === 'anilist') {
         const result = await api.cloneAniList({
           anilistId: item.id,
@@ -452,12 +564,8 @@ export default function ExploreScreen() {
           year: item.year,
           contentRating: item.genres?.includes('Hentai') ? 'pornographic' : 'safe',
         });
-        await api.updateProgress({
-          storyId: result.story._id,
-          status: 'Plan to Read',
-          isPrivate: finalPrivate,
-        });
-        setUserLibraryIds((prev) => new Set([...prev, String(item.id), result.story._id]));
+        storyId = result.story._id;
+        setUserLibraryIds((prev) => new Set([...prev, String(item.id), storyId]));
       } else if (sourceTab === 'tmdb') {
         const result = await api.cloneTmdb({
           tmdbId: item.id,
@@ -473,23 +581,42 @@ export default function ExploreScreen() {
           year: item.year,
           contentRating: item.contentRating || 'safe',
         });
-        await api.updateProgress({
-          storyId: result.story._id,
-          status: 'Plan to Read',
-          isPrivate: finalPrivate,
-        });
-        setUserLibraryIds((prev) => new Set([...prev, `tmdb-${item.id}`, result.story._id]));
+        storyId = result.story._id;
+        setUserLibraryIds((prev) => new Set([...prev, `tmdb-${item.id}`, storyId]));
       } else {
-        await api.updateProgress({
-          storyId: item._id,
-          status: 'Plan to Read',
-          isPrivate: finalPrivate,
-        });
-        setUserLibraryIds((prev) => new Set([...prev, item._id]));
+        setUserLibraryIds((prev) => new Set([...prev, storyId]));
       }
 
-      showToast({ message: `"${item.title}" added to library!`, type: 'success' });
-      setPrivacyTarget(null);
+      await api.updateProgress({
+        storyId,
+        status: payload.status,
+        currentChapter: payload.currentChapter,
+        currentSeason: payload.currentSeason,
+        rewatchCount: payload.rewatchCount,
+        currentMinute: payload.currentMinute,
+        rating: payload.rating > 0 ? payload.rating : undefined,
+        notes: payload.notes || undefined,
+        isFavorite: payload.isFavorite,
+        isPrivate: payload.isPrivate,
+      });
+
+      if (payload.review) {
+        await api.createReview({
+          storyId,
+          rating: payload.rating > 0 ? payload.rating : 5,
+          title: payload.review.title,
+          text: payload.review.text,
+          spoiler: payload.review.spoiler,
+        });
+      }
+
+      showToast({
+        message: payload.review
+          ? `"${item.title}" added with review!`
+          : `"${item.title}" added to library!`,
+        type: 'success',
+      });
+      setAddTarget(null);
     } catch (e: any) {
       showToast({ message: e.message || 'Failed to add', type: 'error' });
     }
@@ -572,11 +699,54 @@ export default function ExploreScreen() {
    */
   const bentoRows = useMemo<BentoRow[]>(() => {
     const rows: BentoRow[] = [];
+
+    if (viewMode === 'slim') {
+      currentData.forEach((item, idx) => {
+        rows.push({
+          key: `slim-${source}-${idx}`,
+          kind: 'slim',
+          item,
+          globalIndex: idx,
+        });
+      });
+      return rows;
+    }
+
+    if (viewMode === 'compact') {
+      for (let cursor = 0; cursor < currentData.length; cursor += compactColumns) {
+        const slice = currentData
+          .slice(cursor, cursor + compactColumns)
+          .map((item, offset) => ({ item, globalIndex: cursor + offset }));
+        rows.push({
+          key: `compact-${source}-${cursor}`,
+          kind: 'compact',
+          columns: compactColumns,
+          items: slice,
+        });
+      }
+      return rows;
+    }
+
+    if (viewMode === 'grid') {
+      for (let cursor = 0; cursor < currentData.length; cursor += gridColumns) {
+        const slice = currentData
+          .slice(cursor, cursor + gridColumns)
+          .map((item, offset) => ({ item, globalIndex: cursor + offset }));
+        rows.push({
+          key: `grid-only-${source}-${cursor}`,
+          kind: 'grid',
+          columns: gridColumns,
+          items: slice,
+        });
+      }
+      return rows;
+    }
+
     let cursor = 0;
     let blockIndex = 0;
 
     while (cursor < currentData.length) {
-      // 1. Spotlight row (1 wide hero card on mobile/tablet, 2 side-by-side on wide desktop)
+      // 1. Spotlight row (1 wide hero card on mobile/tablet, 2-3 side-by-side on wide desktop)
       const spotSlice = currentData
         .slice(cursor, cursor + spotlightColumns)
         .map((item, offset) => ({ item, globalIndex: cursor + offset }));
@@ -607,7 +777,7 @@ export default function ExploreScreen() {
     }
 
     return rows;
-  }, [currentData, source, spotlightColumns, gridColumns]);
+  }, [currentData, source, viewMode, spotlightColumns, gridColumns, compactColumns]);
 
   const extractCardMeta = (item: any) => {
     const isMD = source === 'mangadex';
@@ -900,7 +1070,149 @@ export default function ExploreScreen() {
     );
   };
 
+  const renderCompactTile = (item: any, globalIndex: number) => {
+    const meta = extractCardMeta(item);
+    return (
+      <TouchableOpacity
+        key={`compact-tile-${globalIndex}`}
+        activeOpacity={0.85}
+        onPress={() => router.push(meta.detailRoute as any)}
+        style={[
+          styles.compactBrutalCard,
+          {
+            backgroundColor: surface.block,
+            borderColor: surface.borderStrong,
+            shadowColor: surface.cardSlab,
+          },
+        ]}>
+        <View style={[styles.compactCoverCell, { backgroundColor: surface.blockElevated, borderBottomColor: surface.borderStrong }]}>
+          {meta.coverUri ? (
+            <Image source={{ uri: meta.coverUri }} style={StyleSheet.absoluteFill} contentFit="cover" />
+          ) : (
+            <View style={styles.coverEmpty}>
+              <IconSymbol name="book.fill" size={20} color={surface.inkDim} />
+            </View>
+          )}
+          {meta.inLib && (
+            <View style={[styles.compactInLibBadge, { backgroundColor: MatureTones.mineral.base, borderColor: MatureTones.mineral.accent }]}>
+              <IconSymbol name="checkmark" size={9} color={MatureTones.mineral.text} />
+            </View>
+          )}
+        </View>
+        <View style={styles.compactBody}>
+          <Text style={[styles.compactTitle, { color: surface.ink }]} numberOfLines={1}>
+            {meta.title}
+          </Text>
+          <Text style={[styles.compactSubText, { color: surface.inkMuted }]} numberOfLines={1}>
+            {meta.sourceLabel}
+            {meta.year ? ` · ${meta.year}` : ''}
+          </Text>
+        </View>
+      </TouchableOpacity>
+    );
+  };
+
+  const renderSlimRow = (item: any, globalIndex: number) => {
+    const meta = extractCardMeta(item);
+    const isExistingChrollo = source === 'local' || Boolean(item.chrollomarkId);
+    const targetItem =
+      item.chrollomarkId && source !== 'local'
+        ? { ...item, _id: item.chrollomarkId }
+        : item;
+    const targetSource: SourceTab = item.chrollomarkId ? 'local' : source;
+
+    return (
+      <View
+        key={`slim-row-${globalIndex}`}
+        style={[
+          styles.slimBrutalRow,
+          {
+            backgroundColor: surface.block,
+            borderColor: surface.borderStrong,
+            shadowColor: surface.cardSlab,
+          },
+        ]}>
+        <TouchableOpacity
+          activeOpacity={0.85}
+          onPress={() => router.push(meta.detailRoute as any)}
+          style={styles.slimMainTouch}>
+          <View style={[styles.slimThumbBox, { backgroundColor: surface.blockRecessed, borderRightColor: surface.borderStrong }]}>
+            {meta.coverUri ? (
+              <Image source={{ uri: meta.coverUri }} style={StyleSheet.absoluteFill} contentFit="cover" />
+            ) : (
+              <IconSymbol name="book.fill" size={14} color={surface.inkDim} />
+            )}
+          </View>
+
+          <View style={styles.slimTitleCol}>
+            <Text style={[styles.slimTitleText, { color: surface.ink }]} numberOfLines={1}>
+              {meta.title}
+            </Text>
+            <Text style={[styles.slimSubText, { color: surface.inkMuted }]} numberOfLines={1}>
+              {meta.author ? `${meta.author} · ` : ''}
+              {meta.sourceLabel}
+              {meta.year ? ` · ${meta.year}` : ''}
+            </Text>
+          </View>
+
+          {isWideWeb && (
+            <View style={[styles.slimStatusCell, { backgroundColor: meta.releaseTone.base, borderLeftColor: surface.borderStrong }]}>
+              <View style={[styles.slimStatusDot, { backgroundColor: meta.releaseTone.highlight }]} />
+              <Text style={[styles.slimStatusText, { color: meta.releaseTone.text }]} numberOfLines={1}>
+                {meta.status.toUpperCase()}
+              </Text>
+            </View>
+          )}
+        </TouchableOpacity>
+
+        <TouchableOpacity
+          activeOpacity={meta.inLib ? 1 : 0.85}
+          disabled={meta.inLib}
+          onPress={() => !meta.inLib && handleAddToLibrary(targetItem, targetSource)}
+          style={[
+            styles.slimActionCell,
+            {
+              backgroundColor: meta.inLib ? MatureTones.mineral.base : activeSourceTone.accent,
+              borderLeftColor: surface.borderStrong,
+            },
+          ]}>
+          <IconSymbol
+            name={meta.inLib ? 'checkmark.circle.fill' : isExistingChrollo ? 'plus' : 'arrow.down.circle.fill'}
+            size={14}
+            color={meta.inLib ? MatureTones.mineral.text : activeSourceTone.text}
+          />
+          {isTablet && (
+            <Text
+              style={[
+                styles.slimActionText,
+                { color: meta.inLib ? MatureTones.mineral.text : activeSourceTone.text },
+              ]}
+              numberOfLines={1}>
+              {meta.inLib ? 'SAVED' : isExistingChrollo ? 'ADD' : 'IMPORT'}
+            </Text>
+          )}
+        </TouchableOpacity>
+      </View>
+    );
+  };
+
   const renderBentoRow = ({ item: row }: { item: BentoRow }) => {
+    if (row.kind === 'slim') {
+      return renderSlimRow(row.item, row.globalIndex);
+    }
+
+    if (row.kind === 'compact') {
+      const emptySlots = Math.max(0, row.columns - row.items.length);
+      return (
+        <View style={styles.bentoRowContainer}>
+          {row.items.map(({ item, globalIndex }) => renderCompactTile(item, globalIndex))}
+          {Array.from({ length: emptySlots }).map((_, idx) => (
+            <View key={`cspacer-${idx}`} style={{ flex: 1 }} />
+          ))}
+        </View>
+      );
+    }
+
     if (row.kind === 'spotlight') {
       return (
         <View style={styles.bentoRowContainer}>
@@ -991,17 +1303,74 @@ export default function ExploreScreen() {
           content="Search and import Manga, Webtoons, Anime, Movies, and TV Series from ChrolloMark, MangaDex, AniList, and TMDB."
         />
       </Head>
-      {/* ──── SOFT-BRUTALIST FLUSH-GRID CONTROL DECK ──── */}
-      <View style={styles.deckOuterWrapper}>
+      {/* ──── SOFT-BRUTALIST 3-STATE RETRACTABLE CONTROL DECK ──── */}
+      <View style={[styles.deckOuterWrapper, deckMode === 'micro' && styles.deckOuterMicro]}>
+        {/* STATE 3: Micro Flush Dock Strip (Smoothly expands/collapses via Reanimated) */}
+        <Animated.View style={microDeckStyle} pointerEvents={deckMode === 'micro' ? 'auto' : 'none'}>
+          <TouchableOpacity
+            activeOpacity={0.85}
+            onPress={() => transitionDeckMode('base')}
+            style={[
+              styles.microFlushBar,
+              {
+                backgroundColor: surface.deckBlock,
+                borderColor: surface.borderStrong,
+                shadowColor: surface.cardSlab,
+              },
+            ]}>
+            <View
+              style={[
+                styles.microSourceCell,
+                {
+                  backgroundColor: activeSourceTone.accent,
+                  borderRightColor: surface.borderStrong,
+                  borderBottomWidth: 2,
+                  borderBottomColor: activeSourceTone.highlight,
+                },
+              ]}>
+              <IconSymbol name={activeSourceIcon} size={11} color={activeSourceTone.highlight} />
+              <Text style={[styles.microSourceText, { color: activeSourceTone.text }]}>
+                {source === 'local' ? 'CHROLLO' : source === 'tmdb' ? 'TMDB' : source.toUpperCase()}
+              </Text>
+            </View>
+
+            <View style={styles.microCenterCell}>
+              <Text style={[styles.microPeekText, { color: surface.inkMuted }]} numberOfLines={1}>
+                {search.trim() ? `"${search.trim()}"` : `${totalCount.toLocaleString()} TITLES`}
+              </Text>
+              {activeFilterCount > 0 && (
+                <View style={[styles.microFilterBadge, { backgroundColor: MatureTones.mineral.highlight }]}>
+                  <Text style={styles.filterBadgeCount}>{activeFilterCount}</Text>
+                </View>
+              )}
+            </View>
+
+            <View
+              style={[
+                styles.microExpandCell,
+                {
+                  backgroundColor: surface.blockElevated,
+                  borderLeftColor: surface.borderStrong,
+                },
+              ]}>
+              <IconSymbol name="chevron.down" size={12} color={surface.inkMuted} />
+            </View>
+          </TouchableOpacity>
+        </Animated.View>
+
+        {/* STATES 1 & 2: Base & Minimalistic Deck (Upper bands animate smoothly on Web & Native) */}
+        <Animated.View style={mainDeckStyle} pointerEvents={deckMode === 'micro' ? 'none' : 'auto'}>
         <View
           style={[
             styles.brutalHeaderBox,
+            deckMode === 'minimal' && styles.brutalHeaderMinimal,
             {
               backgroundColor: surface.deckBlock,
               borderColor: surface.borderStrong,
               shadowColor: surface.cardSlab,
             },
           ]}>
+          <Animated.View style={upperDeckStyle} pointerEvents={deckMode === 'base' ? 'auto' : 'none'}>
           {/* BAND 1: Title + Safe Browser Cell */}
           <View style={styles.brutalTopBand}>
             <View style={styles.brutalTitleBlock}>
@@ -1184,12 +1553,6 @@ export default function ExploreScreen() {
                         ? { backgroundColor: m.tone.accent, borderBottomWidth: 2.5, borderBottomColor: m.tone.highlight }
                         : { backgroundColor: surface.deckBlockRecessed },
                     ]}>
-                    <View
-                      style={[
-                        styles.microSquareDot,
-                        { backgroundColor: active ? m.tone.highlight : surface.inkDim },
-                      ]}
-                    />
                     <IconSymbol name={m.icon} size={13} color={active ? m.tone.text : surface.inkMuted} />
                     <Text style={[styles.subModeText, { color: active ? m.tone.text : surface.inkMuted }]}>
                       {m.label}
@@ -1221,12 +1584,6 @@ export default function ExploreScreen() {
                         ? { backgroundColor: m.tone.accent, borderBottomWidth: 2.5, borderBottomColor: m.tone.highlight }
                         : { backgroundColor: surface.deckBlockRecessed },
                     ]}>
-                    <View
-                      style={[
-                        styles.microSquareDot,
-                        { backgroundColor: active ? m.tone.highlight : surface.inkDim },
-                      ]}
-                    />
                     <IconSymbol name={m.icon} size={13} color={active ? m.tone.text : surface.inkMuted} />
                     <Text style={[styles.subModeText, { color: active ? m.tone.text : surface.inkMuted }]}>
                       {m.label}
@@ -1236,9 +1593,36 @@ export default function ExploreScreen() {
               })}
             </View>
           )}
+          </Animated.View>
 
-          {/* BAND 3: Flush Search Input + Filter Matrix Trigger */}
-          <View style={[styles.brutalSearchBand, { borderTopColor: surface.borderStrong }]}>
+          {/* BAND 3: Flush Search Input + Filter Matrix Trigger (shown in Base and Minimalistic) */}
+          <View
+            style={[
+              styles.brutalSearchBand,
+              deckMode === 'base'
+                ? { borderTopWidth: 1.5, borderTopColor: surface.borderStrong }
+                : { borderTopWidth: 0 },
+            ]}>
+            {deckMode === 'minimal' && (
+              <TouchableOpacity
+                activeOpacity={0.85}
+                onPress={() => transitionDeckMode('base')}
+                style={[
+                  styles.minimalSourceCell,
+                  {
+                    backgroundColor: activeSourceTone.accent,
+                    borderRightColor: surface.borderStrong,
+                    borderBottomWidth: 2.5,
+                    borderBottomColor: activeSourceTone.highlight,
+                  },
+                ]}>
+                <IconSymbol name={activeSourceIcon} size={12} color={activeSourceTone.highlight} />
+                <Text style={[styles.minimalSourceText, { color: activeSourceTone.text }]}>
+                  {source === 'local' ? 'CHROLLO' : source === 'tmdb' ? 'TMDB' : source.toUpperCase()}
+                </Text>
+                <IconSymbol name="chevron.down" size={11} color={activeSourceTone.text} />
+              </TouchableOpacity>
+            )}
             <View
               style={[
                 styles.brutalSearchCell,
@@ -1305,17 +1689,51 @@ export default function ExploreScreen() {
             </TouchableOpacity>
           </View>
         </View>
+        </Animated.View>
       </View>
 
       {/* ──── RESULTS SECTION & UNIFIED FILTER DRAWER ──── */}
+      {(deckMode !== 'micro' || showFilters) && (
       <View style={styles.resultsTopWrapper}>
         <View style={styles.resultsSectionBar}>
-          <Text style={[styles.resultsSectionLabel, { color: surface.inkMuted }]}>
-            RESULTS
-          </Text>
-          <Text style={[styles.resultsSectionRight, { color: surface.inkDim }]}>
-            {totalCount.toLocaleString()} TITLES
-          </Text>
+          <View style={styles.resultsLeftCluster}>
+            <Text style={[styles.resultsSectionLabel, { color: surface.inkMuted }]}>
+              RESULTS
+            </Text>
+            <Text style={[styles.resultsSectionRight, { color: surface.inkDim }]}>
+              {totalCount.toLocaleString()} TITLES
+            </Text>
+          </View>
+
+          <View style={[styles.viewModeGroup, { backgroundColor: surface.deckSurface, borderColor: surface.borderStrong }]}>
+            {(
+              [
+                { key: 'mosaic' as const, icon: 'rectangle.grid.1x2.fill' },
+                { key: 'grid' as const, icon: 'square.grid.2x2.fill' },
+                { key: 'compact' as const, icon: 'square.grid.3x3.fill' },
+                { key: 'slim' as const, icon: 'line.3.horizontal' },
+              ] as const
+            ).map(({ key, icon }, idx) => {
+              const active = viewMode === key;
+              return (
+                <TouchableOpacity
+                  key={key}
+                  activeOpacity={0.85}
+                  onPress={() => setViewMode(key)}
+                  style={[
+                    styles.viewModeCell,
+                    idx < 3 && { borderRightWidth: 1.5, borderRightColor: surface.borderStrong },
+                    active && { backgroundColor: activeSourceTone.highlight },
+                  ]}>
+                  <IconSymbol
+                    name={icon as any}
+                    size={13}
+                    color={active ? '#fff5ff' : surface.inkMuted}
+                  />
+                </TouchableOpacity>
+              );
+            })}
+          </View>
         </View>
 
         {showFilters && (
@@ -1479,6 +1897,7 @@ export default function ExploreScreen() {
           </View>
         )}
       </View>
+      )}
 
       {/* ──── BENTO-MOSAIC RESULTS FEED ──── */}
       {!isAuthenticated ? (
@@ -1498,6 +1917,7 @@ export default function ExploreScreen() {
         </View>
       ) : (
         <FlatList
+          ref={feedListRef}
           data={bentoRows}
           renderItem={renderBentoRow}
           keyExtractor={(row) => row.key}
@@ -1514,6 +1934,8 @@ export default function ExploreScreen() {
           showsVerticalScrollIndicator={false}
           contentContainerStyle={styles.bentoListContent}
           keyboardShouldPersistTaps="handled"
+          onScroll={handleFeedScroll}
+          scrollEventThrottle={16}
           ListFooterComponent={
             (source === 'local' && localPage < localTotalPages) ||
               (source === 'mangadex' && mdResults.length < mdTotal) ||
@@ -1770,51 +2192,14 @@ export default function ExploreScreen() {
         );
       })()}
 
-      {/* ──── BENTO MATURE PRIVACY MODAL (Zero Fade) ──── */}
-      {privacyTarget && (
-        <View style={StyleSheet.absoluteFill}>
-          <TouchableOpacity
-            activeOpacity={1}
-            style={styles.solidBackdrop}
-            onPress={() => setPrivacyTarget(null)}
-          />
-          <View style={styles.modalCenter}>
-            <View style={[styles.bentoModalShell, { backgroundColor: surface.canvas, borderColor: surface.borderStrong }]}>
-              <View style={[styles.bentoModalTopSlice, { backgroundColor: MatureTones.crimson.base, borderColor: MatureTones.crimson.accent }]}>
-                <IconSymbol name="exclamationmark.shield.fill" size={24} color={MatureTones.crimson.highlight} />
-                <View style={{ flex: 1 }}>
-                  <Text style={[styles.bentoModalEyebrow, { color: MatureTones.crimson.text }]}>
-                    MATURE ENTRY // VISIBILITY
-                  </Text>
-                  <Text style={styles.bentoModalTitle}>Add Silently to Library?</Text>
-                </View>
-              </View>
-
-              <View style={[styles.privacyBodySlice, { backgroundColor: surface.block, borderColor: surface.border }]}>
-                <Text style={[styles.privacyDesc, { color: surface.inkMuted }]}>
-                  "{privacyTarget.item.title}" is flagged as mature content. Choose whether this entry stays hidden from your public profile and friend feed.
-                </Text>
-              </View>
-
-              <View style={styles.bentoModalFooterRow}>
-                <TouchableOpacity
-                  style={[styles.bentoModalSecondaryBtn, { backgroundColor: surface.block, borderColor: surface.border }]}
-                  onPress={() => handleAddToLibrary(privacyTarget.item, privacyTarget.sourceTab, false)}>
-                  <Text style={[styles.bentoModalSecondaryText, { color: surface.ink }]}>
-                    PUBLIC
-                  </Text>
-                </TouchableOpacity>
-                <TouchableOpacity
-                  style={[styles.bentoModalPrimaryBtn, { backgroundColor: MatureTones.crimson.highlight }]}
-                  onPress={() => handleAddToLibrary(privacyTarget.item, privacyTarget.sourceTab, true)}>
-                  <IconSymbol name="lock.fill" size={13} color="#0B0B10" />
-                  <Text style={styles.bentoModalPrimaryText}>ADD PRIVATELY</Text>
-                </TouchableOpacity>
-              </View>
-            </View>
-          </View>
-        </View>
-      )}
+      {/* ──── ADD TO LIBRARY DIALOG ──── */}
+      <AddToLibraryModal
+        visible={Boolean(addTarget)}
+        item={addTarget?.item || null}
+        sourceLabel={addTarget?.sourceTab?.toUpperCase()}
+        onClose={() => setAddTarget(null)}
+        onConfirm={confirmAddToLibrary}
+      />
     </SafeAreaView>
   );
 }
@@ -1824,7 +2209,7 @@ const styles = StyleSheet.create({
 
   // ─── Control Deck (Sliced Header Assembly — Distinct Top Zone) ───
   deckOuterWrapper: {
-    maxWidth: 1220,
+    maxWidth: 1560,
     width: '100%',
     alignSelf: 'center',
     paddingHorizontal: Spacing.md,
@@ -1892,6 +2277,85 @@ const styles = StyleSheet.create({
   brutalSearchBand: {
     flexDirection: 'row',
     borderTopWidth: 1.5,
+  },
+  deckOuterMicro: {
+    paddingTop: 2,
+    paddingBottom: 4,
+  },
+  brutalHeaderMinimal: {
+    borderRadius: 12,
+    shadowOffset: { width: 2, height: 3 },
+  },
+  microFlushBar: {
+    width: '100%',
+    flexDirection: 'row',
+    alignItems: 'stretch',
+    height: 30,
+    borderRadius: 10,
+    borderWidth: 1.5,
+    overflow: 'hidden',
+    opacity: 0.92,
+    shadowOffset: { width: 2, height: 2 },
+    shadowOpacity: 1,
+    shadowRadius: 0,
+    elevation: 3,
+  },
+  microSourceCell: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 10,
+    borderRightWidth: 1.5,
+  },
+  microSourceText: {
+    fontSize: 9.5,
+    fontWeight: '900',
+    letterSpacing: 0.6,
+  },
+  microCenterCell: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingHorizontal: 10,
+  },
+  microPeekText: {
+    fontSize: 10,
+    fontWeight: '800',
+    letterSpacing: 0.6,
+  },
+  microExpandCell: {
+    width: 34,
+    borderLeftWidth: 1.5,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  microFilterBadge: {
+    minWidth: 16,
+    height: 16,
+    borderRadius: 4,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 4,
+  },
+  filterBadgeCount: {
+    color: '#fff5ff',
+    fontSize: 9.5,
+    fontWeight: '900',
+  },
+  minimalSourceCell: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 11,
+    borderRightWidth: 1.5,
+    justifyContent: 'center',
+  },
+  minimalSourceText: {
+    fontSize: 10,
+    fontWeight: '900',
+    letterSpacing: 0.5,
   },
   extTipBand: {
     flexDirection: 'row',
@@ -1966,7 +2430,7 @@ const styles = StyleSheet.create({
     borderLeftWidth: 1.5,
   },
   resultsTopWrapper: {
-    maxWidth: 1220,
+    maxWidth: 1560,
     width: '100%',
     alignSelf: 'center',
     paddingHorizontal: Spacing.md,
@@ -2151,7 +2615,7 @@ const styles = StyleSheet.create({
 
   // ─── Bento Results Feed ───
   bentoListContent: {
-    maxWidth: 1220,
+    maxWidth: 1560,
     width: '100%',
     alignSelf: 'center',
     paddingHorizontal: Spacing.md,
@@ -2162,6 +2626,143 @@ const styles = StyleSheet.create({
   bentoRowContainer: {
     flexDirection: 'row',
     gap: 10,
+  },
+  resultsLeftCluster: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  viewModeGroup: {
+    flexDirection: 'row',
+    alignItems: 'stretch',
+    height: 28,
+    borderRadius: 8,
+    borderWidth: 1.5,
+    overflow: 'hidden',
+  },
+  viewModeCell: {
+    width: 32,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+
+  // ─── Compact Poster Tile ───
+  compactBrutalCard: {
+    flex: 1,
+    borderRadius: 12,
+    borderWidth: 1.5,
+    overflow: 'hidden',
+    shadowOffset: { width: 2, height: 3 },
+    shadowOpacity: 1,
+    shadowRadius: 0,
+    elevation: 2,
+  },
+  compactCoverCell: {
+    width: '100%',
+    height: 136,
+    borderBottomWidth: 1.5,
+    overflow: 'hidden',
+  },
+  compactInLibBadge: {
+    position: 'absolute',
+    top: 5,
+    right: 5,
+    width: 18,
+    height: 18,
+    borderRadius: 5,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  compactBody: {
+    padding: 6,
+    alignItems: 'center',
+  },
+  compactTitle: {
+    fontSize: 10.5,
+    fontWeight: '800',
+    textAlign: 'center',
+  },
+  compactSubText: {
+    fontSize: 9,
+    fontWeight: '700',
+    marginTop: 1,
+  },
+
+  // ─── 1-per-line Slim Ledger Row ───
+  slimBrutalRow: {
+    flexDirection: 'row',
+    alignItems: 'stretch',
+    height: 48,
+    borderRadius: 10,
+    borderWidth: 1.5,
+    overflow: 'hidden',
+    shadowOffset: { width: 2, height: 2 },
+    shadowOpacity: 1,
+    shadowRadius: 0,
+    elevation: 2,
+  },
+  slimMainTouch: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'stretch',
+  },
+  slimThumbBox: {
+    width: 38,
+    height: '100%',
+    borderRightWidth: 1.5,
+    overflow: 'hidden',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  slimTitleCol: {
+    flex: 1,
+    justifyContent: 'center',
+    paddingHorizontal: 11,
+    gap: 1,
+  },
+  slimTitleText: {
+    fontSize: 13.5,
+    fontWeight: '800',
+    letterSpacing: -0.2,
+  },
+  slimSubText: {
+    fontSize: 11,
+    fontWeight: '600',
+  },
+  slimStatusCell: {
+    width: 112,
+    height: '100%',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 5,
+    paddingHorizontal: 8,
+    borderLeftWidth: 1.5,
+  },
+  slimStatusDot: {
+    width: 5,
+    height: 5,
+    borderRadius: 2.5,
+  },
+  slimStatusText: {
+    fontSize: 8.5,
+    fontWeight: '900',
+    letterSpacing: 0.6,
+  },
+  slimActionCell: {
+    minWidth: 44,
+    paddingHorizontal: 12,
+    borderLeftWidth: 1.5,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+  },
+  slimActionText: {
+    fontSize: 10,
+    fontWeight: '900',
+    letterSpacing: 0.6,
   },
 
   // ─── Unified Spotlight Card ───

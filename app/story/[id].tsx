@@ -72,7 +72,10 @@ export default function StoryDetailScreen() {
   // Review form state
   const [showReviewForm, setShowReviewForm] = useState(false);
   const [reviewRating, setReviewRating] = useState(5);
+  const [reviewTitle, setReviewTitle] = useState('');
   const [reviewText, setReviewText] = useState('');
+  const [reviewSpoiler, setReviewSpoiler] = useState(false);
+  const [revealedSpoilerIds, setRevealedSpoilerIds] = useState<Set<string>>(new Set());
   const [editingReviewId, setEditingReviewId] = useState<string | null>(null);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [reviewToDelete, setReviewToDelete] = useState<string | null>(null);
@@ -133,11 +136,17 @@ export default function StoryDetailScreen() {
   // High performance progress scrub
   const [displayedChapter, setDisplayedChapter] = useState(0);
   const [editMinute, setEditMinute] = useState('0');
+  const [isEditingNotes, setIsEditingNotes] = useState(false);
+  const [editNotes, setEditNotes] = useState('');
+  const [isSavingNotes, setIsSavingNotes] = useState(false);
   useEffect(() => {
     if (progress?.currentMinute !== undefined) {
       setEditMinute(String(progress.currentMinute || 0));
     }
   }, [progress?.currentMinute]);
+  useEffect(() => {
+    setEditNotes(progress?.notes || '');
+  }, [progress?.notes]);
   const holdTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const holdInterval = useRef<ReturnType<typeof setTimeout> | null>(null);
   const initialChapterRef = useRef(0);
@@ -790,6 +799,24 @@ export default function StoryDetailScreen() {
     holdInterval.current = null;
   };
 
+  const handleSaveNotes = async () => {
+    if (!progress || isSavingNotes) return;
+    setIsSavingNotes(true);
+    try {
+      const updated = await api.updateProgress({
+        storyId: story?._id || id,
+        notes: editNotes.trim(),
+      });
+      setProgress(updated);
+      setIsEditingNotes(false);
+      showToast({ message: 'Personal notes saved', type: 'success' });
+    } catch (error: any) {
+      showToast({ message: error.message || 'Failed to save notes', type: 'error' });
+    } finally {
+      setIsSavingNotes(false);
+    }
+  };
+
   const handleSubmitReview = async () => {
     if (isSubmittingReview) return;
     try {
@@ -802,10 +829,14 @@ export default function StoryDetailScreen() {
       await api.createReview({
         storyId: story?._id || id,
         rating: reviewRating,
+        title: reviewTitle.trim() || undefined,
         text: reviewText.trim(),
+        spoiler: reviewSpoiler,
       });
       setShowReviewForm(false);
+      setReviewTitle('');
       setReviewText('');
+      setReviewSpoiler(false);
       setReviewRating(5);
       setEditingReviewId(null);
       await loadData();
@@ -819,7 +850,9 @@ export default function StoryDetailScreen() {
 
   const handleEditReview = (review: any) => {
     setReviewRating(review.rating);
+    setReviewTitle(review.title || '');
     setReviewText(review.text || '');
+    setReviewSpoiler(Boolean(review.spoiler));
     setEditingReviewId(review._id);
     setShowReviewForm(true);
   };
@@ -1915,6 +1948,91 @@ export default function StoryDetailScreen() {
                     )}
                   </View>
 
+                  {/* Personal Notes Cell */}
+                  <View style={[styles.notesSection, { borderTopColor: surface.borderStrong }]}>
+                    <View style={styles.notesHeaderRow}>
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7 }}>
+                        <IconSymbol name="doc.text.fill" size={14} color={MatureTones.plum.highlight} />
+                        <Text style={[styles.notesLabel, { color: surface.inkMuted }]}>
+                          PERSONAL NOTES
+                        </Text>
+                      </View>
+                      {!isEditingNotes && (
+                        <TouchableOpacity
+                          activeOpacity={0.8}
+                          onPress={() => {
+                            setEditNotes(progress.notes || '');
+                            setIsEditingNotes(true);
+                          }}
+                          style={[
+                            styles.notesEditBtn,
+                            { backgroundColor: surface.blockRecessed, borderColor: surface.border },
+                          ]}>
+                          <IconSymbol name="pencil" size={11} color={surface.ink} />
+                          <Text style={[styles.notesEditBtnText, { color: surface.ink }]}>
+                            {progress.notes ? 'Edit' : 'Add Note'}
+                          </Text>
+                        </TouchableOpacity>
+                      )}
+                    </View>
+
+                    {isEditingNotes ? (
+                      <View style={{ gap: 8 }}>
+                        <TextInput
+                          value={editNotes}
+                          onChangeText={setEditNotes}
+                          placeholder="Private thoughts, bookmark note, where you stopped..."
+                          placeholderTextColor={surface.inkDim}
+                          multiline
+                          style={[
+                            styles.notesInput,
+                            {
+                              backgroundColor: surface.blockRecessed,
+                              borderColor: surface.border,
+                              color: surface.ink,
+                            },
+                          ]}
+                        />
+                        <View style={styles.notesActionRow}>
+                          <TouchableOpacity
+                            activeOpacity={0.8}
+                            onPress={() => {
+                              setEditNotes(progress.notes || '');
+                              setIsEditingNotes(false);
+                            }}
+                            style={[
+                              styles.notesActionBtn,
+                              { backgroundColor: surface.blockRecessed, borderColor: surface.border },
+                            ]}>
+                            <Text style={[styles.notesActionText, { color: surface.inkMuted }]}>Cancel</Text>
+                          </TouchableOpacity>
+                          <TouchableOpacity
+                            activeOpacity={0.85}
+                            disabled={isSavingNotes}
+                            onPress={handleSaveNotes}
+                            style={[
+                              styles.notesActionBtn,
+                              { backgroundColor: MatureTones.plum.highlight, borderColor: MatureTones.plum.highlight },
+                            ]}>
+                            {isSavingNotes ? (
+                              <ActivityIndicator size="small" color="#fff5ff" />
+                            ) : (
+                              <Text style={[styles.notesActionText, { color: '#fff5ff' }]}>Save Note</Text>
+                            )}
+                          </TouchableOpacity>
+                        </View>
+                      </View>
+                    ) : progress.notes ? (
+                      <Text style={[styles.notesBodyText, { color: surface.ink }]}>
+                        {progress.notes}
+                      </Text>
+                    ) : (
+                      <Text style={[styles.notesEmptyText, { color: surface.inkDim }]}>
+                        No personal notes yet.
+                      </Text>
+                    )}
+                  </View>
+
                   {/* Flush Privacy Footer */}
                   <View style={[styles.privacyFooter, { borderTopColor: surface.borderStrong }]}>
                     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
@@ -2107,6 +2225,21 @@ export default function StoryDetailScreen() {
                         <View style={styles.reviewInputWrap}>
                           <TextInput
                             style={[
+                              styles.reviewTitleInput,
+                              {
+                                color: surface.ink,
+                                borderColor: surface.border,
+                                backgroundColor: surface.blockRecessed,
+                              },
+                            ]}
+                            placeholder="Review headline (optional)"
+                            placeholderTextColor={surface.inkDim}
+                            value={reviewTitle}
+                            onChangeText={setReviewTitle}
+                            maxLength={100}
+                          />
+                          <TextInput
+                            style={[
                               styles.reviewInput,
                               {
                                 color: surface.ink,
@@ -2121,9 +2254,41 @@ export default function StoryDetailScreen() {
                             maxLength={500}
                             multiline
                           />
-                          <Text style={[styles.charCountText, { color: surface.inkDim }]}>
-                            {reviewText.length}/500
-                          </Text>
+                          <View style={styles.reviewMetaFormRow}>
+                            <TouchableOpacity
+                              activeOpacity={0.85}
+                              onPress={() => setReviewSpoiler(!reviewSpoiler)}
+                              style={[
+                                styles.spoilerToggleBtn,
+                                {
+                                  backgroundColor: reviewSpoiler ? MatureTones.umber.base : surface.blockRecessed,
+                                  borderColor: reviewSpoiler ? MatureTones.umber.highlight : surface.border,
+                                },
+                              ]}>
+                              <View
+                                style={[
+                                  styles.spoilerCheckBox,
+                                  {
+                                    borderColor: reviewSpoiler ? MatureTones.umber.highlight : surface.borderStrong,
+                                    backgroundColor: reviewSpoiler ? MatureTones.umber.highlight : surface.block,
+                                  },
+                                ]}>
+                                {reviewSpoiler && (
+                                  <IconSymbol name="checkmark" size={10} color="#0B0B10" />
+                                )}
+                              </View>
+                              <Text
+                                style={[
+                                  styles.spoilerToggleText,
+                                  { color: reviewSpoiler ? MatureTones.umber.text : surface.ink },
+                                ]}>
+                                Contains spoilers
+                              </Text>
+                            </TouchableOpacity>
+                            <Text style={[styles.charCountText, { color: surface.inkDim }]}>
+                              {reviewText.length}/500
+                            </Text>
+                          </View>
                         </View>
 
                         <View style={[styles.reviewFormFooter, { borderTopColor: surface.borderStrong }]}>
@@ -2135,7 +2300,9 @@ export default function StoryDetailScreen() {
                             onPress={() => {
                               setShowReviewForm(false);
                               setEditingReviewId(null);
+                              setReviewTitle('');
                               setReviewText('');
+                              setReviewSpoiler(false);
                               setReviewRating(5);
                             }}>
                             <Text style={[styles.reviewFormBtnText, { color: surface.ink }]}>Cancel</Text>
@@ -2326,6 +2493,18 @@ export default function StoryDetailScreen() {
                                   </TouchableOpacity>
 
                                   <View style={styles.inlineStarRating}>
+                                    {review.spoiler && (
+                                      <View
+                                        style={[
+                                          styles.reviewSpoilerBadge,
+                                          { backgroundColor: MatureTones.umber.base, borderColor: MatureTones.umber.highlight },
+                                        ]}>
+                                        <IconSymbol name="exclamationmark.triangle.fill" size={9} color={MatureTones.umber.highlight} />
+                                        <Text style={[styles.reviewSpoilerBadgeText, { color: MatureTones.umber.text }]}>
+                                          SPOILER
+                                        </Text>
+                                      </View>
+                                    )}
                                     <IconSymbol name="star.fill" size={12} color={MatureTones.umber.highlight} />
                                     <Text style={{ fontSize: 13, fontWeight: '900', color: surface.ink }}>
                                       {review.rating.toFixed(1)}
@@ -2333,7 +2512,28 @@ export default function StoryDetailScreen() {
                                   </View>
                                 </View>
 
-                                {review.text ? (
+                                {review.title ? (
+                                  <Text style={[styles.reviewHeadline, { color: surface.ink }]}>
+                                    {review.title}
+                                  </Text>
+                                ) : null}
+
+                                {review.spoiler && !revealedSpoilerIds.has(review._id) ? (
+                                  <TouchableOpacity
+                                    activeOpacity={0.85}
+                                    onPress={() =>
+                                      setRevealedSpoilerIds((prev) => new Set(prev).add(review._id))
+                                    }
+                                    style={[
+                                      styles.spoilerCoverBox,
+                                      { backgroundColor: surface.blockRecessed, borderColor: MatureTones.umber.accent },
+                                    ]}>
+                                    <IconSymbol name="eye.fill" size={15} color={MatureTones.umber.highlight} />
+                                    <Text style={[styles.spoilerCoverText, { color: MatureTones.umber.text }]}>
+                                      Contains spoilers — Tap to reveal
+                                    </Text>
+                                  </TouchableOpacity>
+                                ) : review.text ? (
                                   <View style={{ gap: 4 }}>
                                     <Text
                                       style={{ fontSize: 13, lineHeight: 19, color: surface.ink }}
@@ -3460,6 +3660,139 @@ const styles = StyleSheet.create({
   },
   emptyBox: { padding: 24, borderRadius: 14, borderWidth: 1.5, alignItems: 'center', justifyContent: 'center' },
   noReviews: { fontSize: 13, fontWeight: '700' },
+  notesSection: {
+    borderTopWidth: 1.5,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    gap: 8,
+  },
+  notesHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  notesLabel: {
+    fontSize: 10,
+    fontWeight: '900',
+    letterSpacing: 0.9,
+  },
+  notesEditBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 9,
+    paddingVertical: 5,
+    borderRadius: 6,
+    borderWidth: 1,
+  },
+  notesEditBtnText: {
+    fontSize: 11,
+    fontWeight: '800',
+  },
+  notesInput: {
+    minHeight: 72,
+    borderRadius: 8,
+    borderWidth: 1.5,
+    paddingHorizontal: 11,
+    paddingVertical: 9,
+    fontSize: 13,
+    fontWeight: '600',
+    textAlignVertical: 'top',
+  },
+  notesActionRow: {
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+    gap: 8,
+  },
+  notesActionBtn: {
+    paddingHorizontal: 13,
+    paddingVertical: 7,
+    borderRadius: 8,
+    borderWidth: 1.5,
+  },
+  notesActionText: {
+    fontSize: 11.5,
+    fontWeight: '800',
+  },
+  notesBodyText: {
+    fontSize: 13,
+    lineHeight: 19,
+    fontWeight: '500',
+  },
+  notesEmptyText: {
+    fontSize: 12,
+    fontStyle: 'italic',
+  },
+  reviewTitleInput: {
+    height: 40,
+    borderRadius: 8,
+    borderWidth: 1.5,
+    paddingHorizontal: 12,
+    fontSize: 13.5,
+    fontWeight: '700',
+    marginBottom: 8,
+  },
+  reviewMetaFormRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginTop: 8,
+  },
+  spoilerToggleBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 10,
+    height: 34,
+    borderRadius: 8,
+    borderWidth: 1.5,
+  },
+  spoilerCheckBox: {
+    width: 16,
+    height: 16,
+    borderRadius: 4,
+    borderWidth: 1.5,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  spoilerToggleText: {
+    fontSize: 11.5,
+    fontWeight: '800',
+  },
+  reviewHeadline: {
+    fontSize: 14.5,
+    fontWeight: '900',
+    letterSpacing: -0.2,
+  },
+  reviewSpoilerBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 4,
+    borderWidth: 1,
+    marginRight: 4,
+  },
+  reviewSpoilerBadgeText: {
+    fontSize: 8.5,
+    fontWeight: '900',
+    letterSpacing: 0.6,
+  },
+  spoilerCoverBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    paddingVertical: 14,
+    paddingHorizontal: 12,
+    borderRadius: 8,
+    borderWidth: 1.5,
+  },
+  spoilerCoverText: {
+    fontSize: 12,
+    fontWeight: '800',
+  },
 
   // ─── Modals ───
   modalOverlay: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(10, 8, 14, 0.72)' },
