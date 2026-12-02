@@ -28,6 +28,8 @@ const normalizeMedia = (media) => {
   return {
     id: media.id,
     title,
+    altTitles: [media.title?.english, media.title?.romaji].filter(Boolean),
+    format: media.format,
     description: media.description?.replace(/<br>/g, '\n').replace(/<i>/g, '').replace(/<\/i>/g, ''),
     coverUrl: media.coverImage.extraLarge || media.coverImage.large,
     type,
@@ -47,10 +49,17 @@ const normalizeMedia = (media) => {
 // @desc    Search media on AniList
 router.get('/search', auth, async (req, res) => {
   try {
-    const { search, page = 1, perPage = 20, type = 'MANGA', contentRating, genres } = req.query;
+    const { search, page = 1, perPage = 20, type = 'MANGA', format, contentRating, genres } = req.query;
+
+    const formatInMap = {
+      MOVIE: ['MOVIE'],
+      SERIES: ['TV', 'TV_SHORT', 'OVA', 'ONA'],
+      MANGA: ['MANGA', 'ONE_SHOT'],
+    };
+    const formatIn = format && formatInMap[String(format).toUpperCase()] ? formatInMap[String(format).toUpperCase()] : undefined;
 
     const query = `
-        query ($page: Int, $perPage: Int, $search: String, $isAdult: Boolean, $type: MediaType, $genres: [String]) {
+        query ($page: Int, $perPage: Int, $search: String, $isAdult: Boolean, $type: MediaType, $format_in: [MediaFormat], $genres: [String]) {
           Page(page: $page, perPage: $perPage) {
             pageInfo {
               total
@@ -58,7 +67,7 @@ router.get('/search', auth, async (req, res) => {
               lastPage
               hasNextPage
             }
-            media(search: $search, sort: POPULARITY_DESC, isAdult: $isAdult, type: $type, genre_in: $genres) {
+            media(search: $search, sort: POPULARITY_DESC, isAdult: $isAdult, type: $type, format_in: $format_in, genre_in: $genres) {
               id
               title {
                 romaji
@@ -113,6 +122,7 @@ router.get('/search', auth, async (req, res) => {
           perPage: parseInt(perPage),
           search: search || undefined,
           type: type,
+          format_in: formatIn,
           genres: genres ? genres.split(',') : undefined,
           isAdult: (() => {
             const adultVars = {

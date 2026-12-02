@@ -6,6 +6,7 @@ const Recommendation = require('../models/Recommendation');
 const auth = require('../middleware/auth');
 const upload = require('../middleware/upload');
 const { uploadToGridFS, deleteFromGridFS, saveExternalImage } = require('../utils/imageHandler');
+const { fetchOpenLibraryWork } = require('./openlibrary');
 
 const router = express.Router();
 
@@ -39,6 +40,9 @@ router.post('/', [auth, upload.single('coverImage')], async (req, res) => {
             contentRating: contentRating || 'safe',
             year: year || null,
             addedBy: req.user._id,
+            coverSource: coverImageUrl ? 'user' : 'none',
+            synopsisSource: description ? 'user' : 'none',
+            metadataSource: 'user',
         });
 
         await story.save();
@@ -220,8 +224,14 @@ router.put('/:id', [auth, upload.single('coverImage')], async (req, res) => {
         }
 
         if (title) story.title = title;
-        if (coverImageUrl !== undefined) story.coverImage = coverImageUrl;
-        if (description !== undefined) story.description = description;
+        if (coverImageUrl !== undefined) {
+            story.coverImage = coverImageUrl;
+            story.coverSource = coverImageUrl ? 'user' : 'none';
+        }
+        if (description !== undefined) {
+            story.description = description;
+            story.synopsisSource = description ? 'user' : 'none';
+        }
         if (type) story.type = type;
         if (genres) story.genres = genres;
         if (author) story.author = author;
@@ -391,6 +401,9 @@ router.post('/clone-mangadex', auth, async (req, res) => {
             mangadexId,
             year: year || null,
             contentRating: contentRating || 'safe',
+            coverSource: localCover ? 'mangadex' : 'none',
+            synopsisSource: description ? 'mangadex' : 'none',
+            metadataSource: 'mangadex',
         });
 
         await story.save();
@@ -469,8 +482,11 @@ router.post('/clone-anilist', auth, async (req, res) => {
             status: status || 'Ongoing',
             totalChapters: totalChapters ? Number.parseInt(totalChapters, 10) : null,
             addedBy: req.user._id,
-            anilistId: parseInt(anilistId),
+            anilistId: parseInt(anilistId, 10),
             year: year || null,
+            coverSource: localCover ? 'anilist' : 'none',
+            synopsisSource: description ? 'anilist' : 'none',
+            metadataSource: 'anilist',
         });
 
         await story.save();
@@ -593,12 +609,89 @@ router.post('/clone-tmdb', auth, async (req, res) => {
             tmdbId: parseInt(tmdbId, 10),
             year: year || null,
             contentRating: contentRating || 'safe',
+            coverSource: localCover ? 'tmdb' : 'none',
+            synopsisSource: resolvedDescription ? 'tmdb' : 'none',
+            metadataSource: 'tmdb',
         });
 
         await story.save();
         res.status(201).json({ story, created: true, updated: false });
     } catch (error) {
         console.error('Clone TMDB error:', error);
+        res.status(500).json({ message: 'Server error' });
+    }
+});
+
+// @route   POST /api/stories/clone-openlibrary
+// @desc    Clone a Book from Open Library (CC0) into local DB
+router.post('/clone-openlibrary', auth, async (req, res) => {
+    try {
+        const {
+            openLibraryId,
+            title,
+            description,
+            coverImage,
+            author,
+            genres,
+            totalChapters,
+            year,
+        } = req.body;
+
+        if (!openLibraryId || !title) {
+            return res.status(400).json({ message: 'openLibraryId and title are required' });
+        }
+
+        let story = await Story.findOne({ openLibraryId: String(openLibraryId) });
+        if (story) {
+            return res.json({ story, created: false, updated: false });
+        }
+
+        let resolvedDescription = description || '';
+        let resolvedCover = coverImage || '';
+        let resolvedGenres = genres || [];
+
+        if (!resolvedDescription || !resolvedCover) {
+            try {
+                const work = await fetchOpenLibraryWork(openLibraryId);
+                if (work) {
+                    if (!resolvedDescription && work.description) resolvedDescription = work.description;
+                    if (!resolvedCover && work.coverUrl) resolvedCover = work.coverUrl;
+                    if (resolvedGenres.length === 0 && work.genres?.length) resolvedGenres = work.genres;
+                }
+            } catch (olErr) {
+                console.warn('Open Library work enrichment skipped:', olErr.message);
+            }
+        }
+
+        let localCover = resolvedCover;
+        if (resolvedCover && resolvedCover.startsWith('http')) {
+            const imageId = await saveExternalImage(resolvedCover);
+            if (imageId) {
+                localCover = `/api/images/${imageId}`;
+            }
+        }
+
+        story = new Story({
+            title,
+            coverImage: localCover || '',
+            description: resolvedDescription || '',
+            type: 'Book',
+            genres: resolvedGenres,
+            author: author || 'Unknown',
+            status: 'Completed',
+            totalChapters: totalChapters ? Number.parseInt(totalChapters, 10) : null,
+            addedBy: req.user._id,
+            openLibraryId: String(openLibraryId),
+            year: year || null,
+            coverSource: localCover ? 'openlibrary' : 'none',
+            synopsisSource: resolvedDescription ? 'openlibrary' : 'none',
+            metadataSource: 'openlibrary',
+        });
+
+        await story.save();
+        res.status(201).json({ story, created: true, updated: false });
+    } catch (error) {
+        console.error('Clone Open Library error:', error);
         res.status(500).json({ message: 'Server error' });
     }
 });

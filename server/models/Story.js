@@ -22,7 +22,7 @@ const storySchema = new mongoose.Schema(
         },
         type: {
             type: String,
-            enum: ['Manga', 'Webtoon', 'Anime', 'Manhwa', 'Manhua', 'Movie', 'Series'],
+            enum: ['Manga', 'Webtoon', 'Anime', 'Manhwa', 'Manhua', 'Movie', 'Series', 'Book'],
             default: 'Manga',
         },
         genres: [
@@ -98,6 +98,11 @@ const storySchema = new mongoose.Schema(
             default: null,
             index: true,
         },
+        openLibraryId: {
+            type: String,
+            default: null,
+            index: true,
+        },
         year: {
             type: Number,
             default: null,
@@ -124,6 +129,33 @@ const storySchema = new mongoose.Schema(
             default: 0,
             index: true,
         },
+        licenseStatus: {
+            type: String,
+            enum: ['independent', 'tmdb_commercial', 'external_restricted'],
+            default: 'independent',
+            index: true,
+        },
+        dependentOn: [
+            {
+                type: String,
+                enum: ['tmdb', 'anilist', 'mangadex', 'other'],
+            },
+        ],
+        coverSource: {
+            type: String,
+            enum: ['none', 'user', 'wikidata', 'openlibrary', 'tmdb', 'anilist', 'mangadex', 'other'],
+            default: 'none',
+        },
+        synopsisSource: {
+            type: String,
+            enum: ['none', 'user', 'wikidata', 'openlibrary', 'tmdb', 'anilist', 'mangadex', 'other'],
+            default: 'none',
+        },
+        metadataSource: {
+            type: String,
+            enum: ['user', 'wikidata', 'openlibrary', 'tmdb', 'anilist', 'mangadex', 'mixed'],
+            default: 'user',
+        },
     },
     {
         timestamps: true,
@@ -132,6 +164,39 @@ const storySchema = new mongoose.Schema(
 
 // Text index for search
 storySchema.index({ title: 'text', description: 'text', author: 'text' });
+
+const EXTERNAL_SOURCES = new Set(['tmdb', 'anilist', 'mangadex', 'other']);
+const RESTRICTED_SOURCES = new Set(['anilist', 'mangadex', 'other']);
+
+storySchema.methods.recomputeLicenseStatus = function () {
+    const deps = new Set();
+    for (const src of [this.coverSource, this.synopsisSource, this.metadataSource]) {
+        if (src && EXTERNAL_SOURCES.has(src)) {
+            deps.add(src);
+        }
+    }
+    this.dependentOn = Array.from(deps);
+
+    if (this.dependentOn.some((d) => RESTRICTED_SOURCES.has(d))) {
+        this.licenseStatus = 'external_restricted';
+    } else if (this.dependentOn.includes('tmdb')) {
+        this.licenseStatus = 'tmdb_commercial';
+    } else {
+        this.licenseStatus = 'independent';
+    }
+};
+
+storySchema.pre('save', function (next) {
+    if (
+        this.isNew ||
+        this.isModified('coverSource') ||
+        this.isModified('synopsisSource') ||
+        this.isModified('metadataSource')
+    ) {
+        this.recomputeLicenseStatus();
+    }
+    if (typeof next === 'function') next();
+});
 
 // Centralized Popularity Logic
 storySchema.statics.getPopularityFormula = function () {
