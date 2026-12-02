@@ -16,6 +16,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { ConfirmModal } from '@/components/ui/confirm-modal';
 import { FacetedMediaCard, facetStyles } from '@/components/ui/faceted-media-card';
 import { IconSymbol } from '@/components/ui/icon-symbol';
+import { ReportModal, ReportTarget } from '@/components/ui/report-modal';
 import { Bento, MatureTones, Spacing } from '@/constants/theme';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import { api } from '@/services/api';
@@ -50,6 +51,7 @@ export default function UserProfileScreen() {
   const [addingStoryId, setAddingStoryId] = useState<string | null>(null);
   const [isConfirmVisible, setIsConfirmVisible] = useState(false);
   const [confirmConfig, setConfirmConfig] = useState<{ title: string; message: string; onConfirm: () => void } | null>(null);
+  const [reportTarget, setReportTarget] = useState<ReportTarget | null>(null);
 
   const loadData = useCallback(async () => {
     try {
@@ -303,6 +305,21 @@ export default function UserProfileScreen() {
                   <Text style={[styles.friendActionText, { color: MatureTones.mineral.text }]}>ADD FRIEND</Text>
                 </TouchableOpacity>
               )}
+              <TouchableOpacity
+                activeOpacity={0.85}
+                style={[
+                  styles.reportUserCell,
+                  { borderLeftColor: surface.borderStrong, backgroundColor: surface.blockRecessed },
+                ]}
+                onPress={() =>
+                  setReportTarget({
+                    targetType: 'user',
+                    targetId: String(id),
+                    targetLabel: profile?.user?.username || 'User',
+                  })
+                }>
+                <IconSymbol name="exclamationmark.triangle" size={16} color={surface.inkMuted} />
+              </TouchableOpacity>
             </View>
           )}
         </View>
@@ -317,6 +334,7 @@ export default function UserProfileScreen() {
           }}
           onCancel={() => setIsConfirmVisible(false)}
         />
+        <ReportModal target={reportTarget} onClose={() => setReportTarget(null)} />
 
         {/* ─── Flush 3-Tab Selector ─── */}
         <View
@@ -846,8 +864,15 @@ const styles = StyleSheet.create({
   statValue: { fontSize: 16, fontWeight: '900' },
   statLabel: { fontSize: 8.5, fontWeight: '900', letterSpacing: 0.7 },
   friendActionBand: {
+    flexDirection: 'row',
     borderTopWidth: 1.5,
     height: 44,
+  },
+  reportUserCell: {
+    width: 48,
+    borderLeftWidth: 1.5,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   friendActionBtn: {
     flex: 1,

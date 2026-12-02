@@ -24,10 +24,11 @@ import { useColorScheme } from '@/hooks/use-color-scheme';
 import { api } from '@/services/api';
 import { useToast } from '@/store/ToastContext';
 
-type Tab = 'feedback' | 'bugs';
+type Tab = 'feedback' | 'bugs' | 'reports';
 
 const FEEDBACK_STATUSES = ['pending', 'reviewed', 'implemented', 'closed'];
 const BUG_STATUSES = ['pending', 'reproduced', 'fixed', 'closed'];
+const CONTENT_REPORT_STATUSES = ['pending', 'reviewed', 'resolved', 'dismissed'];
 const FEEDBACK_CATEGORIES = ['All', 'General', 'Feature Request', 'UI/UX', 'Performance', 'Other'];
 
 export default function AdminDashboard() {
@@ -40,6 +41,7 @@ export default function AdminDashboard() {
   const [activeTab, setActiveTab] = useState<Tab>('feedback');
   const [feedback, setFeedback] = useState<any[]>([]);
   const [bugs, setBugs] = useState<any[]>([]);
+  const [contentReports, setContentReports] = useState<any[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
 
@@ -66,12 +68,14 @@ export default function AdminDashboard() {
 
   const loadData = async () => {
     try {
-      const [feedbackData, bugsData] = await Promise.all([
+      const [feedbackData, bugsData, reportsData] = await Promise.all([
         api.getAllFeedback(),
         api.getAllBugReports(),
+        api.getAdminContentReports().catch(() => []),
       ]);
       setFeedback(feedbackData);
       setBugs(bugsData);
+      setContentReports(reportsData || []);
     } catch (error: any) {
       showToast({ message: 'Failed to load reports: ' + error.message, type: 'error' });
     } finally {
@@ -90,29 +94,38 @@ export default function AdminDashboard() {
   };
 
   const stats = useMemo(() => {
-    const data = activeTab === 'feedback' ? feedback : bugs;
-    const completedStatus = activeTab === 'feedback' ? 'implemented' : 'fixed';
+    const data = activeTab === 'feedback' ? feedback : activeTab === 'bugs' ? bugs : contentReports;
+    const completedStatuses =
+      activeTab === 'feedback'
+        ? ['implemented', 'closed']
+        : activeTab === 'bugs'
+          ? ['fixed', 'closed']
+          : ['resolved', 'dismissed'];
     return {
       total: data.length,
       pending: data.filter(item => (item.status || 'pending') === 'pending').length,
-      completed: data.filter(item => item.status === completedStatus || item.status === 'closed').length,
+      completed: data.filter(item => completedStatuses.includes(item.status)).length,
     };
-  }, [activeTab, feedback, bugs]);
+  }, [activeTab, feedback, bugs, contentReports]);
 
   const filteredData = useMemo(() => {
-    const data = activeTab === 'feedback' ? feedback : bugs;
+    const data = activeTab === 'feedback' ? feedback : activeTab === 'bugs' ? bugs : contentReports;
     return data.filter((item) => {
       if (statusFilter !== 'All' && (item.status || 'pending') !== statusFilter.toLowerCase()) return false;
       if (activeTab === 'feedback' && categoryFilter !== 'All' && item.category !== categoryFilter) return false;
       if (!searchQuery) return true;
       const query = searchQuery.toLowerCase();
-      const contentMatch = activeTab === 'feedback' 
-        ? item.content?.toLowerCase().includes(query)
-        : (item.title?.toLowerCase().includes(query) || item.description?.toLowerCase().includes(query));
-      const userMatch = item.user?.username?.toLowerCase().includes(query) || item.user?.email?.toLowerCase().includes(query);
+      const contentMatch =
+        activeTab === 'feedback'
+          ? item.content?.toLowerCase().includes(query)
+          : activeTab === 'bugs'
+            ? (item.title?.toLowerCase().includes(query) || item.description?.toLowerCase().includes(query))
+            : (item.targetLabel?.toLowerCase().includes(query) || item.reason?.toLowerCase().includes(query) || item.details?.toLowerCase().includes(query));
+      const userObj = activeTab === 'reports' ? item.reporter : item.user;
+      const userMatch = userObj?.username?.toLowerCase().includes(query) || userObj?.email?.toLowerCase().includes(query);
       return contentMatch || userMatch;
     });
-  }, [activeTab, feedback, bugs, searchQuery, statusFilter, categoryFilter]);
+  }, [activeTab, feedback, bugs, contentReports, searchQuery, statusFilter, categoryFilter]);
 
   const openManagement = (report: any) => {
     setSelectedReport(report);
@@ -127,8 +140,10 @@ export default function AdminDashboard() {
     try {
       if (activeTab === 'feedback') {
         await api.updateFeedback(selectedReport._id, { status: newStatus, adminNotes });
-      } else {
+      } else if (activeTab === 'bugs') {
         await api.updateBugReport(selectedReport._id, { status: newStatus, adminNotes });
+      } else {
+        await api.updateAdminContentReport(selectedReport._id, newStatus as any);
       }
       showToast({ message: 'Report updated successfully', type: 'success' });
       setManagementModalVisible(false);
@@ -155,8 +170,10 @@ export default function AdminDashboard() {
     try {
       if (activeTab === 'feedback') {
         await api.deleteFeedback(id);
-      } else {
+      } else if (activeTab === 'bugs') {
         await api.deleteBugReport(id);
+      } else {
+        await api.deleteAdminContentReport(id);
       }
       showToast({ message: 'Report deleted', type: 'success' });
       loadData();
@@ -171,7 +188,9 @@ export default function AdminDashboard() {
       case 'reviewed':
       case 'reproduced': return MatureTones.slate;
       case 'implemented':
+      case 'resolved':
       case 'fixed': return MatureTones.mineral;
+      case 'dismissed':
       case 'closed': return MatureTones.plum;
       default: return MatureTones.slate;
     }
@@ -341,6 +360,101 @@ export default function AdminDashboard() {
     );
   };
 
+  const renderContentReportItem = ({ item }: { item: any }) => {
+    const sTone = getStatusTone(item.status || 'pending');
+    const canOpen =
+      item.targetType === 'story' ||
+      item.targetType === 'user' ||
+      (item.targetType === 'review' && item.parentId);
+
+    const openTarget = () => {
+      if (item.targetType === 'story') router.push(`/story/${item.targetId}` as any);
+      else if (item.targetType === 'user') router.push(`/user/${item.targetId}` as any);
+      else if (item.targetType === 'review' && item.parentId) router.push(`/story/${item.parentId}` as any);
+    };
+
+    return (
+      <View
+        style={[
+          styles.reportCard,
+          {
+            backgroundColor: surface.block,
+            borderColor: surface.borderStrong,
+            shadowColor: surface.cardSlab,
+          },
+        ]}>
+        <View style={[styles.cardHeader, { borderBottomColor: surface.borderStrong }]}>
+          <View style={styles.userRow}>
+            <View style={[styles.avatar, { backgroundColor: MatureTones.umber.base, borderColor: surface.borderStrong }]}>
+              <Text style={[styles.avatarText, { color: MatureTones.umber.text }]}>
+                {item.reporter?.username?.[0]?.toUpperCase() || '?'}
+              </Text>
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={[styles.username, { color: surface.ink }]} numberOfLines={1}>
+                {item.reporter?.username || 'User'}
+              </Text>
+              <Text style={[styles.date, { color: surface.inkMuted }]}>
+                {new Date(item.createdAt).toLocaleDateString()}
+              </Text>
+            </View>
+          </View>
+          <TouchableOpacity
+            onPress={() => openManagement(item)}
+            style={[styles.moreCell, { borderLeftColor: surface.borderStrong, backgroundColor: surface.blockRecessed }]}>
+            <IconSymbol name="ellipsis" size={18} color={surface.ink} />
+          </TouchableOpacity>
+        </View>
+
+        <View style={styles.cardBody}>
+          <View style={styles.inlineMetaRow}>
+            <View style={[styles.statusDot, { backgroundColor: sTone.highlight }]} />
+            <Text style={[styles.inlineStatusText, { color: sTone.highlight }]}>
+              {(item.status || 'pending').toUpperCase()}
+            </Text>
+            <Text style={{ color: surface.inkDim, fontSize: 10 }}>·</Text>
+            <Text style={[styles.inlineStatusText, { color: MatureTones.crimson.highlight }]}>
+              {String(item.targetType || '').toUpperCase()}
+            </Text>
+            <Text style={{ color: surface.inkDim, fontSize: 10 }}>·</Text>
+            <Text style={[styles.inlineStatusText, { color: surface.inkMuted }]}>
+              {String(item.reason || '').toUpperCase()}
+            </Text>
+          </View>
+
+          {item.targetLabel ? (
+            <Text style={[styles.bugTitle, { color: surface.ink }]}>{item.targetLabel}</Text>
+          ) : null}
+          {item.details ? (
+            <Text style={[styles.content, { color: surface.inkMuted }]}>{item.details}</Text>
+          ) : null}
+
+          {canOpen && (
+            <TouchableOpacity
+              activeOpacity={0.85}
+              onPress={openTarget}
+              style={{
+                alignSelf: 'flex-start',
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: 6,
+                marginTop: 4,
+                paddingHorizontal: 10,
+                paddingVertical: 6,
+                borderRadius: 6,
+                borderWidth: 1,
+                borderColor: surface.borderStrong,
+                backgroundColor: surface.blockRecessed,
+              }}>
+              <IconSymbol name="arrow.up.right" size={12} color={MatureTones.mineral.highlight} />
+              <Text style={{ fontSize: 11, fontWeight: '800', color: surface.ink }}>Open Target</Text>
+            </TouchableOpacity>
+          )}
+        </View>
+      </View>
+    );
+  };
+
   return (
     <SafeAreaView edges={['top', 'left', 'right']} style={[styles.container, { backgroundColor: surface.canvas }]}>
       {/* ─── Soft-Brutalist Flush Control Deck ─── */}
@@ -372,7 +486,7 @@ export default function AdminDashboard() {
             </TouchableOpacity>
           </View>
 
-          {/* Band 2: Flush 2-Tab Switcher */}
+          {/* Band 2: Flush 3-Tab Switcher */}
           <View style={[styles.tabsBand, { borderTopColor: surface.borderStrong }]}>
             <TouchableOpacity
               activeOpacity={0.85}
@@ -392,13 +506,27 @@ export default function AdminDashboard() {
               activeOpacity={0.85}
               style={[
                 styles.tabCell,
+                { borderRightWidth: 1.5, borderRightColor: surface.borderStrong },
                 activeTab === 'bugs'
                   ? { backgroundColor: MatureTones.crimson.accent }
                   : { backgroundColor: surface.deckBlockRecessed },
               ]}
               onPress={() => { setActiveTab('bugs'); clearFilters(); }}>
               <Text style={[styles.tabText, { color: activeTab === 'bugs' ? MatureTones.crimson.text : surface.inkMuted }]}>
-                Bug Reports ({bugs.length})
+                Bugs ({bugs.length})
+              </Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              activeOpacity={0.85}
+              style={[
+                styles.tabCell,
+                activeTab === 'reports'
+                  ? { backgroundColor: MatureTones.umber.accent }
+                  : { backgroundColor: surface.deckBlockRecessed },
+              ]}
+              onPress={() => { setActiveTab('reports'); clearFilters(); }}>
+              <Text style={[styles.tabText, { color: activeTab === 'reports' ? MatureTones.umber.text : surface.inkMuted }]}>
+                Reports ({contentReports.length})
               </Text>
             </TouchableOpacity>
           </View>
@@ -486,7 +614,7 @@ export default function AdminDashboard() {
                   ]}>
                   <Text style={[styles.filterChipText, { color: statusFilter === 'All' ? MatureTones.mineral.text : surface.inkMuted }]}>All</Text>
                 </TouchableOpacity>
-                {(activeTab === 'feedback' ? FEEDBACK_STATUSES : BUG_STATUSES).map((status) => {
+                {(activeTab === 'feedback' ? FEEDBACK_STATUSES : activeTab === 'bugs' ? BUG_STATUSES : CONTENT_REPORT_STATUSES).map((status) => {
                   const label = status.charAt(0).toUpperCase() + status.slice(1);
                   const isActive = statusFilter === label;
                   const tone = getStatusTone(status);
@@ -551,7 +679,13 @@ export default function AdminDashboard() {
       ) : (
         <FlatList
           data={filteredData}
-          renderItem={activeTab === 'feedback' ? renderFeedbackItem : renderBugItem}
+          renderItem={
+            activeTab === 'feedback'
+              ? renderFeedbackItem
+              : activeTab === 'bugs'
+                ? renderBugItem
+                : renderContentReportItem
+          }
           keyExtractor={(item) => item._id}
           contentContainerStyle={styles.listContent}
           refreshControl={
@@ -567,7 +701,7 @@ export default function AdminDashboard() {
               <Text style={[styles.emptyText, { color: surface.inkMuted }]}>
                 {statusFilter !== 'All' || categoryFilter !== 'All' || !!searchQuery
                   ? 'No matches found for active filters.'
-                  : `No ${activeTab === 'feedback' ? 'feedback' : 'bug reports'} found.`}
+                  : `No ${activeTab === 'feedback' ? 'feedback' : activeTab === 'bugs' ? 'bug reports' : 'content reports'} found.`}
               </Text>
               {!!searchQuery && (
                 <TouchableOpacity onPress={clearFilters} style={styles.clearSearchBtn}>
@@ -601,7 +735,7 @@ export default function AdminDashboard() {
             <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.modalBody}>
               <Text style={[styles.label, { color: surface.inkMuted }]}>STATUS</Text>
               <View style={styles.statusOptions}>
-                {(activeTab === 'feedback' ? FEEDBACK_STATUSES : BUG_STATUSES).map((status) => {
+                {(activeTab === 'feedback' ? FEEDBACK_STATUSES : activeTab === 'bugs' ? BUG_STATUSES : CONTENT_REPORT_STATUSES).map((status) => {
                   const tone = getStatusTone(status);
                   const active = newStatus === status;
                   return (

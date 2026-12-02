@@ -672,6 +672,30 @@ class ApiService {
         return this.request<any>(`/support/bug-reports/${id}`, { method: 'DELETE' });
     }
 
+    // Content Reports (Media, Reviews, Replies, Users)
+    async submitContentReport(data: {
+        targetType: 'story' | 'review' | 'reply' | 'user';
+        targetId: string;
+        parentId?: string;
+        targetLabel?: string;
+        reason: string;
+        details?: string;
+    }) {
+        return this.request<{ message: string; report: any }>('/reports', { method: 'POST', body: data });
+    }
+
+    async getAdminContentReports(params?: { status?: string; targetType?: string }) {
+        return this.request<any[]>('/reports/admin', { params });
+    }
+
+    async updateAdminContentReport(id: string, status: 'pending' | 'reviewed' | 'resolved' | 'dismissed') {
+        return this.request<any>(`/reports/admin/${id}`, { method: 'PUT', body: { status } });
+    }
+
+    async deleteAdminContentReport(id: string) {
+        return this.request<{ message: string }>(`/reports/admin/${id}`, { method: 'DELETE' });
+    }
+
     // AniList API
     async getAniListMedia(params?: { search?: string; page?: string; perPage?: string; type?: string; format?: string; contentRating?: string; genres?: string }) {
         return this.request<{ results: any[]; pageInfo: any }>('/anilist/search', { params });
