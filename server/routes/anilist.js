@@ -103,6 +103,14 @@ router.get('/search', auth, async (req, res) => {
                   }
                 }
               }
+              relations {
+                edges {
+                  relationType(version: 2)
+                  node {
+                    type
+                  }
+                }
+              }
             }
           }
         }
@@ -152,31 +160,47 @@ router.get('/search', auth, async (req, res) => {
     const mongoose = require('mongoose');
     const Story = mongoose.model('Story');
 
-    let results = data.data.Page.media.map(normalizeMedia);
+    const isSeriesFormat = String(format || '').toUpperCase() === 'SERIES';
+    const rawMedia = isSeriesFormat
+      ? data.data.Page.media.filter(
+          (m) => !m.relations?.edges?.some((e) => e.relationType === 'PREQUEL' && e.node?.type === 'ANIME')
+        )
+      : data.data.Page.media;
 
-    // Fusion logic: Find matches in our local DB by title (case-insensitive)
+    let results = rawMedia.map(normalizeMedia);
+
+    // Fusion logic: Match local DB by anilistId first, then title + type + year
+    const anilistIds = results.map(r => Number(r.id)).filter(Boolean);
     const titles = results.map(r => r.title);
     const localMatches = await Story.find({
-      title: { $in: titles }
+      $or: [
+        { anilistId: { $in: anilistIds } },
+        { title: { $in: titles } }
+      ]
     });
 
     const matchMap = {};
     const syncStatusMap = {};
 
-    localMatches.forEach(s => {
-      const key = s.title.toLowerCase();
+    results.forEach(result => {
+      const exactIdMatch = localMatches.find(
+        s => s.anilistId && Number(s.anilistId) === Number(result.id)
+      );
+      const fallbackMatch = !exactIdMatch
+        ? localMatches.find(s => {
+            if (s.anilistId) return false;
+            if (s.title.toLowerCase() !== result.title.toLowerCase()) return false;
+            const isLocalAnime = s.type === 'Anime' || s.type === 'Series' || s.type === 'Movie';
+            const isExtAnime = result.type === 'Anime';
+            if (isLocalAnime !== isExtAnime) return false;
+            if (s.year && result.year && Math.abs(Number(s.year) - Number(result.year)) > 1) return false;
+            return true;
+          })
+        : null;
 
-      // Find the specific result that matches this title AND type compatibility
-      const result = results.find(r => {
-        if (r.title.toLowerCase() !== key) return false;
-
-        const isLocalAnime = s.type === 'Anime';
-        const isExtAnime = r.type === 'Anime';
-        return isLocalAnime === isExtAnime;
-      });
-
-      if (result) {
-        matchMap[key] = s._id;
+      const s = exactIdMatch || fallbackMatch;
+      if (s) {
+        matchMap[result.id] = s._id;
 
         const extGenres = result.genres || [];
         const locGenres = s.genres || [];
@@ -187,14 +211,14 @@ router.get('/search', auth, async (req, res) => {
         const isAuthorDifferent = result.author && s.author && !s.author.includes(result.author);
         const isIdMissing = !s.anilistId;
 
-        syncStatusMap[key] = !hasNewGenres && !isDescLonger && !isTypeUpdated && !isChaptersBetter && !isAuthorDifferent && !isIdMissing;
+        syncStatusMap[result.id] = !hasNewGenres && !isDescLonger && !isTypeUpdated && !isChaptersBetter && !isAuthorDifferent && !isIdMissing;
       }
     });
 
     results = results.map(r => ({
       ...r,
-      chrollomarkId: matchMap[r.title.toLowerCase()] || null,
-      alreadyInSync: syncStatusMap[r.title.toLowerCase()] || false
+      chrollomarkId: matchMap[r.id] || null,
+      alreadyInSync: syncStatusMap[r.id] || false
     }));
 
     // Perform strict AND filtering for genres if requested

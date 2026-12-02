@@ -50,6 +50,15 @@ const normalizeTitleKey = (raw: string) =>
     .replace(/\s+/g, ' ')
     .trim();
 
+const stripSeasonSuffixKey = (raw: string) => {
+  const cleaned = String(raw || '')
+    .replace(/\s*\(TV\)\s*$/i, '')
+    .replace(/[\s:\-–]+(?:Season\s+\d+|\d+(?:st|nd|rd|th)\s+Season|Part\s+\d+|Cour\s+\d+|Final\s+Season(?:\s+Part\s+\d+)?)\s*$/i, '')
+    .replace(/\s+(?:II|III|IV|V|VI)\s*$/, '')
+    .trim();
+  return normalizeTitleKey(cleaned);
+};
+
 const mergeWithPriority = (
   primary: any[],
   secondary: any[],
@@ -57,32 +66,42 @@ const mergeWithPriority = (
   secondaryOrigin: ExternalOrigin
 ) => {
   const seen = new Map<string, number | null>();
+  const seenBase = new Map<string, number | null>();
   const merged: any[] = [];
 
   for (const item of primary) {
     const key = normalizeTitleKey(item.title);
+    const baseKey = stripSeasonSuffixKey(item.title);
     if (key) seen.set(key, item.year || null);
+    if (baseKey) seenBase.set(baseKey, item.year || null);
     if (Array.isArray(item.altTitles)) {
       for (const alt of item.altTitles) {
         const altKey = normalizeTitleKey(alt);
+        const altBase = stripSeasonSuffixKey(alt);
         if (altKey) seen.set(altKey, item.year || null);
+        if (altBase) seenBase.set(altBase, item.year || null);
       }
     }
     merged.push({ ...item, _origin: primaryOrigin });
   }
 
   for (const item of secondary) {
-    const keys = [normalizeTitleKey(item.title)];
-    if (Array.isArray(item.altTitles)) {
-      for (const alt of item.altTitles) keys.push(normalizeTitleKey(alt));
-    }
-    const isDup = keys.some((k) => {
-      if (!k || !seen.has(k)) return false;
-      const seenYear = seen.get(k);
-      if (seenYear && item.year) {
-        return Math.abs(Number(seenYear) - Number(item.year)) <= 1;
+    const titles = [item.title, ...(Array.isArray(item.altTitles) ? item.altTitles : [])].filter(Boolean);
+    const isDup = titles.some((t: string) => {
+      const k = normalizeTitleKey(t);
+      if (k && seen.has(k)) {
+        const seenYear = seen.get(k);
+        if (seenYear && item.year) {
+          return Math.abs(Number(seenYear) - Number(item.year)) <= 1;
+        }
+        return true;
       }
-      return true;
+      const bk = stripSeasonSuffixKey(t);
+      if (bk && bk !== k && seenBase.has(bk)) {
+        const baseYear = seenBase.get(bk);
+        return !baseYear || !item.year || Number(item.year) >= Number(baseYear);
+      }
+      return false;
     });
     if (!isDup) {
       merged.push({ ...item, _origin: secondaryOrigin });
@@ -177,12 +196,12 @@ export default function ExploreScreen() {
       .then((val) => {
         if (val !== '1') setExtTipDismissed(false);
       })
-      .catch(() => {});
+      .catch(() => { });
   }, []);
 
   const dismissExtTip = () => {
     setExtTipDismissed(true);
-    AsyncStorage.setItem('chrollomark_explore_ext_tip_seen', '1').catch(() => {});
+    AsyncStorage.setItem('chrollomark_explore_ext_tip_seen', '1').catch(() => { });
   };
 
   const activeSourceIcon =
@@ -698,11 +717,11 @@ export default function ExploreScreen() {
         sourceTab === 'local'
           ? 'local'
           : item._origin ||
-            (sourceTab === 'ext_books'
-              ? 'openlibrary'
-              : sourceTab === 'ext_manga'
-                ? 'anilist'
-                : 'tmdb');
+          (sourceTab === 'ext_books'
+            ? 'openlibrary'
+            : sourceTab === 'ext_manga'
+              ? 'anilist'
+              : 'tmdb');
 
       if (origin === 'openlibrary') {
         const result = await api.cloneOpenLibrary({
@@ -1570,491 +1589,491 @@ export default function ExploreScreen() {
 
         {/* STATES 1 & 2: Base & Minimalistic Deck (Upper bands animate smoothly on Web & Native) */}
         <Animated.View style={mainDeckStyle} pointerEvents={deckMode === 'micro' ? 'none' : 'auto'}>
-        <View
-          style={[
-            styles.brutalHeaderBox,
-            deckMode === 'minimal' && styles.brutalHeaderMinimal,
-            {
-              backgroundColor: surface.deckBlock,
-              borderColor: surface.borderStrong,
-              shadowColor: surface.cardSlab,
-            },
-          ]}>
-          <Animated.View style={upperDeckStyle} pointerEvents={deckMode === 'base' ? 'auto' : 'none'}>
-          {/* BAND 1: Title + Safe Browser Cell */}
-          <View style={styles.brutalTopBand}>
-            <View style={styles.brutalTitleBlock}>
-              <Text style={[styles.deckMainTitle, { color: surface.ink }]}>Explore</Text>
-              <Text style={[styles.deckSubLine, { color: surface.inkMuted }]}>
-                {totalCount.toLocaleString()} titles · {source.toUpperCase()}
-              </Text>
-            </View>
-
-            <TouchableOpacity
-              activeOpacity={0.85}
-              onPress={() => router.push('/navigator')}
-              style={[
-                styles.brutalBrowserCell,
-                {
-                  backgroundColor: MatureTones.mineral.base,
-                  borderLeftColor: surface.borderStrong,
-                },
-              ]}>
-              <IconSymbol name="shield.fill" size={17} color={MatureTones.mineral.highlight} />
-              <Text style={[styles.deckBrowserLabel, { color: MatureTones.mineral.text }]}>
-                BROWSER
-              </Text>
-            </TouchableOpacity>
-          </View>
-
-          {/* BAND 2: Primary Two-Tier Source Switcher (ChrolloMark First, External APIs Secondary) */}
-          <View style={[styles.brutalSourceBand, { borderTopColor: surface.borderStrong }]}>
-            <TouchableOpacity
-              activeOpacity={0.85}
-              onPress={() => selectSource('local')}
-              style={[
-                styles.brutalSourceCell,
-                { flex: 1.25, borderRightWidth: 1.5, borderRightColor: surface.borderStrong },
-                !isExternalMode
-                  ? {
-                    backgroundColor: SourceTones.local.highlight,
-                    borderBottomWidth: 3,
-                    borderBottomColor: SourceTones.local.base,
-                  }
-                  : {
-                    backgroundColor: surface.deckBlockRecessed,
-                  },
-              ]}>
-              <IconSymbol
-                name="books.vertical.fill"
-                size={13}
-                color={!isExternalMode ? '#fff5ff' : surface.inkMuted}
-              />
-              <Text
-                style={[
-                  styles.sourceMosaicText,
-                  { color: !isExternalMode ? '#fff5ff' : surface.inkMuted },
-                ]}>
-                CHROLLOMARK
-              </Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              activeOpacity={0.85}
-              onPress={() => selectSource(isExternalMode ? source : lastExternalSource)}
-              style={[
-                styles.brutalSourceCell,
-                { flex: 1 },
-                isExternalMode
-                  ? {
-                    backgroundColor: activeSourceTone.highlight,
-                    borderBottomWidth: 3,
-                    borderBottomColor: activeSourceTone.base,
-                  }
-                  : {
-                    backgroundColor: surface.deckBlockRecessed,
-                  },
-              ]}>
-              <IconSymbol
-                name="globe"
-                size={13}
-                color={isExternalMode ? '#fff5ff' : surface.inkMuted}
-              />
-              <Text
-                style={[
-                  styles.sourceMosaicText,
-                  { color: isExternalMode ? '#fff5ff' : surface.inkMuted },
-                ]}>
-                EXTERNAL APIS
-              </Text>
-            </TouchableOpacity>
-          </View>
-
-          {/* BAND 2.2: Unified Format Selector (only when in External Search mode) */}
-          {isExternalMode && (
-            <View style={[styles.brutalSourceBand, { borderTopColor: surface.borderStrong }]}>
-              {(
-                [
-                  { key: 'ext_manga' as const, label: 'MANGA', icon: 'book.fill' as const },
-                  { key: 'ext_movies' as const, label: 'MOVIES', icon: 'play.circle.fill' as const },
-                  { key: 'ext_series' as const, label: 'SERIES', icon: 'desktopcomputer' as const },
-                  { key: 'ext_books' as const, label: 'BOOKS', icon: 'books.vertical.fill' as const },
-                ] as const
-              ).map(({ key, label, icon }, idx) => {
-                const isActive = source === key;
-                const sTone = SourceTones[key];
-                return (
-                  <TouchableOpacity
-                    key={key}
-                    activeOpacity={0.85}
-                    onPress={() => selectSource(key)}
-                    style={[
-                      styles.brutalSubModeCell,
-                      idx < 3 && { borderRightWidth: 1.5, borderRightColor: surface.borderStrong },
-                      isActive
-                        ? {
-                          backgroundColor: sTone.accent,
-                          borderBottomWidth: 2.5,
-                          borderBottomColor: sTone.highlight,
-                        }
-                        : {
-                          backgroundColor: surface.deckBlockRecessed,
-                        },
-                    ]}>
-                    <IconSymbol
-                      name={icon}
-                      size={12}
-                      color={isActive ? sTone.text : surface.inkMuted}
-                    />
-                    <Text
-                      style={[
-                        styles.subModeText,
-                        { color: isActive ? sTone.text : surface.inkMuted },
-                      ]}>
-                      {label}
-                    </Text>
-                  </TouchableOpacity>
-                );
-              })}
-            </View>
-          )}
-
-          {/* Dismissible 1-line External Search Callout */}
-          {isExternalMode && !extTipDismissed && (
-            <View
-              style={[
-                styles.extTipBand,
-                {
-                  backgroundColor: surface.blockElevated,
-                  borderTopColor: surface.borderStrong,
-                },
-              ]}>
-              <IconSymbol name="info.circle.fill" size={14} color={activeSourceTone.highlight} />
-              <Text style={[styles.extTipText, { color: surface.inkMuted }]} numberOfLines={2}>
-                External Search — Import Manga/Manhwa, Movies, Series (incl. Anime), or Books directly into Chrollomark.
-              </Text>
-              <TouchableOpacity
-                onPress={dismissExtTip}
-                activeOpacity={0.8}
-                style={[styles.extTipBtn, { borderColor: surface.borderStrong }]}>
-                <Text style={[styles.extTipBtnText, { color: surface.ink }]}>Got it</Text>
-              </TouchableOpacity>
-            </View>
-          )}
-          </Animated.View>
-
-          {/* BAND 3: Flush Search Input + Filter Matrix Trigger (shown in Base and Minimalistic) */}
           <View
             style={[
-              styles.brutalSearchBand,
-              deckMode === 'base'
-                ? { borderTopWidth: 1.5, borderTopColor: surface.borderStrong }
-                : { borderTopWidth: 0 },
+              styles.brutalHeaderBox,
+              deckMode === 'minimal' && styles.brutalHeaderMinimal,
+              {
+                backgroundColor: surface.deckBlock,
+                borderColor: surface.borderStrong,
+                shadowColor: surface.cardSlab,
+              },
             ]}>
-            {deckMode === 'minimal' && (
-              <TouchableOpacity
-                activeOpacity={0.85}
-                onPress={() => transitionDeckMode('base')}
-                style={[
-                  styles.minimalSourceCell,
-                  {
-                    backgroundColor: activeSourceTone.accent,
-                    borderRightColor: surface.borderStrong,
-                    borderBottomWidth: 2.5,
-                    borderBottomColor: activeSourceTone.highlight,
-                  },
-                ]}>
-                <IconSymbol name={activeSourceIcon} size={12} color={activeSourceTone.highlight} />
-                <Text style={[styles.minimalSourceText, { color: activeSourceTone.text }]}>
-                  {source === 'local'
-                    ? 'CHROLLO'
-                    : source === 'ext_manga'
-                      ? 'MANGA'
-                      : source === 'ext_movies'
-                        ? 'MOVIES'
-                        : source === 'ext_series'
-                          ? 'SERIES'
-                          : 'BOOKS'}
-                </Text>
-                <IconSymbol name="chevron.down" size={11} color={activeSourceTone.text} />
-              </TouchableOpacity>
-            )}
+            <Animated.View style={upperDeckStyle} pointerEvents={deckMode === 'base' ? 'auto' : 'none'}>
+              {/* BAND 1: Title + Safe Browser Cell */}
+              <View style={styles.brutalTopBand}>
+                <View style={styles.brutalTitleBlock}>
+                  <Text style={[styles.deckMainTitle, { color: surface.ink }]}>Explore</Text>
+                  <Text style={[styles.deckSubLine, { color: surface.inkMuted }]}>
+                    {totalCount.toLocaleString()} titles · {source.toUpperCase()}
+                  </Text>
+                </View>
+
+                <TouchableOpacity
+                  activeOpacity={0.85}
+                  onPress={() => router.push('/navigator')}
+                  style={[
+                    styles.brutalBrowserCell,
+                    {
+                      backgroundColor: MatureTones.mineral.base,
+                      borderLeftColor: surface.borderStrong,
+                    },
+                  ]}>
+                  <IconSymbol name="shield.fill" size={17} color={MatureTones.mineral.highlight} />
+                  <Text style={[styles.deckBrowserLabel, { color: MatureTones.mineral.text }]}>
+                    BROWSER
+                  </Text>
+                </TouchableOpacity>
+              </View>
+
+              {/* BAND 2: Primary Two-Tier Source Switcher (ChrolloMark First, External APIs Secondary) */}
+              <View style={[styles.brutalSourceBand, { borderTopColor: surface.borderStrong }]}>
+                <TouchableOpacity
+                  activeOpacity={0.85}
+                  onPress={() => selectSource('local')}
+                  style={[
+                    styles.brutalSourceCell,
+                    { flex: 1.25, borderRightWidth: 1.5, borderRightColor: surface.borderStrong },
+                    !isExternalMode
+                      ? {
+                        backgroundColor: SourceTones.local.highlight,
+                        borderBottomWidth: 3,
+                        borderBottomColor: SourceTones.local.base,
+                      }
+                      : {
+                        backgroundColor: surface.deckBlockRecessed,
+                      },
+                  ]}>
+                  <IconSymbol
+                    name="books.vertical.fill"
+                    size={13}
+                    color={!isExternalMode ? '#fff5ff' : surface.inkMuted}
+                  />
+                  <Text
+                    style={[
+                      styles.sourceMosaicText,
+                      { color: !isExternalMode ? '#fff5ff' : surface.inkMuted },
+                    ]}>
+                    CHROLLOMARK
+                  </Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  activeOpacity={0.85}
+                  onPress={() => selectSource(isExternalMode ? source : lastExternalSource)}
+                  style={[
+                    styles.brutalSourceCell,
+                    { flex: 1 },
+                    isExternalMode
+                      ? {
+                        backgroundColor: activeSourceTone.highlight,
+                        borderBottomWidth: 3,
+                        borderBottomColor: activeSourceTone.base,
+                      }
+                      : {
+                        backgroundColor: surface.deckBlockRecessed,
+                      },
+                  ]}>
+                  <IconSymbol
+                    name="globe"
+                    size={13}
+                    color={isExternalMode ? '#fff5ff' : surface.inkMuted}
+                  />
+                  <Text
+                    style={[
+                      styles.sourceMosaicText,
+                      { color: isExternalMode ? '#fff5ff' : surface.inkMuted },
+                    ]}>
+                    EXTERNAL APIS
+                  </Text>
+                </TouchableOpacity>
+              </View>
+
+              {/* BAND 2.2: Unified Format Selector (only when in External Search mode) */}
+              {isExternalMode && (
+                <View style={[styles.brutalSourceBand, { borderTopColor: surface.borderStrong }]}>
+                  {(
+                    [
+                      { key: 'ext_manga' as const, label: 'MANGA', icon: 'book.fill' as const },
+                      { key: 'ext_movies' as const, label: 'MOVIES', icon: 'play.circle.fill' as const },
+                      { key: 'ext_series' as const, label: 'SERIES', icon: 'desktopcomputer' as const },
+                      { key: 'ext_books' as const, label: 'BOOKS', icon: 'books.vertical.fill' as const },
+                    ] as const
+                  ).map(({ key, label, icon }, idx) => {
+                    const isActive = source === key;
+                    const sTone = SourceTones[key];
+                    return (
+                      <TouchableOpacity
+                        key={key}
+                        activeOpacity={0.85}
+                        onPress={() => selectSource(key)}
+                        style={[
+                          styles.brutalSubModeCell,
+                          idx < 3 && { borderRightWidth: 1.5, borderRightColor: surface.borderStrong },
+                          isActive
+                            ? {
+                              backgroundColor: sTone.accent,
+                              borderBottomWidth: 2.5,
+                              borderBottomColor: sTone.highlight,
+                            }
+                            : {
+                              backgroundColor: surface.deckBlockRecessed,
+                            },
+                        ]}>
+                        <IconSymbol
+                          name={icon}
+                          size={12}
+                          color={isActive ? sTone.text : surface.inkMuted}
+                        />
+                        <Text
+                          style={[
+                            styles.subModeText,
+                            { color: isActive ? sTone.text : surface.inkMuted },
+                          ]}>
+                          {label}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+              )}
+
+              {/* Dismissible 1-line External Search Callout */}
+              {isExternalMode && !extTipDismissed && (
+                <View
+                  style={[
+                    styles.extTipBand,
+                    {
+                      backgroundColor: surface.blockElevated,
+                      borderTopColor: surface.borderStrong,
+                    },
+                  ]}>
+                  <IconSymbol name="info.circle.fill" size={14} color={activeSourceTone.highlight} />
+                  <Text style={[styles.extTipText, { color: surface.inkMuted }]} numberOfLines={2}>
+                    External Search — Import Manga/Manhwa, Movies, Series (incl. Anime), or Books directly into Chrollomark.
+                  </Text>
+                  <TouchableOpacity
+                    onPress={dismissExtTip}
+                    activeOpacity={0.8}
+                    style={[styles.extTipBtn, { borderColor: surface.borderStrong }]}>
+                    <Text style={[styles.extTipBtnText, { color: surface.ink }]}>Got it</Text>
+                  </TouchableOpacity>
+                </View>
+              )}
+            </Animated.View>
+
+            {/* BAND 3: Flush Search Input + Filter Matrix Trigger (shown in Base and Minimalistic) */}
             <View
               style={[
-                styles.brutalSearchCell,
-                { backgroundColor: surface.deckBlockRecessed },
+                styles.brutalSearchBand,
+                deckMode === 'base'
+                  ? { borderTopWidth: 1.5, borderTopColor: surface.borderStrong }
+                  : { borderTopWidth: 0 },
               ]}>
-              <IconSymbol name="magnifyingglass" size={16} color={surface.inkMuted} />
-              <TextInput
-                style={[styles.deckSearchInput, { color: surface.ink }]}
-                placeholder={
-                  source === 'ext_books'
-                    ? 'Search Books (title, author, ISBN)...'
-                    : source === 'ext_manga'
-                      ? 'Search Manga, Manhwa & Webtoons...'
-                      : source === 'ext_movies'
-                        ? 'Search Movies & Anime Films...'
-                        : source === 'ext_series'
-                          ? 'Search TV & Anime Series...'
-                          : 'Search Chrollomark library...'
-                }
-                placeholderTextColor={surface.inkMuted}
-                value={search}
-                onChangeText={handleSearchChange}
-                onSubmitEditing={doSearch}
-                returnKeyType="search"
-              />
-              {search.length > 0 && (
+              {deckMode === 'minimal' && (
                 <TouchableOpacity
-                  hitSlop={8}
-                  onPress={() => {
-                    handleSearchChange('');
-                    doSearch();
-                  }}>
-                  <IconSymbol name="xmark.circle.fill" size={16} color={surface.inkMuted} />
+                  activeOpacity={0.85}
+                  onPress={() => transitionDeckMode('base')}
+                  style={[
+                    styles.minimalSourceCell,
+                    {
+                      backgroundColor: activeSourceTone.accent,
+                      borderRightColor: surface.borderStrong,
+                      borderBottomWidth: 2.5,
+                      borderBottomColor: activeSourceTone.highlight,
+                    },
+                  ]}>
+                  <IconSymbol name={activeSourceIcon} size={12} color={activeSourceTone.highlight} />
+                  <Text style={[styles.minimalSourceText, { color: activeSourceTone.text }]}>
+                    {source === 'local'
+                      ? 'CHROLLO'
+                      : source === 'ext_manga'
+                        ? 'MANGA'
+                        : source === 'ext_movies'
+                          ? 'MOVIES'
+                          : source === 'ext_series'
+                            ? 'SERIES'
+                            : 'BOOKS'}
+                  </Text>
+                  <IconSymbol name="chevron.down" size={11} color={activeSourceTone.text} />
                 </TouchableOpacity>
               )}
-            </View>
-
-            <TouchableOpacity
-              activeOpacity={0.85}
-              onPress={() => setShowFilters(!showFilters)}
-              style={[
-                styles.brutalFilterCell,
-                { borderLeftColor: surface.borderStrong },
-                showFilters || activeFilterCount > 0
-                  ? {
-                    backgroundColor: MatureTones.mineral.accent,
-                    borderBottomWidth: 3,
-                    borderBottomColor: MatureTones.mineral.base,
-                  }
-                  : {
-                    backgroundColor: surface.deckBlock,
-                  },
-              ]}>
-              <IconSymbol
-                name="line.3.horizontal.decrease"
-                size={15}
-                color={showFilters || activeFilterCount > 0 ? MatureTones.mineral.text : surface.ink}
-              />
-              <Text
+              <View
                 style={[
-                  styles.deckFilterText,
-                  { color: showFilters || activeFilterCount > 0 ? MatureTones.mineral.text : surface.ink },
+                  styles.brutalSearchCell,
+                  { backgroundColor: surface.deckBlockRecessed },
                 ]}>
-                {activeFilterCount > 0 ? `FILTERS (${activeFilterCount})` : 'FILTERS'}
-              </Text>
-            </TouchableOpacity>
+                <IconSymbol name="magnifyingglass" size={16} color={surface.inkMuted} />
+                <TextInput
+                  style={[styles.deckSearchInput, { color: surface.ink }]}
+                  placeholder={
+                    source === 'ext_books'
+                      ? 'Search Books (title, author, ISBN)...'
+                      : source === 'ext_manga'
+                        ? 'Search Manga, Manhwa & Webtoons...'
+                        : source === 'ext_movies'
+                          ? 'Search Movies & Anime Films...'
+                          : source === 'ext_series'
+                            ? 'Search TV & Anime Series...'
+                            : 'Search Chrollomark library...'
+                  }
+                  placeholderTextColor={surface.inkMuted}
+                  value={search}
+                  onChangeText={handleSearchChange}
+                  onSubmitEditing={doSearch}
+                  returnKeyType="search"
+                />
+                {search.length > 0 && (
+                  <TouchableOpacity
+                    hitSlop={8}
+                    onPress={() => {
+                      handleSearchChange('');
+                      doSearch();
+                    }}>
+                    <IconSymbol name="xmark.circle.fill" size={16} color={surface.inkMuted} />
+                  </TouchableOpacity>
+                )}
+              </View>
+
+              <TouchableOpacity
+                activeOpacity={0.85}
+                onPress={() => setShowFilters(!showFilters)}
+                style={[
+                  styles.brutalFilterCell,
+                  { borderLeftColor: surface.borderStrong },
+                  showFilters || activeFilterCount > 0
+                    ? {
+                      backgroundColor: MatureTones.mineral.accent,
+                      borderBottomWidth: 3,
+                      borderBottomColor: MatureTones.mineral.base,
+                    }
+                    : {
+                      backgroundColor: surface.deckBlock,
+                    },
+                ]}>
+                <IconSymbol
+                  name="line.3.horizontal.decrease"
+                  size={15}
+                  color={showFilters || activeFilterCount > 0 ? MatureTones.mineral.text : surface.ink}
+                />
+                <Text
+                  style={[
+                    styles.deckFilterText,
+                    { color: showFilters || activeFilterCount > 0 ? MatureTones.mineral.text : surface.ink },
+                  ]}>
+                  {activeFilterCount > 0 ? `FILTERS (${activeFilterCount})` : 'FILTERS'}
+                </Text>
+              </TouchableOpacity>
+            </View>
           </View>
-        </View>
         </Animated.View>
       </View>
 
       {/* ──── RESULTS SECTION & UNIFIED FILTER DRAWER ──── */}
       {(deckMode !== 'micro' || showFilters) && (
-      <View style={styles.resultsTopWrapper}>
-        <View style={styles.resultsSectionBar}>
-          <View style={styles.resultsLeftCluster}>
-            <Text style={[styles.resultsSectionLabel, { color: surface.inkMuted }]}>
-              RESULTS
-            </Text>
-            <Text style={[styles.resultsSectionRight, { color: surface.inkDim }]}>
-              {totalCount.toLocaleString()} TITLES
-            </Text>
-          </View>
-
-          <View style={[styles.viewModeGroup, { backgroundColor: surface.deckSurface, borderColor: surface.borderStrong }]}>
-            {(
-              [
-                { key: 'mosaic' as const, icon: 'rectangle.grid.1x2.fill' },
-                { key: 'grid' as const, icon: 'square.grid.2x2.fill' },
-                { key: 'compact' as const, icon: 'square.grid.3x3.fill' },
-                { key: 'slim' as const, icon: 'line.3.horizontal' },
-              ] as const
-            ).map(({ key, icon }, idx) => {
-              const active = viewMode === key;
-              return (
-                <TouchableOpacity
-                  key={key}
-                  activeOpacity={0.85}
-                  onPress={() => setViewMode(key)}
-                  style={[
-                    styles.viewModeCell,
-                    idx < 3 && { borderRightWidth: 1.5, borderRightColor: surface.borderStrong },
-                    active && { backgroundColor: activeSourceTone.highlight },
-                  ]}>
-                  <IconSymbol
-                    name={icon as any}
-                    size={13}
-                    color={active ? '#fff5ff' : surface.inkMuted}
-                  />
-                </TouchableOpacity>
-              );
-            })}
-          </View>
-        </View>
-
-        {showFilters && (
-          <View
-            style={[
-              styles.brutalFilterBox,
-              {
-                backgroundColor: surface.block,
-                borderColor: surface.borderStrong,
-                shadowColor: surface.cardSlab,
-              },
-            ]}>
-            <View style={[styles.filterDrawerHeader, { borderBottomColor: surface.borderStrong }]}>
-              <Text style={[styles.filterDrawerTitle, { color: surface.ink }]}>
-                Sort & Filters
+        <View style={styles.resultsTopWrapper}>
+          <View style={styles.resultsSectionBar}>
+            <View style={styles.resultsLeftCluster}>
+              <Text style={[styles.resultsSectionLabel, { color: surface.inkMuted }]}>
+                RESULTS
               </Text>
-              {activeFilterCount > 0 && (
-                <TouchableOpacity onPress={resetFilters} hitSlop={6}>
-                  <Text style={[styles.resetTextBtn, { color: MatureTones.crimson.highlight }]}>
-                    Reset all
-                  </Text>
-                </TouchableOpacity>
-              )}
+              <Text style={[styles.resultsSectionRight, { color: surface.inkDim }]}>
+                {totalCount.toLocaleString()} TITLES
+              </Text>
             </View>
 
-            <ScrollView style={styles.filterMatrixScroll} showsVerticalScrollIndicator={false}>
-              {/* Sort Order */}
-              <View style={[styles.filterSection, { borderBottomColor: surface.border }]}>
-                <Text style={[styles.filterBlockLabel, { color: surface.inkMuted }]}>SORT ORDER</Text>
-                <View style={styles.filterPillRow}>
-                  {ORDER_OPTIONS.map((opt) => {
-                    const active = order === opt.value;
-                    return (
-                      <TouchableOpacity
-                        key={opt.value}
-                        onPress={() => setOrder(opt.value)}
-                        style={[
-                          styles.filterFlatPill,
-                          active
-                            ? { backgroundColor: activeSourceTone.accent, borderColor: activeSourceTone.highlight }
-                            : { backgroundColor: surface.blockRecessed, borderColor: surface.border },
-                        ]}>
-                        <IconSymbol
-                          name={opt.icon}
-                          size={12}
-                          color={active ? activeSourceTone.text : surface.inkMuted}
-                        />
-                        <Text
-                          style={[
-                            styles.filterFlatPillText,
-                            { color: active ? activeSourceTone.text : surface.ink },
-                          ]}>
-                          {opt.label}
-                        </Text>
-                      </TouchableOpacity>
-                    );
-                  })}
-                </View>
-              </View>
-
-              {/* Release Status */}
-              <View style={[styles.filterSection, { borderBottomColor: surface.border }]}>
-                <Text style={[styles.filterBlockLabel, { color: surface.inkMuted }]}>RELEASE STATUS</Text>
-                <View style={styles.filterPillRow}>
-                  {STATUS_OPTIONS.map((opt) => {
-                    const active = statusFilter === opt.value;
-                    return (
-                      <TouchableOpacity
-                        key={opt.label}
-                        onPress={() => setStatusFilter(opt.value)}
-                        style={[
-                          styles.filterFlatPill,
-                          active
-                            ? { backgroundColor: opt.tone.accent, borderColor: opt.tone.highlight }
-                            : { backgroundColor: surface.blockRecessed, borderColor: surface.border },
-                        ]}>
-                        <View style={[styles.microSquareDot, { backgroundColor: opt.tone.highlight }]} />
-                        <Text
-                          style={[
-                            styles.filterFlatPillText,
-                            { color: active ? opt.tone.text : surface.ink },
-                          ]}>
-                          {opt.label}
-                        </Text>
-                      </TouchableOpacity>
-                    );
-                  })}
-                </View>
-              </View>
-
-              {/* Content Rating */}
-              <View style={[styles.filterSection, { borderBottomColor: surface.border }]}>
-                <Text style={[styles.filterBlockLabel, { color: surface.inkMuted }]}>CONTENT RATING</Text>
-                <View style={styles.filterPillRow}>
-                  {CONTENT_RATINGS.map((opt) => {
-                    const active = contentRating.includes(opt.value);
-                    return (
-                      <TouchableOpacity
-                        key={opt.value}
-                        onPress={() => {
-                          const arr = contentRating.split(',').filter(Boolean);
-                          setContentRating(
-                            active
-                              ? arr.filter((r) => r !== opt.value).join(',') || 'safe'
-                              : [...arr, opt.value].join(',')
-                          );
-                        }}
-                        style={[
-                          styles.filterFlatPill,
-                          active
-                            ? { backgroundColor: opt.tone.accent, borderColor: opt.tone.highlight }
-                            : { backgroundColor: surface.blockRecessed, borderColor: surface.border },
-                        ]}>
-                        <View style={[styles.microSquareDot, { backgroundColor: opt.tone.highlight }]} />
-                        <Text
-                          style={[
-                            styles.filterFlatPillText,
-                            { color: active ? opt.tone.text : surface.ink },
-                          ]}>
-                          {opt.label}
-                        </Text>
-                      </TouchableOpacity>
-                    );
-                  })}
-                </View>
-              </View>
-
-              {/* Genres */}
-              <View style={styles.filterSectionLast}>
-                <Text style={[styles.filterBlockLabel, { color: surface.inkMuted }]}>GENRES</Text>
-                <View style={styles.filterPillRow}>
-                  {COMMON_GENRES.map((genre) => {
-                    const active = selectedGenres.includes(genre);
-                    return (
-                      <TouchableOpacity
-                        key={genre}
-                        onPress={() =>
-                          setSelectedGenres((prev) =>
-                            active ? prev.filter((g) => g !== genre) : [...prev, genre]
-                          )
-                        }
-                        style={[
-                          styles.filterFlatPill,
-                          active
-                            ? { backgroundColor: activeSourceTone.accent, borderColor: activeSourceTone.highlight }
-                            : { backgroundColor: surface.blockRecessed, borderColor: surface.border },
-                        ]}>
-                        <Text
-                          style={[
-                            styles.filterFlatPillText,
-                            { color: active ? activeSourceTone.text : surface.inkMuted },
-                          ]}>
-                          {genre}
-                        </Text>
-                      </TouchableOpacity>
-                    );
-                  })}
-                </View>
-              </View>
-            </ScrollView>
+            <View style={[styles.viewModeGroup, { backgroundColor: surface.deckSurface, borderColor: surface.borderStrong }]}>
+              {(
+                [
+                  { key: 'mosaic' as const, icon: 'rectangle.grid.1x2.fill' },
+                  { key: 'grid' as const, icon: 'square.grid.2x2.fill' },
+                  { key: 'compact' as const, icon: 'square.grid.3x3.fill' },
+                  { key: 'slim' as const, icon: 'line.3.horizontal' },
+                ] as const
+              ).map(({ key, icon }, idx) => {
+                const active = viewMode === key;
+                return (
+                  <TouchableOpacity
+                    key={key}
+                    activeOpacity={0.85}
+                    onPress={() => setViewMode(key)}
+                    style={[
+                      styles.viewModeCell,
+                      idx < 3 && { borderRightWidth: 1.5, borderRightColor: surface.borderStrong },
+                      active && { backgroundColor: activeSourceTone.highlight },
+                    ]}>
+                    <IconSymbol
+                      name={icon as any}
+                      size={13}
+                      color={active ? '#fff5ff' : surface.inkMuted}
+                    />
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
           </View>
-        )}
-      </View>
+
+          {showFilters && (
+            <View
+              style={[
+                styles.brutalFilterBox,
+                {
+                  backgroundColor: surface.block,
+                  borderColor: surface.borderStrong,
+                  shadowColor: surface.cardSlab,
+                },
+              ]}>
+              <View style={[styles.filterDrawerHeader, { borderBottomColor: surface.borderStrong }]}>
+                <Text style={[styles.filterDrawerTitle, { color: surface.ink }]}>
+                  Sort & Filters
+                </Text>
+                {activeFilterCount > 0 && (
+                  <TouchableOpacity onPress={resetFilters} hitSlop={6}>
+                    <Text style={[styles.resetTextBtn, { color: MatureTones.crimson.highlight }]}>
+                      Reset all
+                    </Text>
+                  </TouchableOpacity>
+                )}
+              </View>
+
+              <ScrollView style={styles.filterMatrixScroll} showsVerticalScrollIndicator={false}>
+                {/* Sort Order */}
+                <View style={[styles.filterSection, { borderBottomColor: surface.border }]}>
+                  <Text style={[styles.filterBlockLabel, { color: surface.inkMuted }]}>SORT ORDER</Text>
+                  <View style={styles.filterPillRow}>
+                    {ORDER_OPTIONS.map((opt) => {
+                      const active = order === opt.value;
+                      return (
+                        <TouchableOpacity
+                          key={opt.value}
+                          onPress={() => setOrder(opt.value)}
+                          style={[
+                            styles.filterFlatPill,
+                            active
+                              ? { backgroundColor: activeSourceTone.accent, borderColor: activeSourceTone.highlight }
+                              : { backgroundColor: surface.blockRecessed, borderColor: surface.border },
+                          ]}>
+                          <IconSymbol
+                            name={opt.icon}
+                            size={12}
+                            color={active ? activeSourceTone.text : surface.inkMuted}
+                          />
+                          <Text
+                            style={[
+                              styles.filterFlatPillText,
+                              { color: active ? activeSourceTone.text : surface.ink },
+                            ]}>
+                            {opt.label}
+                          </Text>
+                        </TouchableOpacity>
+                      );
+                    })}
+                  </View>
+                </View>
+
+                {/* Release Status */}
+                <View style={[styles.filterSection, { borderBottomColor: surface.border }]}>
+                  <Text style={[styles.filterBlockLabel, { color: surface.inkMuted }]}>RELEASE STATUS</Text>
+                  <View style={styles.filterPillRow}>
+                    {STATUS_OPTIONS.map((opt) => {
+                      const active = statusFilter === opt.value;
+                      return (
+                        <TouchableOpacity
+                          key={opt.label}
+                          onPress={() => setStatusFilter(opt.value)}
+                          style={[
+                            styles.filterFlatPill,
+                            active
+                              ? { backgroundColor: opt.tone.accent, borderColor: opt.tone.highlight }
+                              : { backgroundColor: surface.blockRecessed, borderColor: surface.border },
+                          ]}>
+                          <View style={[styles.microSquareDot, { backgroundColor: opt.tone.highlight }]} />
+                          <Text
+                            style={[
+                              styles.filterFlatPillText,
+                              { color: active ? opt.tone.text : surface.ink },
+                            ]}>
+                            {opt.label}
+                          </Text>
+                        </TouchableOpacity>
+                      );
+                    })}
+                  </View>
+                </View>
+
+                {/* Content Rating */}
+                <View style={[styles.filterSection, { borderBottomColor: surface.border }]}>
+                  <Text style={[styles.filterBlockLabel, { color: surface.inkMuted }]}>CONTENT RATING</Text>
+                  <View style={styles.filterPillRow}>
+                    {CONTENT_RATINGS.map((opt) => {
+                      const active = contentRating.includes(opt.value);
+                      return (
+                        <TouchableOpacity
+                          key={opt.value}
+                          onPress={() => {
+                            const arr = contentRating.split(',').filter(Boolean);
+                            setContentRating(
+                              active
+                                ? arr.filter((r) => r !== opt.value).join(',') || 'safe'
+                                : [...arr, opt.value].join(',')
+                            );
+                          }}
+                          style={[
+                            styles.filterFlatPill,
+                            active
+                              ? { backgroundColor: opt.tone.accent, borderColor: opt.tone.highlight }
+                              : { backgroundColor: surface.blockRecessed, borderColor: surface.border },
+                          ]}>
+                          <View style={[styles.microSquareDot, { backgroundColor: opt.tone.highlight }]} />
+                          <Text
+                            style={[
+                              styles.filterFlatPillText,
+                              { color: active ? opt.tone.text : surface.ink },
+                            ]}>
+                            {opt.label}
+                          </Text>
+                        </TouchableOpacity>
+                      );
+                    })}
+                  </View>
+                </View>
+
+                {/* Genres */}
+                <View style={styles.filterSectionLast}>
+                  <Text style={[styles.filterBlockLabel, { color: surface.inkMuted }]}>GENRES</Text>
+                  <View style={styles.filterPillRow}>
+                    {COMMON_GENRES.map((genre) => {
+                      const active = selectedGenres.includes(genre);
+                      return (
+                        <TouchableOpacity
+                          key={genre}
+                          onPress={() =>
+                            setSelectedGenres((prev) =>
+                              active ? prev.filter((g) => g !== genre) : [...prev, genre]
+                            )
+                          }
+                          style={[
+                            styles.filterFlatPill,
+                            active
+                              ? { backgroundColor: activeSourceTone.accent, borderColor: activeSourceTone.highlight }
+                              : { backgroundColor: surface.blockRecessed, borderColor: surface.border },
+                          ]}>
+                          <Text
+                            style={[
+                              styles.filterFlatPillText,
+                              { color: active ? activeSourceTone.text : surface.inkMuted },
+                            ]}>
+                            {genre}
+                          </Text>
+                        </TouchableOpacity>
+                      );
+                    })}
+                  </View>
+                </View>
+              </ScrollView>
+            </View>
+          )}
+        </View>
       )}
 
       {/* ──── BENTO-MOSAIC RESULTS FEED ──── */}
