@@ -18,6 +18,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { IconSymbol } from '@/components/ui/icon-symbol';
 import { ConfirmModal } from '@/components/ui/confirm-modal';
+import { ReportModal, ReportTarget } from '@/components/ui/report-modal';
 import { Bento, BorderRadius, Colors, MatureTones, Shadows, Spacing, StatusColors } from '@/constants/theme';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import { api } from '@/services/api';
@@ -77,6 +78,7 @@ export default function StoryDetailScreen() {
   const [reviewSpoiler, setReviewSpoiler] = useState(false);
   const [revealedSpoilerIds, setRevealedSpoilerIds] = useState<Set<string>>(new Set());
   const [editingReviewId, setEditingReviewId] = useState<string | null>(null);
+  const [reportTarget, setReportTarget] = useState<ReportTarget | null>(null);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [reviewToDelete, setReviewToDelete] = useState<string | null>(null);
   const [reviewSort, setReviewSort] = useState<'helpful' | 'newest' | 'highest'>('helpful');
@@ -135,6 +137,10 @@ export default function StoryDetailScreen() {
 
   // High performance progress scrub
   const [displayedChapter, setDisplayedChapter] = useState(0);
+  const displayedChapterRef = useRef(0);
+  const displayedSeasonRef = useRef(1);
+  const progressMutationSeqRef = useRef(0);
+  const progressSyncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [editMinute, setEditMinute] = useState('0');
   const [isEditingNotes, setIsEditingNotes] = useState(false);
   const [editNotes, setEditNotes] = useState('');
@@ -632,6 +638,55 @@ export default function StoryDetailScreen() {
     }
   };
 
+  useEffect(() => {
+    displayedChapterRef.current = displayedChapter;
+  }, [displayedChapter]);
+
+  useEffect(() => {
+    displayedSeasonRef.current = displayedSeason;
+  }, [displayedSeason]);
+
+  useEffect(() => {
+    return () => {
+      if (progressSyncTimerRef.current) clearTimeout(progressSyncTimerRef.current);
+    };
+  }, []);
+
+  const scheduleProgressSync = (nextChapter: number, nextSeason: number) => {
+    if (!progress) return;
+    if (progressSyncTimerRef.current) clearTimeout(progressSyncTimerRef.current);
+    const seq = ++progressMutationSeqRef.current;
+    const prevStatus = progress.status;
+    const nextStatus =
+      nextChapter > 0 && prevStatus === 'Plan to Read'
+        ? 'Reading'
+        : undefined;
+
+    progressSyncTimerRef.current = setTimeout(async () => {
+      try {
+        const updated = await api.updateProgress({
+          storyId: story?._id || id,
+          currentChapter: nextChapter,
+          currentSeason: isEpisodic ? nextSeason : undefined,
+          status: nextStatus,
+        });
+        if (seq !== progressMutationSeqRef.current) return;
+        setProgress(updated);
+        setDisplayedChapter(updated.currentChapter);
+        displayedChapterRef.current = updated.currentChapter;
+        setDisplayedSeason(updated.currentSeason || 1);
+        displayedSeasonRef.current = updated.currentSeason || 1;
+      } catch (error: any) {
+        if (seq !== progressMutationSeqRef.current) return;
+        showToast({ message: error.message, type: 'error' });
+        setDisplayedChapter(progress.currentChapter);
+        displayedChapterRef.current = progress.currentChapter;
+        setDisplayedSeason(progress.currentSeason || 1);
+        displayedSeasonRef.current = progress.currentSeason || 1;
+      }
+    }, 220);
+  };
+
   const handleIncrement = async () => {
     if (!progress) return;
     if (isMovie) {
@@ -643,30 +698,22 @@ export default function StoryDetailScreen() {
       }
       return;
     }
-    try {
-      // Local optimistic update
-      let nextChapter = displayedChapter + 1;
-      let nextSeason = displayedSeason;
 
-      if (isEpisodic && story.totalChapters && nextChapter > story.totalChapters) {
-        nextChapter = 1;
-        nextSeason += 1;
-      }
+    let nextChapter = displayedChapterRef.current + 1;
+    let nextSeason = displayedSeasonRef.current;
 
-      setDisplayedChapter(nextChapter);
-      setDisplayedSeason(nextSeason);
-      setEditChapter(String(nextChapter));
-      setEditSeason(String(nextSeason));
-
-      const updated = await api.incrementChapter(progress._id);
-      setProgress(updated);
-      setDisplayedChapter(updated.currentChapter);
-      setDisplayedSeason(updated.currentSeason || 1);
-    } catch (error: any) {
-      showToast({ message: error.message, type: 'error' });
-      setDisplayedChapter(progress.currentChapter);
-      setDisplayedSeason(progress.currentSeason || 1);
+    if (isEpisodic && story?.totalChapters && nextChapter > story.totalChapters) {
+      nextChapter = 1;
+      nextSeason += 1;
     }
+
+    displayedChapterRef.current = nextChapter;
+    displayedSeasonRef.current = nextSeason;
+    setDisplayedChapter(nextChapter);
+    setDisplayedSeason(nextSeason);
+    setEditChapter(String(nextChapter));
+    setEditSeason(String(nextSeason));
+    scheduleProgressSync(nextChapter, nextSeason);
   };
 
   const handleDecrement = async () => {
@@ -681,33 +728,28 @@ export default function StoryDetailScreen() {
       }
       return;
     }
-    if (displayedChapter === 0 && displayedSeason === 1) return;
-    try {
-      // Local optimistic update
-      let nextChapter = displayedChapter - 1;
-      let nextSeason = displayedSeason;
 
-      if (displayedChapter === 1 && isEpisodic && displayedSeason > 1) {
-        nextSeason -= 1;
-        nextChapter = story.totalChapters || 1;
-      } else if (displayedChapter === 0) {
-        return;
-      }
+    const curChapter = displayedChapterRef.current;
+    const curSeason = displayedSeasonRef.current;
+    if (curChapter === 0 && curSeason === 1) return;
 
-      setDisplayedChapter(nextChapter);
-      setDisplayedSeason(nextSeason);
-      setEditChapter(String(nextChapter));
-      setEditSeason(String(nextSeason));
+    let nextChapter = curChapter - 1;
+    let nextSeason = curSeason;
 
-      const updated = await api.decrementChapter(progress._id);
-      setProgress(updated);
-      setDisplayedChapter(updated.currentChapter);
-      setDisplayedSeason(updated.currentSeason || 1);
-    } catch (error: any) {
-      showToast({ message: error.message, type: 'error' });
-      setDisplayedChapter(progress.currentChapter);
-      setDisplayedSeason(progress.currentSeason || 1);
+    if (curChapter === 1 && isEpisodic && curSeason > 1) {
+      nextSeason -= 1;
+      nextChapter = story?.totalChapters || 1;
+    } else if (curChapter === 0) {
+      return;
     }
+
+    displayedChapterRef.current = nextChapter;
+    displayedSeasonRef.current = nextSeason;
+    setDisplayedChapter(nextChapter);
+    setDisplayedSeason(nextSeason);
+    setEditChapter(String(nextChapter));
+    setEditSeason(String(nextSeason));
+    scheduleProgressSync(nextChapter, nextSeason);
   };
 
   const handleSaveMovieMinute = async () => {
@@ -729,36 +771,22 @@ export default function StoryDetailScreen() {
 
   const handleSeasonIncrement = async () => {
     if (!progress) return;
-    const nextSeason = displayedSeason + 1;
-    try {
-      setDisplayedSeason(nextSeason);
-      setEditSeason(String(nextSeason));
-      const updated = await api.updateProgress({
-        storyId: story._id || id,
-        currentSeason: nextSeason
-      });
-      setProgress(updated);
-    } catch (error: any) {
-      showToast({ message: error.message, type: 'error' });
-      setDisplayedSeason(progress.currentSeason);
-    }
+    const nextSeason = displayedSeasonRef.current + 1;
+    const curChapter = displayedChapterRef.current;
+    displayedSeasonRef.current = nextSeason;
+    setDisplayedSeason(nextSeason);
+    setEditSeason(String(nextSeason));
+    scheduleProgressSync(curChapter, nextSeason);
   };
 
   const handleSeasonDecrement = async () => {
-    if (!progress || displayedSeason <= 1) return;
-    const nextSeason = displayedSeason - 1;
-    try {
-      setDisplayedSeason(nextSeason);
-      setEditSeason(String(nextSeason));
-      const updated = await api.updateProgress({
-        storyId: story._id || id,
-        currentSeason: nextSeason
-      });
-      setProgress(updated);
-    } catch (error: any) {
-      showToast({ message: error.message, type: 'error' });
-      setDisplayedSeason(progress.currentSeason);
-    }
+    if (!progress || displayedSeasonRef.current <= 1) return;
+    const nextSeason = displayedSeasonRef.current - 1;
+    const curChapter = displayedChapterRef.current;
+    displayedSeasonRef.current = nextSeason;
+    setDisplayedSeason(nextSeason);
+    setEditSeason(String(nextSeason));
+    scheduleProgressSync(curChapter, nextSeason);
   };
 
   const syncHoldValue = async (finalValue: number) => {
@@ -1340,6 +1368,28 @@ export default function StoryDetailScreen() {
                   color={showCollPicker ? '#FFF' : surface.inkMuted}
                 />
               </AnimatedTouchableOpacity>
+
+              <TouchableOpacity
+                style={[
+                  styles.heroIconCell,
+                  {
+                    borderLeftColor: surface.borderStrong,
+                    backgroundColor: surface.blockRecessed,
+                  },
+                ]}
+                onPress={() =>
+                  setReportTarget({
+                    targetType: 'story',
+                    targetId: String(story?._id || id),
+                    targetLabel: story?.title || 'Media',
+                  })
+                }>
+                <IconSymbol
+                  name="exclamationmark.triangle"
+                  size={17}
+                  color={surface.inkMuted}
+                />
+              </TouchableOpacity>
             </View>
 
             {!progress && (
@@ -2643,7 +2693,7 @@ export default function StoryDetailScreen() {
                                   </Text>
                                 </TouchableOpacity>
 
-                                {isMine && (
+                                {isMine ? (
                                   <View style={styles.reviewOwnerCells}>
                                     <TouchableOpacity
                                       activeOpacity={0.8}
@@ -2664,6 +2714,23 @@ export default function StoryDetailScreen() {
                                       <IconSymbol name="trash" size={16} color={MatureTones.crimson.highlight} />
                                     </TouchableOpacity>
                                   </View>
+                                ) : (
+                                  <TouchableOpacity
+                                    activeOpacity={0.8}
+                                    style={[
+                                      styles.reviewOwnerCell,
+                                      { borderLeftColor: surface.borderStrong, backgroundColor: surface.blockRecessed },
+                                    ]}
+                                    onPress={() =>
+                                      setReportTarget({
+                                        targetType: 'review',
+                                        targetId: review._id,
+                                        parentId: String(story?._id || id),
+                                        targetLabel: `${reviewerName}'s review`,
+                                      })
+                                    }>
+                                    <IconSymbol name="exclamationmark.triangle" size={15} color={surface.inkMuted} />
+                                  </TouchableOpacity>
                                 )}
                               </View>
 
@@ -2842,7 +2909,7 @@ export default function StoryDetailScreen() {
 
                                               <View style={{ flex: 1 }} />
 
-                                              {isMyReply && (
+                                              {isMyReply ? (
                                                 <TouchableOpacity
                                                   activeOpacity={0.8}
                                                   style={[
@@ -2851,6 +2918,23 @@ export default function StoryDetailScreen() {
                                                   ]}
                                                   onPress={() => handleDeleteReply(review._id, reply._id)}>
                                                   <IconSymbol name="trash" size={15} color={MatureTones.crimson.highlight} />
+                                                </TouchableOpacity>
+                                              ) : (
+                                                <TouchableOpacity
+                                                  activeOpacity={0.8}
+                                                  style={[
+                                                    styles.replyDeleteCell,
+                                                    { borderLeftColor: surface.borderStrong, backgroundColor: surface.blockRecessed },
+                                                  ]}
+                                                  onPress={() =>
+                                                    setReportTarget({
+                                                      targetType: 'reply',
+                                                      targetId: reply._id,
+                                                      parentId: review._id,
+                                                      targetLabel: `${replyUserName}'s reply`,
+                                                    })
+                                                  }>
+                                                  <IconSymbol name="exclamationmark.triangle" size={14} color={surface.inkMuted} />
                                                 </TouchableOpacity>
                                               )}
                                             </View>
@@ -3041,6 +3125,10 @@ export default function StoryDetailScreen() {
         onConfirm={handleDeleteReview}
         onCancel={() => { setShowDeleteConfirm(false); setReviewToDelete(null); }}
         isDestructive={true}
+      />
+      <ReportModal
+        target={reportTarget}
+        onClose={() => setReportTarget(null)}
       />
     </SafeAreaView>
   );

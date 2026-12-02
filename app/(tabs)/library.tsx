@@ -101,6 +101,65 @@ export default function LibraryScreen() {
     overflow: 'hidden',
   }));
 
+  const quickIncTimersRef = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
+  const quickIncSeqRef = useRef<Record<string, number>>({});
+
+  useEffect(() => {
+    return () => {
+      Object.values(quickIncTimersRef.current).forEach(clearTimeout);
+    };
+  }, []);
+
+  const handleQuickIncrement = useCallback((item: any) => {
+    const itemId = item._id;
+    const isMovie = item.story?.type === 'Movie';
+    const isEpisodic = item.story?.type === 'Anime' || item.story?.type === 'Series';
+
+    let targetChapter = item.currentChapter || 0;
+    let targetSeason = item.currentSeason || 1;
+    let targetRewatch = item.rewatchCount || 0;
+    let targetStatus = item.status;
+
+    setProgress((prev) =>
+      prev.map((p) => {
+        if (p._id !== itemId) return p;
+        if (isMovie) {
+          targetRewatch = (p.rewatchCount || 0) + 1;
+          targetStatus = 'Completed';
+          return { ...p, rewatchCount: targetRewatch, currentMinute: 0, status: targetStatus };
+        }
+        targetChapter = (p.currentChapter || 0) + 1;
+        targetSeason = p.currentSeason || 1;
+        if (isEpisodic && p.story?.totalChapters && targetChapter > p.story.totalChapters) {
+          targetChapter = 1;
+          targetSeason += 1;
+        }
+        if (p.status === 'Plan to Read') targetStatus = 'Reading';
+        return { ...p, currentChapter: targetChapter, currentSeason: targetSeason, status: targetStatus };
+      })
+    );
+
+    if (quickIncTimersRef.current[itemId]) {
+      clearTimeout(quickIncTimersRef.current[itemId]);
+    }
+    const seq = (quickIncSeqRef.current[itemId] = (quickIncSeqRef.current[itemId] || 0) + 1);
+
+    quickIncTimersRef.current[itemId] = setTimeout(async () => {
+      try {
+        const updated = await api.updateProgress({
+          storyId: item.story?._id,
+          ...(isMovie
+            ? { rewatchCount: targetRewatch, currentMinute: 0, status: targetStatus }
+            : { currentChapter: targetChapter, currentSeason: isEpisodic ? targetSeason : undefined, status: targetStatus }),
+        });
+        if (quickIncSeqRef.current[itemId] !== seq) return;
+        setProgress((prev) => prev.map((p) => (p._id === itemId ? updated : p)));
+      } catch (err) {
+        console.log(err);
+      }
+    }, 220);
+  }, []);
+
   const transitionDeckMode = useCallback((next: 'base' | 'minimal' | 'micro') => {
     setDeckMode((prev) => {
       if (prev === next) return prev;
@@ -581,14 +640,7 @@ export default function LibraryScreen() {
           {/* Cell 6: Quick +1 / Watch Cell */}
           <TouchableOpacity
             activeOpacity={0.85}
-            onPress={async () => {
-              try {
-                const updated = await api.incrementChapter(item._id);
-                setProgress((prev) => prev.map((p) => (p._id === item._id ? updated : p)));
-              } catch (err) {
-                console.log(err);
-              }
-            }}
+            onPress={() => handleQuickIncrement(item)}
             style={[
               styles.slimPlusCell,
               {
@@ -638,14 +690,9 @@ export default function LibraryScreen() {
               <TouchableOpacity
                 activeOpacity={0.85}
                 style={[styles.cardPlusCell, { backgroundColor: isMovie ? movieActionBg : tone.highlight }]}
-                onPress={async (e) => {
+                onPress={(e) => {
                   e.stopPropagation();
-                  try {
-                    const updated = await api.incrementChapter(item._id);
-                    setProgress((prev) => prev.map((p) => (p._id === item._id ? updated : p)));
-                  } catch (err) {
-                    console.log(err);
-                  }
+                  handleQuickIncrement(item);
                 }}>
                 <IconSymbol
                   name={isMovie ? (isMovieWatched ? 'checkmark.circle.fill' : 'play.fill') : 'plus'}
@@ -764,14 +811,7 @@ export default function LibraryScreen() {
           {/* Cell 4: +1 / Watch Action */}
           <TouchableOpacity
             activeOpacity={0.85}
-            onPress={async () => {
-              try {
-                const updated = await api.incrementChapter(item._id);
-                setProgress((prev) => prev.map((p) => (p._id === item._id ? updated : p)));
-              } catch (err) {
-                console.log(err);
-              }
-            }}
+            onPress={() => handleQuickIncrement(item)}
             style={[
               styles.gridPlusCell,
               { backgroundColor: surface.blockElevated, borderTopColor: surface.border },
