@@ -107,6 +107,20 @@ const normalizeTmdbItem = (item, mediaType) => {
     author = item.production_companies[0].name || 'Unknown';
   }
 
+  const seasons = !isMovie && Array.isArray(item.seasons)
+    ? item.seasons
+        .filter((s) => Number(s?.season_number) > 0)
+        .map((s) => ({
+          seasonNumber: Number(s.season_number),
+          name: s.name || `Season ${s.season_number}`,
+          episodeCount: Number(s.episode_count) || 0,
+          airDate: s.air_date || '',
+          posterUrl: s.poster_path ? `${TMDB_IMG_BASE}${s.poster_path}` : '',
+          overview: s.overview || '',
+        }))
+        .sort((a, b) => a.seasonNumber - b.seasonNumber)
+    : [];
+
   return {
     id: item.id,
     mediaType, // 'movie' | 'tv'
@@ -121,6 +135,7 @@ const normalizeTmdbItem = (item, mediaType) => {
     averageRating: item.vote_average ? Math.round((item.vote_average / 2) * 10) / 10 : 0, // 0-10 -> 0-5
     totalChapters: isMovie ? 1 : (item.number_of_episodes || null),
     totalSeasons: isMovie ? null : (item.number_of_seasons || null),
+    seasons,
     author,
     contentRating: item.adult ? 'erotica' : 'safe',
   };
@@ -180,21 +195,34 @@ router.get('/search', auth, async (req, res) => {
     const mongoose = require('mongoose');
     const Story = mongoose.model('Story');
     const targetStoryType = mediaType === 'movie' ? 'Movie' : 'Series';
+    const tmdbIds = results.map((r) => Number(r.id)).filter(Boolean);
     const titles = results.map((r) => r.title);
     const localMatches = await Story.find({
-      title: { $in: titles },
       type: targetStoryType,
+      $or: [
+        { tmdbId: { $in: tmdbIds } },
+        { title: { $in: titles } },
+      ],
     });
 
-    const matchMap = {};
-    localMatches.forEach((s) => {
-      matchMap[s.title.toLowerCase()] = s._id;
+    results = results.map((r) => {
+      const exactIdMatch = localMatches.find(
+        (s) => s.tmdbId && Number(s.tmdbId) === Number(r.id)
+      );
+      const titleYearMatch = !exactIdMatch
+        ? localMatches.find((s) => {
+            if (s.tmdbId) return false;
+            if (s.title.toLowerCase() !== r.title.toLowerCase()) return false;
+            if (s.year && r.year && Math.abs(Number(s.year) - Number(r.year)) > 1) return false;
+            return true;
+          })
+        : null;
+      const matched = exactIdMatch || titleYearMatch;
+      return {
+        ...r,
+        chrollomarkId: matched ? matched._id : null,
+      };
     });
-
-    results = results.map((r) => ({
-      ...r,
-      chrollomarkId: matchMap[r.title.toLowerCase()] || null,
-    }));
 
     const currentPage = data.page || parseInt(page, 10) || 1;
     const totalPages = Math.min(data.total_pages || 1, 500);

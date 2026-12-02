@@ -300,6 +300,7 @@ export default function StoryDetailScreen() {
             status: tmdbData.media.status,
             totalChapters: tmdbData.media.totalChapters,
             totalSeasons: tmdbData.media.totalSeasons,
+            seasons: tmdbData.media.seasons || [],
             averageRating: tmdbData.media.averageRating || 0,
             year: tmdbData.media.year,
             tmdbId: tmdbData.media.id,
@@ -1659,6 +1660,105 @@ export default function StoryDetailScreen() {
               </View>
             </View>
           ) : null}
+
+          {/* Seasons Breakdown (for TV / Anime Series with TMDB seasons) */}
+          {isEpisodic && Array.isArray(story.seasons) && story.seasons.length > 0 && (
+            <View style={styles.section}>
+              <Text style={[styles.sectionEyebrow, { color: surface.inkMuted }]}>
+                SEASONS ({story.seasons.length})
+              </Text>
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={{ gap: 10, paddingVertical: 2 }}>
+                {story.seasons.map((s: any) => {
+                  const isCurrentSeason = Boolean(progress && displayedSeason === s.seasonNumber);
+                  const seasonThumb = s.posterUrl || story.coverImage;
+                  const airYear = s.airDate ? String(s.airDate).slice(0, 4) : '';
+                  return (
+                    <TouchableOpacity
+                      key={`season-${s.seasonNumber}`}
+                      activeOpacity={progress ? 0.8 : 1}
+                      disabled={!progress}
+                      onPress={() => {
+                        if (!progress) return;
+                        displayedSeasonRef.current = s.seasonNumber;
+                        displayedChapterRef.current = 1;
+                        setDisplayedSeason(s.seasonNumber);
+                        setDisplayedChapter(1);
+                        setEditSeason(String(s.seasonNumber));
+                        setEditChapter('1');
+                        scheduleProgressSync(1, s.seasonNumber);
+                      }}
+                      style={{
+                        width: 148,
+                        borderRadius: 10,
+                        borderWidth: 1.5,
+                        borderColor: isCurrentSeason ? MatureTones.mineral.highlight : surface.borderStrong,
+                        backgroundColor: isCurrentSeason ? surface.blockElevated : surface.block,
+                        overflow: 'hidden',
+                        shadowColor: surface.cardSlab,
+                        shadowOffset: { width: 3, height: 3 },
+                        shadowOpacity: 1,
+                        shadowRadius: 0,
+                        elevation: 3,
+                      }}>
+                      {seasonThumb ? (
+                        <Image
+                          source={{ uri: api.resolveImageUrl(seasonThumb) }}
+                          style={{ width: '100%', height: 92 }}
+                          contentFit="cover"
+                        />
+                      ) : (
+                        <View
+                          style={{
+                            width: '100%',
+                            height: 92,
+                            backgroundColor: surface.blockElevated,
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                          }}>
+                          <Text style={{ color: surface.inkMuted, fontWeight: '800', fontSize: 16 }}>
+                            S{s.seasonNumber}
+                          </Text>
+                        </View>
+                      )}
+                      <View style={{ padding: 10, gap: 4 }}>
+                        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 4 }}>
+                          <View
+                            style={{
+                              paddingHorizontal: 6,
+                              paddingVertical: 2,
+                              borderRadius: 4,
+                              backgroundColor: isCurrentSeason ? MatureTones.mineral.base : surface.blockElevated,
+                            }}>
+                            <Text
+                              style={{
+                                fontSize: 10,
+                                fontWeight: '800',
+                                letterSpacing: 0.6,
+                                color: isCurrentSeason ? MatureTones.mineral.text : surface.inkMuted,
+                              }}>
+                              {isCurrentSeason ? `S${s.seasonNumber} · NOW` : `SEASON ${s.seasonNumber}`}
+                            </Text>
+                          </View>
+                        </View>
+                        <Text
+                          style={{ color: surface.ink, fontSize: 13, fontWeight: '700' }}
+                          numberOfLines={2}>
+                          {s.name || `Season ${s.seasonNumber}`}
+                        </Text>
+                        <Text style={{ color: surface.inkMuted, fontSize: 11, fontWeight: '600' }} numberOfLines={1}>
+                          {s.episodeCount > 0 ? `${s.episodeCount} eps` : 'TBA'}
+                          {airYear ? ` · ${airYear}` : ''}
+                        </Text>
+                      </View>
+                    </TouchableOpacity>
+                  );
+                })}
+              </ScrollView>
+            </View>
+          )}
 
           {/* Reading Progress Dashboard */}
           {!isMangaDex && (

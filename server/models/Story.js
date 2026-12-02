@@ -49,6 +49,16 @@ const storySchema = new mongoose.Schema(
             type: Number,
             default: null,
         },
+        seasons: [
+            {
+                seasonNumber: { type: Number, required: true },
+                name: { type: String, default: '' },
+                episodeCount: { type: Number, default: 0 },
+                airDate: { type: String, default: '' },
+                posterUrl: { type: String, default: '' },
+                overview: { type: String, default: '' },
+            },
+        ],
         addedBy: {
             type: mongoose.Schema.Types.ObjectId,
             ref: 'User',

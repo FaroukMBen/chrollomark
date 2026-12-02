@@ -134,6 +134,30 @@ router.get('/:id', auth, async (req, res) => {
             return res.status(404).json({ message: 'Story not found' });
         }
 
+        // Lazy-populate seasons list from TMDB for existing Series missing seasons[]
+        if (
+            story.type === 'Series' &&
+            story.tmdbId &&
+            (!Array.isArray(story.seasons) || story.seasons.length === 0)
+        ) {
+            try {
+                const { fetchTmdbDetail } = require('./tmdb');
+                const detail = await fetchTmdbDetail('tv', story.tmdbId);
+                if (detail && Array.isArray(detail.seasons) && detail.seasons.length > 0) {
+                    story.seasons = detail.seasons;
+                    if (detail.totalSeasons && !story.totalSeasons) {
+                        story.totalSeasons = detail.totalSeasons;
+                    }
+                    if (detail.totalChapters && !story.totalChapters) {
+                        story.totalChapters = detail.totalChapters;
+                    }
+                    await story.save();
+                }
+            } catch (tmdbErr) {
+                console.warn('Lazy TMDB seasons backfill skipped:', tmdbErr.message);
+            }
+        }
+
         // Increment views and popularity score (2 pts per view) - ONLY ONCE PER USER
         const userId = req.user._id.toString();
         const hasViewed = story.viewedBy?.some(id => id.toString() === userId);
@@ -526,6 +550,7 @@ router.post('/clone-tmdb', auth, async (req, res) => {
         let resolvedAuthor = author;
         let resolvedChapters = totalChapters;
         let resolvedSeasons = totalSeasons;
+        let resolvedSeasonList = Array.isArray(req.body.seasons) ? req.body.seasons : [];
         let resolvedStatus = status;
         let resolvedGenres = genres;
         let resolvedDescription = description;
@@ -534,7 +559,7 @@ router.post('/clone-tmdb', auth, async (req, res) => {
         const needsEnrichment =
             !resolvedAuthor ||
             resolvedAuthor === 'Unknown' ||
-            (storyType === 'Series' && (!resolvedSeasons || !resolvedChapters));
+            (storyType === 'Series' && (!resolvedSeasons || !resolvedChapters || resolvedSeasonList.length === 0));
 
         if (needsEnrichment) {
             try {
@@ -546,6 +571,9 @@ router.post('/clone-tmdb', auth, async (req, res) => {
                     }
                     if (!resolvedChapters && detail.totalChapters) resolvedChapters = detail.totalChapters;
                     if (!resolvedSeasons && detail.totalSeasons) resolvedSeasons = detail.totalSeasons;
+                    if (resolvedSeasonList.length === 0 && Array.isArray(detail.seasons) && detail.seasons.length > 0) {
+                        resolvedSeasonList = detail.seasons;
+                    }
                     if (detail.status) resolvedStatus = detail.status;
                     if ((!resolvedGenres || resolvedGenres.length === 0) && detail.genres?.length) resolvedGenres = detail.genres;
                     if (!resolvedDescription && detail.description) resolvedDescription = detail.description;
@@ -570,6 +598,10 @@ router.post('/clone-tmdb', auth, async (req, res) => {
             }
             if (resolvedSeasons && resolvedSeasons !== story.totalSeasons) {
                 story.totalSeasons = resolvedSeasons;
+                updated = true;
+            }
+            if (resolvedSeasonList.length > 0 && (!Array.isArray(story.seasons) || story.seasons.length !== resolvedSeasonList.length)) {
+                story.seasons = resolvedSeasonList;
                 updated = true;
             }
             if (resolvedStatus && resolvedStatus !== story.status) {
@@ -605,6 +637,7 @@ router.post('/clone-tmdb', auth, async (req, res) => {
             status: resolvedStatus || (storyType === 'Movie' ? 'Completed' : 'Ongoing'),
             totalChapters: resolvedChapters ? Number.parseInt(resolvedChapters, 10) : null,
             totalSeasons: resolvedSeasons ? Number.parseInt(resolvedSeasons, 10) : null,
+            seasons: storyType === 'Series' ? resolvedSeasonList : [],
             addedBy: req.user._id,
             tmdbId: parseInt(tmdbId, 10),
             year: year || null,
