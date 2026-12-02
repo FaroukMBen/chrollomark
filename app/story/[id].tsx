@@ -688,6 +688,46 @@ export default function StoryDetailScreen() {
     }, 220);
   };
 
+  const seasonList: any[] = Array.isArray(story?.seasons) ? story.seasons : [];
+  const currentSeasonMeta = isEpisodic
+    ? seasonList.find((s) => Number(s.seasonNumber) === Number(displayedSeason)) || null
+    : null;
+  const nextSeasonMeta = isEpisodic
+    ? seasonList.find((s) => Number(s.seasonNumber) === Number(displayedSeason) + 1) || null
+    : null;
+  const prevSeasonMeta = isEpisodic && displayedSeason > 1
+    ? seasonList.find((s) => Number(s.seasonNumber) === Number(displayedSeason) - 1) || null
+    : null;
+  const currentSeasonEpisodeCap = isEpisodic
+    ? (currentSeasonMeta?.episodeCount && currentSeasonMeta.episodeCount > 0
+        ? Number(currentSeasonMeta.episodeCount)
+        : !seasonList.length && story?.totalChapters
+          ? Number(story.totalChapters)
+          : null)
+    : (story?.totalChapters ? Number(story.totalChapters) : null);
+
+  const overallWatchedEpisodes = isEpisodic && seasonList.length > 0
+    ? seasonList.reduce((acc, s) => {
+        if (Number(s.seasonNumber) < Number(displayedSeason)) {
+          return acc + (Number(s.episodeCount) || 0);
+        }
+        return acc;
+      }, 0) + displayedChapter
+    : displayedChapter;
+
+  const handleJumpToSeason = (targetSeason: number, targetEpisode = 1) => {
+    if (!progress) return;
+    const clampedSeason = Math.max(1, targetSeason);
+    const clampedEp = Math.max(0, targetEpisode);
+    displayedSeasonRef.current = clampedSeason;
+    displayedChapterRef.current = clampedEp;
+    setDisplayedSeason(clampedSeason);
+    setDisplayedChapter(clampedEp);
+    setEditSeason(String(clampedSeason));
+    setEditChapter(String(clampedEp));
+    scheduleProgressSync(clampedEp, clampedSeason);
+  };
+
   const handleIncrement = async () => {
     if (!progress) return;
     if (isMovie) {
@@ -703,9 +743,13 @@ export default function StoryDetailScreen() {
     let nextChapter = displayedChapterRef.current + 1;
     let nextSeason = displayedSeasonRef.current;
 
-    if (isEpisodic && story?.totalChapters && nextChapter > story.totalChapters) {
-      nextChapter = 1;
-      nextSeason += 1;
+    if (isEpisodic && currentSeasonEpisodeCap && nextChapter > currentSeasonEpisodeCap) {
+      const hasNextSeason = nextSeasonMeta || (!seasonList.length && story?.totalSeasons && nextSeason < story.totalSeasons);
+      if (hasNextSeason) {
+        nextChapter = 1;
+        nextSeason += 1;
+      }
+      // Otherwise allow incrementing freely beyond the DB cap (user-only ReadingProgress)
     }
 
     displayedChapterRef.current = nextChapter;
@@ -737,9 +781,9 @@ export default function StoryDetailScreen() {
     let nextChapter = curChapter - 1;
     let nextSeason = curSeason;
 
-    if (curChapter === 1 && isEpisodic && curSeason > 1) {
+    if (curChapter <= 1 && isEpisodic && curSeason > 1) {
       nextSeason -= 1;
-      nextChapter = story?.totalChapters || 1;
+      nextChapter = prevSeasonMeta?.episodeCount || story?.totalChapters || 1;
     } else if (curChapter === 0) {
       return;
     }
@@ -2021,24 +2065,118 @@ export default function StoryDetailScreen() {
                         </View>
                       </View>
                     ) : (
-                      <>
+                      <View style={{ gap: 12 }}>
                         {/* Season Control (Anime & Series) */}
                         {isEpisodic && !isEditingProgress && (
-                          <View style={styles.seasonRow}>
-                            <TouchableOpacity
-                              style={[styles.seasonBtn, { borderColor: surface.borderStrong, backgroundColor: surface.blockRecessed }]}
-                              onPress={handleSeasonDecrement}>
-                              <IconSymbol name="chevron.left" size={14} color={surface.ink} />
-                            </TouchableOpacity>
-                            <Text style={[styles.seasonLabel, { color: surface.ink }]}>
-                              SEASON {displayedSeason}{story.totalSeasons ? ` / ${story.totalSeasons}` : ''}
-                            </Text>
-                            <TouchableOpacity
-                              style={[styles.seasonBtn, { borderColor: surface.borderStrong, backgroundColor: surface.blockRecessed }]}
-                              onPress={handleSeasonIncrement}>
-                              <IconSymbol name="chevron.right" size={14} color={surface.ink} />
-                            </TouchableOpacity>
-                          </View>
+                          seasonList.length > 0 ? (
+                            <View style={{ gap: 8 }}>
+                              <ScrollView
+                                horizontal
+                                showsHorizontalScrollIndicator={false}
+                                contentContainerStyle={{ gap: 6 }}>
+                                {(() => {
+                                  const maxKnown = Math.max(...seasonList.map((s) => Number(s.seasonNumber)));
+                                  const extraCount = Math.max(0, Number(displayedSeason) - maxKnown);
+                                  const extraSeasons = Array.from({ length: extraCount }, (_, i) => ({
+                                    seasonNumber: maxKnown + i + 1,
+                                    episodeCount: 0,
+                                    isCustom: true,
+                                  }));
+                                  const nextAddSeason = Math.max(maxKnown, Number(displayedSeason)) + 1;
+                                  return (
+                                    <>
+                                      {[...seasonList, ...extraSeasons].map((s: any) => {
+                                        const active = Number(s.seasonNumber) === Number(displayedSeason);
+                                        return (
+                                          <TouchableOpacity
+                                            key={`prog-s-${s.seasonNumber}`}
+                                            activeOpacity={0.8}
+                                            onPress={() => handleJumpToSeason(s.seasonNumber, 1)}
+                                            style={{
+                                              paddingHorizontal: 10,
+                                              paddingVertical: 6,
+                                              borderRadius: 8,
+                                              borderWidth: 1.5,
+                                              borderColor: active ? MatureTones.mineral.highlight : surface.borderStrong,
+                                              backgroundColor: active ? MatureTones.mineral.base : surface.blockRecessed,
+                                              flexDirection: 'row',
+                                              alignItems: 'center',
+                                              gap: 5,
+                                            }}>
+                                            <Text
+                                              style={{
+                                                fontSize: 12,
+                                                fontWeight: '900',
+                                                color: active ? MatureTones.mineral.text : surface.ink,
+                                              }}>
+                                              S{s.seasonNumber}
+                                            </Text>
+                                            {s.episodeCount > 0 && (
+                                              <Text
+                                                style={{
+                                                  fontSize: 10.5,
+                                                  fontWeight: '700',
+                                                  color: active ? MatureTones.mineral.highlight : surface.inkMuted,
+                                                }}>
+                                                {s.episodeCount}ep
+                                              </Text>
+                                            )}
+                                          </TouchableOpacity>
+                                        );
+                                      })}
+                                      <TouchableOpacity
+                                        activeOpacity={0.8}
+                                        onPress={() => handleJumpToSeason(nextAddSeason, 1)}
+                                        style={{
+                                          paddingHorizontal: 10,
+                                          paddingVertical: 6,
+                                          borderRadius: 8,
+                                          borderWidth: 1.5,
+                                          borderStyle: 'dashed',
+                                          borderColor: surface.borderStrong,
+                                          backgroundColor: surface.blockRecessed,
+                                          flexDirection: 'row',
+                                          alignItems: 'center',
+                                          gap: 3,
+                                        }}>
+                                        <Text style={{ fontSize: 12, fontWeight: '900', color: surface.inkMuted }}>
+                                          + S{nextAddSeason}
+                                        </Text>
+                                      </TouchableOpacity>
+                                    </>
+                                  );
+                                })()}
+                              </ScrollView>
+                              {currentSeasonMeta?.name ? (
+                                <Text
+                                  style={{
+                                    fontSize: 11.5,
+                                    fontWeight: '700',
+                                    color: surface.inkMuted,
+                                    textAlign: 'center',
+                                  }}
+                                  numberOfLines={1}>
+                                  {currentSeasonMeta.name}
+                                </Text>
+                              ) : null}
+                            </View>
+                          ) : (
+                            <View style={styles.seasonRow}>
+                              <TouchableOpacity
+                                style={[styles.seasonBtn, { borderColor: surface.borderStrong, backgroundColor: surface.blockRecessed }]}
+                                onPress={handleSeasonDecrement}>
+                                <IconSymbol name="chevron.left" size={14} color={surface.ink} />
+                              </TouchableOpacity>
+                              <Text style={[styles.seasonLabel, { color: surface.ink }]}>
+                                SEASON {displayedSeason}{story.totalSeasons ? ` / ${story.totalSeasons}` : ''}
+                              </Text>
+                              <TouchableOpacity
+                                style={[styles.seasonBtn, { borderColor: surface.borderStrong, backgroundColor: surface.blockRecessed }]}
+                                onPress={handleSeasonIncrement}>
+                                <IconSymbol name="chevron.right" size={14} color={surface.ink} />
+                              </TouchableOpacity>
+                            </View>
+                          )
                         )}
 
                         <View style={styles.counterSection}>
@@ -2052,30 +2190,61 @@ export default function StoryDetailScreen() {
 
                           <View style={styles.chapterCenter}>
                             {isEditingProgress ? (
-                              <View style={styles.inlineEditWrapper}>
-                                {isEpisodic && (
-                                  <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                                    <Text style={[styles.editPrefix, { color: surface.inkMuted }]}>S</Text>
-                                    <TextInput style={[styles.centeredChapterInput, { color: MatureTones.mineral.highlight, width: 45 }]} value={editSeason} onChangeText={setEditSeason} keyboardType="numeric" selectTextOnFocus />
-                                    <Text style={[styles.editPrefix, { color: surface.inkMuted, marginLeft: 8 }]}>E</Text>
-                                  </View>
-                                )}
-                                <TextInput
-                                  style={[styles.centeredChapterInput, { color: MatureTones.mineral.highlight }]}
-                                  value={editChapter}
-                                  onChangeText={setEditChapter}
-                                  keyboardType="numeric"
-                                  returnKeyType="done"
-                                  autoFocus
-                                  selectTextOnFocus
-                                  onBlur={handleUpdateManualProgress}
-                                  onSubmitEditing={handleUpdateManualProgress}
-                                />
+                              <View style={{ alignItems: 'center', gap: 8 }}>
+                                <View style={styles.inlineEditWrapper}>
+                                  {isEpisodic && (
+                                    <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                                      <Text style={[styles.editPrefix, { color: surface.inkMuted }]}>S</Text>
+                                      <TextInput
+                                        style={[styles.centeredChapterInput, { color: MatureTones.mineral.highlight, width: 45 }]}
+                                        value={editSeason}
+                                        onChangeText={setEditSeason}
+                                        keyboardType="numeric"
+                                        selectTextOnFocus
+                                      />
+                                      <Text style={[styles.editPrefix, { color: surface.inkMuted, marginLeft: 8 }]}>E</Text>
+                                    </View>
+                                  )}
+                                  <TextInput
+                                    style={[styles.centeredChapterInput, { color: MatureTones.mineral.highlight }]}
+                                    value={editChapter}
+                                    onChangeText={setEditChapter}
+                                    keyboardType="numeric"
+                                    returnKeyType="done"
+                                    autoFocus
+                                    selectTextOnFocus
+                                    onSubmitEditing={handleUpdateManualProgress}
+                                  />
+                                </View>
+                                <TouchableOpacity
+                                  activeOpacity={0.85}
+                                  onPress={handleUpdateManualProgress}
+                                  style={{
+                                    paddingHorizontal: 14,
+                                    paddingVertical: 5,
+                                    borderRadius: 6,
+                                    borderWidth: 1.5,
+                                    borderColor: surface.borderStrong,
+                                    backgroundColor: MatureTones.mineral.base,
+                                  }}>
+                                  <Text style={{ fontSize: 11, fontWeight: '900', letterSpacing: 0.6, color: MatureTones.mineral.text }}>
+                                    SAVE
+                                  </Text>
+                                </TouchableOpacity>
                               </View>
                             ) : (
                               <TouchableOpacity activeOpacity={0.7} onPress={() => setIsEditingProgress(true)} style={{ alignItems: 'center' }}>
-                                <Text style={[styles.bigChapterNumber, { color: surface.ink }]}>{displayedChapter}</Text>
-                                <Text style={[styles.counterUnit, { color: surface.inkMuted }]}>{isEpisodic ? 'EPISODE' : unitLabel.toUpperCase()}</Text>
+                                <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 4 }}>
+                                  <Text style={[styles.bigChapterNumber, { color: surface.ink }]}>{displayedChapter}</Text>
+                                  {currentSeasonEpisodeCap ? (
+                                    <Text style={{ fontSize: 15, fontWeight: '800', color: surface.inkMuted }}>
+                                      / {currentSeasonEpisodeCap}
+                                    </Text>
+                                  ) : null}
+                                </View>
+                                <Text style={[styles.counterUnit, { color: surface.inkMuted }]}>
+                                  {isEpisodic ? `S${displayedSeason} · EPISODE` : unitLabel.toUpperCase()}
+                                </Text>
                               </TouchableOpacity>
                             )}
                           </View>
@@ -2089,12 +2258,90 @@ export default function StoryDetailScreen() {
                           </TouchableOpacity>
                         </View>
 
-                        {story.totalChapters > 0 && (
-                          <View style={[styles.progressBarBg, { backgroundColor: surface.blockRecessed, borderColor: surface.border }]}>
-                            <View style={[styles.progressBarFill, { backgroundColor: MatureTones.mineral.highlight, width: `${Math.min((displayedChapter / story.totalChapters) * 100, 100)}%` }]} />
+                        {/* Quick Season Transition / Finish Actions */}
+                        {isEpisodic && !isEditingProgress && currentSeasonEpisodeCap ? (
+                          <View style={{ flexDirection: 'row', gap: 8 }}>
+                            {displayedChapter >= currentSeasonEpisodeCap && nextSeasonMeta ? (
+                              <TouchableOpacity
+                                activeOpacity={0.85}
+                                onPress={() => handleJumpToSeason(nextSeasonMeta.seasonNumber, 1)}
+                                style={{
+                                  flex: 1,
+                                  paddingVertical: 9,
+                                  borderRadius: 8,
+                                  borderWidth: 1.5,
+                                  borderColor: surface.borderStrong,
+                                  backgroundColor: MatureTones.mineral.base,
+                                  alignItems: 'center',
+                                }}>
+                                <Text style={{ fontSize: 12, fontWeight: '900', letterSpacing: 0.5, color: MatureTones.mineral.text }}>
+                                  START SEASON {nextSeasonMeta.seasonNumber} →
+                                </Text>
+                              </TouchableOpacity>
+                            ) : displayedChapter >= currentSeasonEpisodeCap && !nextSeasonMeta && progress.status !== 'Completed' ? (
+                              <TouchableOpacity
+                                activeOpacity={0.85}
+                                onPress={() => handleStatusChange('Completed')}
+                                style={{
+                                  flex: 1,
+                                  paddingVertical: 9,
+                                  borderRadius: 8,
+                                  borderWidth: 1.5,
+                                  borderColor: surface.borderStrong,
+                                  backgroundColor: MatureTones.mineral.base,
+                                  alignItems: 'center',
+                                }}>
+                                <Text style={{ fontSize: 12, fontWeight: '900', letterSpacing: 0.5, color: MatureTones.mineral.text }}>
+                                  MARK SERIES COMPLETED ✓
+                                </Text>
+                              </TouchableOpacity>
+                            ) : displayedChapter < currentSeasonEpisodeCap ? (
+                              <TouchableOpacity
+                                activeOpacity={0.85}
+                                onPress={() => handleJumpToSeason(displayedSeason, currentSeasonEpisodeCap)}
+                                style={{
+                                  flex: 1,
+                                  paddingVertical: 8,
+                                  borderRadius: 8,
+                                  borderWidth: 1.5,
+                                  borderColor: surface.border,
+                                  backgroundColor: surface.blockRecessed,
+                                  alignItems: 'center',
+                                }}>
+                                <Text style={{ fontSize: 11, fontWeight: '800', letterSpacing: 0.5, color: surface.inkMuted }}>
+                                  FINISH SEASON {displayedSeason} (E{currentSeasonEpisodeCap})
+                                </Text>
+                              </TouchableOpacity>
+                            ) : null}
+                          </View>
+                        ) : null}
+
+                        {currentSeasonEpisodeCap && currentSeasonEpisodeCap > 0 && (
+                          <View style={{ gap: 6 }}>
+                            <View style={[styles.progressBarBg, { backgroundColor: surface.blockRecessed, borderColor: surface.border }]}>
+                              <View
+                                style={[
+                                  styles.progressBarFill,
+                                  {
+                                    backgroundColor: MatureTones.mineral.highlight,
+                                    width: `${Math.min((displayedChapter / currentSeasonEpisodeCap) * 100, 100)}%`,
+                                  },
+                                ]}
+                              />
+                            </View>
+                            {isEpisodic && story.totalChapters > currentSeasonEpisodeCap ? (
+                              <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+                                <Text style={{ fontSize: 10.5, fontWeight: '700', color: surface.inkMuted }}>
+                                  Season {displayedSeason}: {Math.min(Math.round((displayedChapter / currentSeasonEpisodeCap) * 100), 100)}%
+                                </Text>
+                                <Text style={{ fontSize: 10.5, fontWeight: '700', color: surface.inkMuted }}>
+                                  Series total: {Math.min(overallWatchedEpisodes, story.totalChapters)} / {story.totalChapters} eps
+                                </Text>
+                              </View>
+                            ) : null}
                           </View>
                         )}
-                      </>
+                      </View>
                     )}
                   </View>
 
