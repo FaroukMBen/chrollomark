@@ -40,7 +40,56 @@ import { api } from '@/services/api';
 import { useAuth } from '@/store/AuthContext';
 import { useToast } from '@/store/ToastContext';
 
-type SourceTab = 'local' | 'mangadex' | 'anilist' | 'tmdb';
+type SourceTab = 'local' | 'ext_manga' | 'ext_movies' | 'ext_series' | 'ext_books';
+type ExternalOrigin = 'mangadex' | 'anilist' | 'tmdb' | 'openlibrary';
+
+const normalizeTitleKey = (raw: string) =>
+  String(raw || '')
+    .toLowerCase()
+    .replace(/['’`:!?.,\-()[\]]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+const mergeWithPriority = (
+  primary: any[],
+  secondary: any[],
+  primaryOrigin: ExternalOrigin,
+  secondaryOrigin: ExternalOrigin
+) => {
+  const seen = new Map<string, number | null>();
+  const merged: any[] = [];
+
+  for (const item of primary) {
+    const key = normalizeTitleKey(item.title);
+    if (key) seen.set(key, item.year || null);
+    if (Array.isArray(item.altTitles)) {
+      for (const alt of item.altTitles) {
+        const altKey = normalizeTitleKey(alt);
+        if (altKey) seen.set(altKey, item.year || null);
+      }
+    }
+    merged.push({ ...item, _origin: primaryOrigin });
+  }
+
+  for (const item of secondary) {
+    const keys = [normalizeTitleKey(item.title)];
+    if (Array.isArray(item.altTitles)) {
+      for (const alt of item.altTitles) keys.push(normalizeTitleKey(alt));
+    }
+    const isDup = keys.some((k) => {
+      if (!k || !seen.has(k)) return false;
+      const seenYear = seen.get(k);
+      if (seenYear && item.year) {
+        return Math.abs(Number(seenYear) - Number(item.year)) <= 1;
+      }
+      return true;
+    });
+    if (!isDup) {
+      merged.push({ ...item, _origin: secondaryOrigin });
+    }
+  }
+  return merged;
+};
 
 const ORDER_OPTIONS = [
   { label: 'Popular', value: 'popularity', icon: 'flame.fill' as const },
@@ -109,7 +158,7 @@ export default function ExploreScreen() {
   const [search, setSearch] = useState('');
   const searchRef = useRef('');
   const [source, setSource] = useState<SourceTab>('local');
-  const [lastExternalSource, setLastExternalSource] = useState<Exclude<SourceTab, 'local'>>('mangadex');
+  const [lastExternalSource, setLastExternalSource] = useState<Exclude<SourceTab, 'local'>>('ext_manga');
   const [extTipDismissed, setExtTipDismissed] = useState(true);
   const [deckMode, setDeckMode] = useState<'base' | 'minimal' | 'micro'>('base');
   const lastScrollYRef = useRef(0);
@@ -137,13 +186,15 @@ export default function ExploreScreen() {
   };
 
   const activeSourceIcon =
-    source === 'mangadex'
+    source === 'ext_books'
       ? ('book.fill' as const)
-      : source === 'anilist'
-        ? ('sparkles' as const)
-        : source === 'tmdb'
-          ? ('play.circle.fill' as const)
-          : ('books.vertical.fill' as const);
+      : source === 'ext_manga'
+        ? ('book.fill' as const)
+        : source === 'ext_series'
+          ? ('desktopcomputer' as const)
+          : source === 'ext_movies'
+            ? ('play.circle.fill' as const)
+            : ('books.vertical.fill' as const);
 
   const selectSource = (next: SourceTab) => {
     if (next !== 'local') {
@@ -163,27 +214,30 @@ export default function ExploreScreen() {
   const [localPage, setLocalPage] = useState(1);
   const [localTotalPages, setLocalTotalPages] = useState(1);
 
-  // MangaDex state
-  const [mdResults, setMdResults] = useState<any[]>([]);
-  const [mdTotal, setMdTotal] = useState(0);
-  const [mdOffset, setMdOffset] = useState(0);
-  const [mdLoading, setMdLoading] = useState(false);
+  // Unified External Format State (ext_manga, ext_movies, ext_series, ext_books)
+  const [extMangaResults, setExtMangaResults] = useState<any[]>([]);
+  const [extMangaPage, setExtMangaPage] = useState(1);
+  const [extMangaHasMore, setExtMangaHasMore] = useState(false);
+  const [extMangaTotal, setExtMangaTotal] = useState(0);
+  const [extMangaLoading, setExtMangaLoading] = useState(false);
 
-  // AniList state
-  const [alResults, setAlResults] = useState<any[]>([]);
-  const [alPage, setAlPage] = useState(1);
-  const [alHasNextPage, setAlHasNextPage] = useState(false);
-  const [alTotal, setAlTotal] = useState(0);
-  const [alLoading, setAlLoading] = useState(false);
-  const [alType, setAlType] = useState<'ANIME' | 'MANGA'>('MANGA');
+  const [extMoviesResults, setExtMoviesResults] = useState<any[]>([]);
+  const [extMoviesPage, setExtMoviesPage] = useState(1);
+  const [extMoviesHasMore, setExtMoviesHasMore] = useState(false);
+  const [extMoviesTotal, setExtMoviesTotal] = useState(0);
+  const [extMoviesLoading, setExtMoviesLoading] = useState(false);
 
-  // TMDB state (Movies & Series)
-  const [tmdbResults, setTmdbResults] = useState<any[]>([]);
-  const [tmdbPage, setTmdbPage] = useState(1);
-  const [tmdbHasNextPage, setTmdbHasNextPage] = useState(false);
-  const [tmdbTotal, setTmdbTotal] = useState(0);
-  const [tmdbLoading, setTmdbLoading] = useState(false);
-  const [tmdbType, setTmdbType] = useState<'movie' | 'tv'>('movie');
+  const [extSeriesResults, setExtSeriesResults] = useState<any[]>([]);
+  const [extSeriesPage, setExtSeriesPage] = useState(1);
+  const [extSeriesHasMore, setExtSeriesHasMore] = useState(false);
+  const [extSeriesTotal, setExtSeriesTotal] = useState(0);
+  const [extSeriesLoading, setExtSeriesLoading] = useState(false);
+
+  const [olResults, setOlResults] = useState<any[]>([]);
+  const [olPage, setOlPage] = useState(1);
+  const [olHasNextPage, setOlHasNextPage] = useState(false);
+  const [olTotal, setOlTotal] = useState(0);
+  const [olLoading, setOlLoading] = useState(false);
   const [tmdbMissingKey, setTmdbMissingKey] = useState(false);
 
   // Genre & Filters
@@ -279,7 +333,7 @@ export default function ExploreScreen() {
   );
 
   // Sync & Privacy Modals
-  const [syncTarget, setSyncTarget] = useState<{ external: any; local: any; source: SourceTab } | null>(null);
+  const [syncTarget, setSyncTarget] = useState<{ external: any; local: any; source: ExternalOrigin | SourceTab } | null>(null);
   const [syncLoading, setSyncLoading] = useState(false);
   const [selectedCover, setSelectedCover] = useState<'local' | 'external'>('external');
   const [syncedIds, setSyncedIds] = useState<Set<string>>(new Set());
@@ -370,103 +424,203 @@ export default function ExploreScreen() {
     }
   }, [order, statusFilter, contentRating, selectedGenres]);
 
-  // --- MangaDex ---
-  const loadMangaDex = useCallback(async (offset = 0, append = false) => {
-    setMdLoading(true);
+  // --- Unified Manga / Manhwa (AniList priority + MangaDex complementary) ---
+  const loadExtManga = useCallback(async (pageNum = 1, append = false) => {
+    setExtMangaLoading(true);
     try {
-      const params: any = {
-        limit: '20',
-        offset: String(offset),
+      const q = searchRef.current.trim();
+      const ratingParam = contentRating ? contentRating.replace('nsfw', 'erotica,pornographic') : undefined;
+
+      const alParams: any = {
+        page: String(pageNum),
+        perPage: '20',
+        type: 'MANGA',
+      };
+      if (q) alParams.search = q;
+      if (ratingParam) alParams.contentRating = ratingParam;
+      if (selectedGenres.length > 0) alParams.genres = selectedGenres.join(',');
+
+      const mdParams: any = {
+        limit: '15',
+        offset: String((pageNum - 1) * 15),
         order,
         orderDir: order === 'title' ? 'asc' : 'desc',
-        contentRating: contentRating.replace('nsfw', 'erotica,pornographic'),
+        contentRating: ratingParam || 'safe,suggestive',
       };
-      if (searchRef.current.trim()) params.title = searchRef.current.trim();
-      if (statusFilter) params.status = statusFilter;
+      if (q) mdParams.title = q;
+      if (statusFilter) mdParams.status = statusFilter;
       if (selectedGenres.length > 0 && mdTags.length > 0) {
         const tagIds = selectedGenres
           .map((gName) => mdTags.find((t) => t.name.toLowerCase() === gName.toLowerCase())?.id)
           .filter(Boolean);
-        if (tagIds.length > 0) params.tags = tagIds.join(',');
+        if (tagIds.length > 0) mdParams.tags = tagIds.join(',');
       }
 
-      const data = await api.getMangaDexManga(params);
-      setMdResults((prev) => {
-        const newData = data.results || [];
-        if (!append) return newData;
-        const existingIds = new Set(prev.map((item) => item.id));
-        return [...prev, ...newData.filter((item) => !existingIds.has(item.id))];
+      const [alRes, mdRes] = await Promise.allSettled([
+        api.getAniListMedia(alParams),
+        api.getMangaDexManga(mdParams),
+      ]);
+
+      const alItems = alRes.status === 'fulfilled' ? alRes.value.results || [] : [];
+      const mdItems = mdRes.status === 'fulfilled' ? mdRes.value.results || [] : [];
+      const merged = mergeWithPriority(alItems, mdItems, 'anilist', 'mangadex');
+
+      setExtMangaResults((prev) => {
+        if (!append) return merged;
+        const seenKeys = new Set(prev.map((i) => `${i._origin}-${i.id}`));
+        return [...prev, ...merged.filter((i) => !seenKeys.has(`${i._origin}-${i.id}`))];
       });
-      setMdTotal(data.total || 0);
-      setMdOffset(offset);
+      setExtMangaPage(pageNum);
+      const alHasMore = alRes.status === 'fulfilled' && Boolean(alRes.value.pageInfo?.hasNextPage);
+      const mdHasMore = mdRes.status === 'fulfilled' && (pageNum * 15 < (mdRes.value.total || 0));
+      setExtMangaHasMore(alHasMore || mdHasMore);
+      const alTotal = alRes.status === 'fulfilled' ? (alRes.value.pageInfo?.total || 0) : 0;
+      const mdTotal = mdRes.status === 'fulfilled' ? (mdRes.value.total || 0) : 0;
+      setExtMangaTotal(Math.max(alTotal, mdTotal));
     } catch (error) {
-      console.log('MangaDex error:', error);
-      if (!append) setMdResults([]);
+      console.log('External Manga error:', error);
+      if (!append) setExtMangaResults([]);
     } finally {
-      setMdLoading(false);
+      setExtMangaLoading(false);
     }
   }, [order, statusFilter, contentRating, mdTags, selectedGenres]);
 
-  // --- AniList ---
-  const loadAniList = useCallback(async (pageNum = 1, append = false) => {
-    setAlLoading(true);
+  // --- Unified Movies (TMDB Movie priority + AniList Anime Movie complementary) ---
+  const loadExtMovies = useCallback(async (pageNum = 1, append = false) => {
+    setExtMoviesLoading(true);
     try {
-      const params: any = {
-        page: String(pageNum),
-        perPage: '20',
-        type: alType,
-      };
-      if (searchRef.current.trim()) params.search = searchRef.current.trim();
-      if (contentRating) params.contentRating = contentRating.replace('nsfw', 'erotica,pornographic');
-      if (selectedGenres.length > 0) params.genres = selectedGenres.join(',');
+      const q = searchRef.current.trim();
+      const ratingParam = contentRating ? contentRating.replace('nsfw', 'erotica,pornographic') : undefined;
 
-      const data = await api.getAniListMedia(params);
-      setAlResults((prev) => {
-        const newData = data.results || [];
-        if (!append) return newData;
-        const existingIds = new Set(prev.map((item) => String(item.id)));
-        return [...prev, ...newData.filter((item) => !existingIds.has(String(item.id)))];
-      });
-      setAlPage(pageNum);
-      setAlHasNextPage(data.pageInfo?.hasNextPage || false);
-      setAlTotal(data.pageInfo?.total || 0);
-    } catch (error) {
-      console.log('AniList error:', error);
-      if (!append) setAlResults([]);
-    } finally {
-      setAlLoading(false);
-    }
-  }, [contentRating, alType, selectedGenres]);
-
-  // --- TMDB (Movies & Series) ---
-  const loadTmdb = useCallback(async (pageNum = 1, append = false) => {
-    setTmdbLoading(true);
-    try {
-      const params: any = {
+      const tmdbParams: any = {
         page: String(pageNum),
-        type: tmdbType,
+        type: 'movie',
         includeAdult: contentRating.includes('nsfw') ? 'true' : 'false',
       };
-      if (searchRef.current.trim()) params.search = searchRef.current.trim();
+      if (q) tmdbParams.search = q;
 
-      const data = await api.getTmdbMedia(params);
-      setTmdbMissingKey(Boolean(data.missingKey));
-      setTmdbResults((prev) => {
-        const newData = data.results || [];
+      const alParams: any = {
+        page: String(pageNum),
+        perPage: '15',
+        type: 'ANIME',
+        format: 'MOVIE',
+      };
+      if (q) alParams.search = q;
+      if (ratingParam) alParams.contentRating = ratingParam;
+      if (selectedGenres.length > 0) alParams.genres = selectedGenres.join(',');
+
+      const [tmdbRes, alRes] = await Promise.allSettled([
+        api.getTmdbMedia(tmdbParams),
+        api.getAniListMedia(alParams),
+      ]);
+
+      if (tmdbRes.status === 'fulfilled') {
+        setTmdbMissingKey(Boolean(tmdbRes.value.missingKey));
+      }
+      const tmdbItems = tmdbRes.status === 'fulfilled' ? tmdbRes.value.results || [] : [];
+      const alItems = alRes.status === 'fulfilled' ? alRes.value.results || [] : [];
+      const merged = mergeWithPriority(tmdbItems, alItems, 'tmdb', 'anilist');
+
+      setExtMoviesResults((prev) => {
+        if (!append) return merged;
+        const seenKeys = new Set(prev.map((i) => `${i._origin}-${i.id}`));
+        return [...prev, ...merged.filter((i) => !seenKeys.has(`${i._origin}-${i.id}`))];
+      });
+      setExtMoviesPage(pageNum);
+      const tmdbMore = tmdbRes.status === 'fulfilled' && Boolean(tmdbRes.value.pageInfo?.hasNextPage);
+      const alMore = alRes.status === 'fulfilled' && Boolean(alRes.value.pageInfo?.hasNextPage);
+      setExtMoviesHasMore(tmdbMore || alMore);
+      const tmdbTot = tmdbRes.status === 'fulfilled' ? (tmdbRes.value.pageInfo?.total || 0) : 0;
+      const alTot = alRes.status === 'fulfilled' ? (alRes.value.pageInfo?.total || 0) : 0;
+      setExtMoviesTotal(tmdbTot || alTot);
+    } catch (error) {
+      console.log('External Movies error:', error);
+      if (!append) setExtMoviesResults([]);
+    } finally {
+      setExtMoviesLoading(false);
+    }
+  }, [contentRating, selectedGenres]);
+
+  // --- Unified Series (TMDB TV priority + AniList Anime Series complementary) ---
+  const loadExtSeries = useCallback(async (pageNum = 1, append = false) => {
+    setExtSeriesLoading(true);
+    try {
+      const q = searchRef.current.trim();
+      const ratingParam = contentRating ? contentRating.replace('nsfw', 'erotica,pornographic') : undefined;
+
+      const tmdbParams: any = {
+        page: String(pageNum),
+        type: 'tv',
+        includeAdult: contentRating.includes('nsfw') ? 'true' : 'false',
+      };
+      if (q) tmdbParams.search = q;
+
+      const alParams: any = {
+        page: String(pageNum),
+        perPage: '15',
+        type: 'ANIME',
+        format: 'SERIES',
+      };
+      if (q) alParams.search = q;
+      if (ratingParam) alParams.contentRating = ratingParam;
+      if (selectedGenres.length > 0) alParams.genres = selectedGenres.join(',');
+
+      const [tmdbRes, alRes] = await Promise.allSettled([
+        api.getTmdbMedia(tmdbParams),
+        api.getAniListMedia(alParams),
+      ]);
+
+      if (tmdbRes.status === 'fulfilled') {
+        setTmdbMissingKey(Boolean(tmdbRes.value.missingKey));
+      }
+      const tmdbItems = tmdbRes.status === 'fulfilled' ? tmdbRes.value.results || [] : [];
+      const alItems = alRes.status === 'fulfilled' ? alRes.value.results || [] : [];
+      const merged = mergeWithPriority(tmdbItems, alItems, 'tmdb', 'anilist');
+
+      setExtSeriesResults((prev) => {
+        if (!append) return merged;
+        const seenKeys = new Set(prev.map((i) => `${i._origin}-${i.id}`));
+        return [...prev, ...merged.filter((i) => !seenKeys.has(`${i._origin}-${i.id}`))];
+      });
+      setExtSeriesPage(pageNum);
+      const tmdbMore = tmdbRes.status === 'fulfilled' && Boolean(tmdbRes.value.pageInfo?.hasNextPage);
+      const alMore = alRes.status === 'fulfilled' && Boolean(alRes.value.pageInfo?.hasNextPage);
+      setExtSeriesHasMore(tmdbMore || alMore);
+      const tmdbTot = tmdbRes.status === 'fulfilled' ? (tmdbRes.value.pageInfo?.total || 0) : 0;
+      const alTot = alRes.status === 'fulfilled' ? (alRes.value.pageInfo?.total || 0) : 0;
+      setExtSeriesTotal(tmdbTot || alTot);
+    } catch (error) {
+      console.log('External Series error:', error);
+      if (!append) setExtSeriesResults([]);
+    } finally {
+      setExtSeriesLoading(false);
+    }
+  }, [contentRating, selectedGenres]);
+
+  // --- Open Library (Books CC0) ---
+  const loadOpenLibrary = useCallback(async (pageNum = 1, append = false) => {
+    setOlLoading(true);
+    try {
+      const data = await api.getOpenLibraryBooks({
+        q: searchRef.current.trim(),
+        page: String(pageNum),
+      });
+      setOlResults((prev) => {
+        const newData = (data.results || []).map((i: any) => ({ ...i, _origin: 'openlibrary' }));
         if (!append) return newData;
         const existingIds = new Set(prev.map((item) => String(item.id)));
         return [...prev, ...newData.filter((item) => !existingIds.has(String(item.id)))];
       });
-      setTmdbPage(pageNum);
-      setTmdbHasNextPage(data.pageInfo?.hasNextPage || false);
-      setTmdbTotal(data.pageInfo?.total || 0);
+      setOlPage(pageNum);
+      setOlHasNextPage(data.pageInfo?.hasNextPage || false);
+      setOlTotal(data.pageInfo?.total || 0);
     } catch (error) {
-      console.log('TMDB error:', error);
-      if (!append) setTmdbResults([]);
+      console.log('Open Library error:', error);
+      if (!append) setOlResults([]);
     } finally {
-      setTmdbLoading(false);
+      setOlLoading(false);
     }
-  }, [contentRating, tmdbType]);
+  }, []);
 
   useFocusEffect(
     useCallback(() => {
@@ -485,44 +639,50 @@ export default function ExploreScreen() {
     scrollFeedToTop();
     if (source === 'local') {
       loadLocal(1);
-    } else if (source === 'mangadex') {
-      loadMangaDex(0);
-    } else if (source === 'tmdb') {
-      loadTmdb(1);
+    } else if (source === 'ext_books') {
+      loadOpenLibrary(1);
+    } else if (source === 'ext_manga') {
+      loadExtManga(1);
+    } else if (source === 'ext_movies') {
+      loadExtMovies(1);
     } else {
-      loadAniList(1);
+      loadExtSeries(1);
     }
-  }, [isAuthenticated, source, loadLocal, loadMangaDex, loadAniList, loadTmdb, scrollFeedToTop]);
+  }, [isAuthenticated, source, loadLocal, loadOpenLibrary, loadExtManga, loadExtMovies, loadExtSeries, scrollFeedToTop]);
 
   const onRefresh = async () => {
     setRefreshing(true);
     await loadUserLibrary();
     if (source === 'local') await loadLocal(1);
-    else if (source === 'mangadex') await loadMangaDex(0);
-    else if (source === 'tmdb') await loadTmdb(1);
-    else await loadAniList(1);
+    else if (source === 'ext_books') await loadOpenLibrary(1);
+    else if (source === 'ext_manga') await loadExtManga(1);
+    else if (source === 'ext_movies') await loadExtMovies(1);
+    else await loadExtSeries(1);
     setRefreshing(false);
   };
 
   const loadMore = () => {
     if (source === 'local') {
       if (localPage < localTotalPages && !localLoading) loadLocal(localPage + 1, true);
-    } else if (source === 'mangadex') {
-      if (mdResults.length < mdTotal && !mdLoading) loadMangaDex(mdOffset + 20, true);
-    } else if (source === 'tmdb') {
-      if (tmdbHasNextPage && !tmdbLoading) loadTmdb(tmdbPage + 1, true);
+    } else if (source === 'ext_books') {
+      if (olHasNextPage && !olLoading) loadOpenLibrary(olPage + 1, true);
+    } else if (source === 'ext_manga') {
+      if (extMangaHasMore && !extMangaLoading) loadExtManga(extMangaPage + 1, true);
+    } else if (source === 'ext_movies') {
+      if (extMoviesHasMore && !extMoviesLoading) loadExtMovies(extMoviesPage + 1, true);
     } else {
-      if (alHasNextPage && !alLoading) loadAniList(alPage + 1, true);
+      if (extSeriesHasMore && !extSeriesLoading) loadExtSeries(extSeriesPage + 1, true);
     }
   };
 
   const doSearch = useCallback(() => {
     scrollFeedToTop();
     if (source === 'local') loadLocal(1);
-    else if (source === 'mangadex') loadMangaDex(0);
-    else if (source === 'tmdb') loadTmdb(1);
-    else loadAniList(1);
-  }, [source, loadLocal, loadMangaDex, loadAniList, loadTmdb, scrollFeedToTop]);
+    else if (source === 'ext_books') loadOpenLibrary(1);
+    else if (source === 'ext_manga') loadExtManga(1);
+    else if (source === 'ext_movies') loadExtMovies(1);
+    else loadExtSeries(1);
+  }, [source, loadLocal, loadOpenLibrary, loadExtManga, loadExtMovies, loadExtSeries, scrollFeedToTop]);
 
   const handleAddToLibrary = (item: any, sourceTab: SourceTab) => {
     setAddTarget({ item, sourceTab });
@@ -534,8 +694,30 @@ export default function ExploreScreen() {
 
     try {
       let storyId = item._id;
+      const origin: ExternalOrigin | 'local' =
+        sourceTab === 'local'
+          ? 'local'
+          : item._origin ||
+            (sourceTab === 'ext_books'
+              ? 'openlibrary'
+              : sourceTab === 'ext_manga'
+                ? 'anilist'
+                : 'tmdb');
 
-      if (sourceTab === 'mangadex') {
+      if (origin === 'openlibrary') {
+        const result = await api.cloneOpenLibrary({
+          openLibraryId: item.openLibraryId || item.id,
+          title: item.title,
+          description: item.description,
+          coverImage: item.coverUrl,
+          author: item.author,
+          genres: item.genres,
+          totalChapters: item.totalChapters,
+          year: item.year,
+        });
+        storyId = result.story._id;
+        setUserLibraryIds((prev) => new Set([...prev, item.id, storyId]));
+      } else if (origin === 'mangadex') {
         const result = await api.cloneMangaDex({
           mangadexId: item.id,
           title: item.title,
@@ -550,7 +732,7 @@ export default function ExploreScreen() {
         });
         storyId = result.story._id;
         setUserLibraryIds((prev) => new Set([...prev, item.id, storyId]));
-      } else if (sourceTab === 'anilist') {
+      } else if (origin === 'anilist') {
         const result = await api.cloneAniList({
           anilistId: item.id,
           title: item.title,
@@ -566,7 +748,7 @@ export default function ExploreScreen() {
         });
         storyId = result.story._id;
         setUserLibraryIds((prev) => new Set([...prev, String(item.id), storyId]));
-      } else if (sourceTab === 'tmdb') {
+      } else if (origin === 'tmdb') {
         const result = await api.cloneTmdb({
           tmdbId: item.id,
           title: item.title,
@@ -638,17 +820,18 @@ export default function ExploreScreen() {
       const newGenres = extGenres.filter((g: string) => !locGenres.includes(g));
       const isDescLonger = (item.description?.length || 0) > (local.description?.length || 0);
       const isTypeUpdated = item.type === 'Manhwa' && local.type === 'Manga';
+      const origin: ExternalOrigin = item._origin || 'anilist';
       const isIdsMissing =
-        (source === 'anilist' && !local.anilistId) ||
-        (source === 'mangadex' && !local.mangadexId) ||
-        (source === 'tmdb' && !local.tmdbId);
+        (origin === 'anilist' && !local.anilistId) ||
+        (origin === 'mangadex' && !local.mangadexId) ||
+        (origin === 'tmdb' && !local.tmdbId);
 
       if (newGenres.length === 0 && !isDescLonger && !isTypeUpdated && !isIdsMissing) {
         showToast({ message: 'Already in Sync', type: 'success' });
         setSyncedIds((prev) => new Set([...prev, item.chrollomarkId]));
       } else {
         setSelectedCover('external');
-        setSyncTarget({ external: item, local, source });
+        setSyncTarget({ external: item, local, source: origin });
       }
     } catch {
       showToast({ message: 'Failed to fetch local data', type: 'error' });
@@ -659,38 +842,47 @@ export default function ExploreScreen() {
 
   const isInLibrary = (item: any, sourceTab: SourceTab) => {
     if (item.chrollomarkId && userLibraryIds.has(item.chrollomarkId)) return true;
-    if (sourceTab === 'mangadex') return userLibraryIds.has(item.id);
-    if (sourceTab === 'anilist') return userLibraryIds.has(String(item.id));
-    if (sourceTab === 'tmdb') return userLibraryIds.has(`tmdb-${item.id}`);
+    if (sourceTab === 'local') return userLibraryIds.has(item._id);
+    const origin: ExternalOrigin | undefined = item._origin;
+    if (origin === 'openlibrary') return userLibraryIds.has(item.id);
+    if (origin === 'mangadex') return userLibraryIds.has(item.id);
+    if (origin === 'anilist') return userLibraryIds.has(String(item.id));
+    if (origin === 'tmdb') return userLibraryIds.has(`tmdb-${item.id}`);
     return userLibraryIds.has(item._id);
   };
 
   const currentData =
     source === 'local'
       ? localResults
-      : source === 'mangadex'
-        ? mdResults
-        : source === 'tmdb'
-          ? tmdbResults
-          : alResults;
+      : source === 'ext_books'
+        ? olResults
+        : source === 'ext_manga'
+          ? extMangaResults
+          : source === 'ext_movies'
+            ? extMoviesResults
+            : extSeriesResults;
 
   const currentLoading =
     source === 'local'
       ? localLoading
-      : source === 'mangadex'
-        ? mdLoading
-        : source === 'tmdb'
-          ? tmdbLoading
-          : alLoading;
+      : source === 'ext_books'
+        ? olLoading
+        : source === 'ext_manga'
+          ? extMangaLoading
+          : source === 'ext_movies'
+            ? extMoviesLoading
+            : extSeriesLoading;
 
   const totalCount =
     source === 'local'
       ? localTotal
-      : source === 'mangadex'
-        ? mdTotal
-        : source === 'tmdb'
-          ? tmdbTotal
-          : alTotal;
+      : source === 'ext_books'
+        ? olTotal
+        : source === 'ext_manga'
+          ? extMangaTotal
+          : source === 'ext_movies'
+            ? extMoviesTotal
+            : extSeriesTotal;
 
   /**
    * Group items into Bento-Mosaic rows:
@@ -780,34 +972,41 @@ export default function ExploreScreen() {
   }, [currentData, source, viewMode, spotlightColumns, gridColumns, compactColumns]);
 
   const extractCardMeta = (item: any) => {
-    const isMD = source === 'mangadex';
-    const isAL = source === 'anilist';
-    const isTMDB = source === 'tmdb';
+    const origin: ExternalOrigin | 'local' = source === 'local' ? 'local' : item._origin || 'local';
+    const isOL = origin === 'openlibrary';
+    const isMD = origin === 'mangadex';
+    const isAL = origin === 'anilist';
+    const isTMDB = origin === 'tmdb';
 
     const title = item.title || 'Untitled';
-    const rawCover = isMD || isAL || isTMDB ? item.coverUrl : item.coverImage;
+    const rawCover = isOL || isMD || isAL || isTMDB ? item.coverUrl : item.coverImage;
     const coverUri = rawCover ? api.resolveImageUrl(rawCover) : '';
-    const author = item.author || (isMD || isAL || isTMDB ? '' : item.addedBy?.username) || '';
-    const status = (isMD || isAL || isTMDB ? item.status : item.status || 'Ongoing') || 'Ongoing';
+    const author = item.author || (isOL || isMD || isAL || isTMDB ? '' : item.addedBy?.username) || '';
+    const status = (isOL || isMD || isAL || isTMDB ? item.status : item.status || 'Ongoing') || 'Ongoing';
     const year = item.year;
     const tags: string[] = (isMD ? item.tags : item.genres) || [];
     const inLib = isInLibrary(item, source);
-    const storyId = item.chrollomarkId || (isMD || isAL || isTMDB ? item.id : item._id);
+    const storyId = item.chrollomarkId || (isOL || isMD || isAL || isTMDB ? item.id : item._id);
+    const tmdbKind = item.type === 'Series' ? 'tv' : 'movie';
     const detailRoute = item.chrollomarkId
       ? `/story/${item.chrollomarkId}?source=local`
       : isTMDB
-        ? `/story/${storyId}?source=tmdb&mediaType=${tmdbType}`
-        : `/story/${storyId}?source=${source}`;
+        ? `/story/${storyId}?source=tmdb&mediaType=${tmdbKind}`
+        : isOL
+          ? `/story/${storyId}?source=local`
+          : `/story/${storyId}?source=${origin}`;
 
-    const sourceLabel = isMD
-      ? 'MANGADEX'
-      : isAL
-        ? item.type?.toUpperCase() || 'ANILIST'
-        : isTMDB
-          ? item.type === 'Series'
-            ? 'TV SERIES'
-            : 'MOVIE'
-          : item.type?.toUpperCase() || 'CHROLLO';
+    const sourceLabel = isOL
+      ? 'BOOK'
+      : isMD
+        ? 'MANGADEX'
+        : isAL
+          ? item.type?.toUpperCase() || 'ANILIST'
+          : isTMDB
+            ? item.type === 'Series'
+              ? 'TV SERIES'
+              : 'MOVIE'
+            : item.type?.toUpperCase() || 'CHROLLO';
 
     const ratingBadge =
       item.contentRating === 'erotica' || item.contentRating === 'pornographic'
@@ -1243,10 +1442,12 @@ export default function ExploreScreen() {
         <IconSymbol name="tray.fill" size={28} color={activeSourceTone.highlight} />
       </View>
       <Text style={[styles.emptyTitle, { color: surface.ink }]}>
-        {source === 'tmdb' && tmdbMissingKey ? 'TMDB Credentials Required' : 'No Matching Entries'}
+        {(source === 'ext_movies' || source === 'ext_series') && tmdbMissingKey && currentData.length === 0
+          ? 'TMDB Credentials Required'
+          : 'No Matching Entries'}
       </Text>
       <Text style={[styles.emptyText, { color: surface.inkMuted }]}>
-        {source === 'tmdb' && tmdbMissingKey
+        {(source === 'ext_movies' || source === 'ext_series') && tmdbMissingKey && currentData.length === 0
           ? 'Add TMDB_ACCESS_TOKEN or TMDB_API_KEY in server/.env and restart the server to browse Movies & Series.'
           : search.trim()
             ? `Nothing matched "${search}". Try adjusting your query or filters.`
@@ -1262,14 +1463,15 @@ export default function ExploreScreen() {
       {source === 'local' && (
         <View style={[styles.emptyFallbackBox, { borderTopColor: surface.border }]}>
           <Text style={[styles.emptyFallbackLabel, { color: surface.inkMuted }]}>
-            NOT IN CHROLLOMARK YET? IMPORT FROM EXTERNAL APIS:
+            NOT IN CHROLLOMARK YET? SEARCH BY MEDIA FORMAT:
           </Text>
           <View style={styles.emptyFallbackRow}>
             {(
               [
-                { key: 'mangadex' as const, label: 'MANGADEX' },
-                { key: 'anilist' as const, label: 'ANILIST' },
-                { key: 'tmdb' as const, label: 'MOVIES/TV' },
+                { key: 'ext_manga' as const, label: 'MANGA / MANHWA' },
+                { key: 'ext_movies' as const, label: 'MOVIES' },
+                { key: 'ext_series' as const, label: 'SERIES' },
+                { key: 'ext_books' as const, label: 'BOOKS' },
               ] as const
             ).map((ext) => (
               <TouchableOpacity
@@ -1330,7 +1532,15 @@ export default function ExploreScreen() {
               ]}>
               <IconSymbol name={activeSourceIcon} size={11} color={activeSourceTone.highlight} />
               <Text style={[styles.microSourceText, { color: activeSourceTone.text }]}>
-                {source === 'local' ? 'CHROLLO' : source === 'tmdb' ? 'TMDB' : source.toUpperCase()}
+                {source === 'local'
+                  ? 'CHROLLO'
+                  : source === 'ext_manga'
+                    ? 'MANGA'
+                    : source === 'ext_movies'
+                      ? 'MOVIES'
+                      : source === 'ext_series'
+                        ? 'SERIES'
+                        : 'BOOKS'}
               </Text>
             </View>
 
@@ -1460,14 +1670,15 @@ export default function ExploreScreen() {
             </TouchableOpacity>
           </View>
 
-          {/* BAND 2.2: External API Selector (only when in External Search mode) */}
+          {/* BAND 2.2: Unified Format Selector (only when in External Search mode) */}
           {isExternalMode && (
             <View style={[styles.brutalSourceBand, { borderTopColor: surface.borderStrong }]}>
               {(
                 [
-                  { key: 'mangadex' as const, label: 'MANGADEX', icon: 'book.fill' as const },
-                  { key: 'anilist' as const, label: 'ANILIST', icon: 'sparkles' as const },
-                  { key: 'tmdb' as const, label: 'MOVIES/TV', icon: 'play.circle.fill' as const },
+                  { key: 'ext_manga' as const, label: 'MANGA', icon: 'book.fill' as const },
+                  { key: 'ext_movies' as const, label: 'MOVIES', icon: 'play.circle.fill' as const },
+                  { key: 'ext_series' as const, label: 'SERIES', icon: 'desktopcomputer' as const },
+                  { key: 'ext_books' as const, label: 'BOOKS', icon: 'books.vertical.fill' as const },
                 ] as const
               ).map(({ key, label, icon }, idx) => {
                 const isActive = source === key;
@@ -1479,7 +1690,7 @@ export default function ExploreScreen() {
                     onPress={() => selectSource(key)}
                     style={[
                       styles.brutalSubModeCell,
-                      idx < 2 && { borderRightWidth: 1.5, borderRightColor: surface.borderStrong },
+                      idx < 3 && { borderRightWidth: 1.5, borderRightColor: surface.borderStrong },
                       isActive
                         ? {
                           backgroundColor: sTone.accent,
@@ -1520,7 +1731,7 @@ export default function ExploreScreen() {
               ]}>
               <IconSymbol name="info.circle.fill" size={14} color={activeSourceTone.highlight} />
               <Text style={[styles.extTipText, { color: surface.inkMuted }]} numberOfLines={2}>
-                External Search — Import missing titles from MangaDex, AniList, or TMDB into Chrollomark.
+                External Search — Import Manga/Manhwa, Movies, Series (incl. Anime), or Books directly into Chrollomark.
               </Text>
               <TouchableOpacity
                 onPress={dismissExtTip}
@@ -1528,69 +1739,6 @@ export default function ExploreScreen() {
                 style={[styles.extTipBtn, { borderColor: surface.borderStrong }]}>
                 <Text style={[styles.extTipBtnText, { color: surface.ink }]}>Got it</Text>
               </TouchableOpacity>
-            </View>
-          )}
-
-          {/* BAND 2.5: Flush Sub-Mode Strip for AniList or TMDB */}
-          {source === 'anilist' && (
-            <View style={[styles.brutalSubModeBand, { borderTopColor: surface.borderStrong }]}>
-              {(
-                [
-                  { key: 'MANGA' as const, label: 'MANGA & MANHWA', icon: 'book.fill' as const, tone: MatureTones.slate },
-                  { key: 'ANIME' as const, label: 'ANIME SERIES', icon: 'play.fill' as const, tone: MatureTones.umber },
-                ] as const
-              ).map((m, idx) => {
-                const active = alType === m.key;
-                return (
-                  <TouchableOpacity
-                    key={m.key}
-                    activeOpacity={0.85}
-                    onPress={() => setAlType(m.key)}
-                    style={[
-                      styles.brutalSubModeCell,
-                      idx === 0 && { borderRightWidth: 1.5, borderRightColor: surface.borderStrong },
-                      active
-                        ? { backgroundColor: m.tone.accent, borderBottomWidth: 2.5, borderBottomColor: m.tone.highlight }
-                        : { backgroundColor: surface.deckBlockRecessed },
-                    ]}>
-                    <IconSymbol name={m.icon} size={13} color={active ? m.tone.text : surface.inkMuted} />
-                    <Text style={[styles.subModeText, { color: active ? m.tone.text : surface.inkMuted }]}>
-                      {m.label}
-                    </Text>
-                  </TouchableOpacity>
-                );
-              })}
-            </View>
-          )}
-
-          {source === 'tmdb' && (
-            <View style={[styles.brutalSubModeBand, { borderTopColor: surface.borderStrong }]}>
-              {(
-                [
-                  { key: 'movie' as const, label: 'MOVIES', icon: 'play.fill' as const, tone: MatureTones.mineral },
-                  { key: 'tv' as const, label: 'TV SERIES', icon: 'desktopcomputer' as const, tone: MatureTones.plum },
-                ] as const
-              ).map((m, idx) => {
-                const active = tmdbType === m.key;
-                return (
-                  <TouchableOpacity
-                    key={m.key}
-                    activeOpacity={0.85}
-                    onPress={() => setTmdbType(m.key)}
-                    style={[
-                      styles.brutalSubModeCell,
-                      idx === 0 && { borderRightWidth: 1.5, borderRightColor: surface.borderStrong },
-                      active
-                        ? { backgroundColor: m.tone.accent, borderBottomWidth: 2.5, borderBottomColor: m.tone.highlight }
-                        : { backgroundColor: surface.deckBlockRecessed },
-                    ]}>
-                    <IconSymbol name={m.icon} size={13} color={active ? m.tone.text : surface.inkMuted} />
-                    <Text style={[styles.subModeText, { color: active ? m.tone.text : surface.inkMuted }]}>
-                      {m.label}
-                    </Text>
-                  </TouchableOpacity>
-                );
-              })}
             </View>
           )}
           </Animated.View>
@@ -1618,7 +1766,15 @@ export default function ExploreScreen() {
                 ]}>
                 <IconSymbol name={activeSourceIcon} size={12} color={activeSourceTone.highlight} />
                 <Text style={[styles.minimalSourceText, { color: activeSourceTone.text }]}>
-                  {source === 'local' ? 'CHROLLO' : source === 'tmdb' ? 'TMDB' : source.toUpperCase()}
+                  {source === 'local'
+                    ? 'CHROLLO'
+                    : source === 'ext_manga'
+                      ? 'MANGA'
+                      : source === 'ext_movies'
+                        ? 'MOVIES'
+                        : source === 'ext_series'
+                          ? 'SERIES'
+                          : 'BOOKS'}
                 </Text>
                 <IconSymbol name="chevron.down" size={11} color={activeSourceTone.text} />
               </TouchableOpacity>
@@ -1632,13 +1788,15 @@ export default function ExploreScreen() {
               <TextInput
                 style={[styles.deckSearchInput, { color: surface.ink }]}
                 placeholder={
-                  source === 'mangadex'
-                    ? 'Search MangaDex catalog...'
-                    : source === 'anilist'
-                      ? `Search AniList ${alType.toLowerCase()}...`
-                      : source === 'tmdb'
-                        ? `Search ${tmdbType === 'tv' ? 'TV series' : 'movies'}...`
-                        : 'Search Chrollomark library...'
+                  source === 'ext_books'
+                    ? 'Search Books (title, author, ISBN)...'
+                    : source === 'ext_manga'
+                      ? 'Search Manga, Manhwa & Webtoons...'
+                      : source === 'ext_movies'
+                        ? 'Search Movies & Anime Films...'
+                        : source === 'ext_series'
+                          ? 'Search TV & Anime Series...'
+                          : 'Search Chrollomark library...'
                 }
                 placeholderTextColor={surface.inkMuted}
                 value={search}
@@ -1912,7 +2070,7 @@ export default function ExploreScreen() {
         <View style={styles.loaderCenter}>
           <ActivityIndicator size="large" color={activeSourceTone.highlight} />
           <Text style={[styles.loaderLabel, { color: surface.inkMuted }]}>
-            LOADING {source.toUpperCase()} CATALOG...
+            LOADING {source === 'local' ? 'CHROLLOMARK' : source.replace('ext_', '').toUpperCase()} CATALOG...
           </Text>
         </View>
       ) : (
@@ -1938,9 +2096,10 @@ export default function ExploreScreen() {
           scrollEventThrottle={16}
           ListFooterComponent={
             (source === 'local' && localPage < localTotalPages) ||
-              (source === 'mangadex' && mdResults.length < mdTotal) ||
-              (source === 'tmdb' && tmdbHasNextPage) ||
-              (source === 'anilist' && alHasNextPage) ? (
+              (source === 'ext_books' && olHasNextPage) ||
+              (source === 'ext_manga' && extMangaHasMore) ||
+              (source === 'ext_movies' && extMoviesHasMore) ||
+              (source === 'ext_series' && extSeriesHasMore) ? (
               <ActivityIndicator
                 size="small"
                 color={activeSourceTone.highlight}
@@ -1960,13 +2119,14 @@ export default function ExploreScreen() {
         const isDescLonger =
           (syncTarget.external.description?.length || 0) > (syncTarget.local.description?.length || 0);
         const isTypeUpdated = syncTarget.external.type === 'Manhwa' && syncTarget.local.type === 'Manga';
+        const syncOrigin = syncTarget.source as string;
         const isIdsMissing =
-          (syncTarget.source === 'anilist' && !syncTarget.local.anilistId) ||
-          (syncTarget.source === 'mangadex' && !syncTarget.local.mangadexId) ||
-          (syncTarget.source === 'tmdb' && !syncTarget.local.tmdbId);
+          (syncOrigin === 'anilist' && !syncTarget.local.anilistId) ||
+          (syncOrigin === 'mangadex' && !syncTarget.local.mangadexId) ||
+          (syncOrigin === 'tmdb' && !syncTarget.local.tmdbId);
 
         const extChapters =
-          syncTarget.source === 'mangadex'
+          syncOrigin === 'mangadex'
             ? syncTarget.external.lastChapter || 0
             : syncTarget.external.totalChapters || 0;
         const isChaptersBetter = Number(extChapters) > (syncTarget.local.totalChapters || 0);

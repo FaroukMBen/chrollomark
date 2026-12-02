@@ -54,6 +54,7 @@ export function AddToLibraryModal({
 
   const mediaType = item?.type || 'Manga';
   const isMovie = mediaType === 'Movie';
+  const isBook = mediaType === 'Book';
   const isEpisodic = mediaType === 'Anime' || mediaType === 'Series';
   const totalChapters = Number(item?.lastChapter || item?.totalChapters || 0);
   const isMature =
@@ -241,7 +242,7 @@ export function AddToLibraryModal({
             {/* 2. Progress */}
             <View style={styles.section}>
               <Text style={[styles.sectionLabel, { color: surface.inkMuted }]}>
-                {isMovie ? 'WATCH DETAILS' : isEpisodic ? 'EPISODE PROGRESS' : 'CHAPTER PROGRESS'}
+                {isMovie ? 'WATCH DETAILS' : isEpisodic ? 'EPISODE PROGRESS' : isBook ? 'PAGE PROGRESS' : 'CHAPTER PROGRESS'}
               </Text>
               <View style={styles.progressRow}>
                 {isMovie ? (
@@ -301,7 +302,7 @@ export function AddToLibraryModal({
                     )}
                     <View style={styles.inputCol}>
                       <Text style={[styles.inputLabel, { color: surface.inkDim }]}>
-                        {isEpisodic ? 'EPISODE' : 'CHAPTER'}
+                        {isEpisodic ? 'EPISODE' : isBook ? 'PAGE' : 'CHAPTER'}
                         {totalChapters > 0 ? ` (MAX ${totalChapters})` : ''}
                       </Text>
                       <TextInput

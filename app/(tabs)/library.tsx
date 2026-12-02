@@ -463,6 +463,7 @@ export default function LibraryScreen() {
     const itemKey = `${viewMode}-${item._id}`;
     const tone = getMatureTone(item.status);
     const isMovie = item.story?.type === 'Movie';
+    const isBook = item.story?.type === 'Book';
     const isMovieWatched = isMovie && (item.rewatchCount || 0) > 0;
     const isCompleted = item.status === 'Completed' || isMovieWatched;
     const hideCompletedProgress = isCompleted && !isMovie;
@@ -475,7 +476,9 @@ export default function LibraryScreen() {
           : 'Unwatched'
       : isEpisodic
         ? `S${item.currentSeason || 1} E${item.currentChapter}`
-        : `Ch. ${item.currentChapter}`;
+        : isBook
+          ? `Pg. ${item.currentChapter}`
+          : `Ch. ${item.currentChapter}`;
     const gridProgressLabel = isMovie
       ? item.rewatchCount > 0
         ? `SEEN ×${item.rewatchCount}`
@@ -484,14 +487,18 @@ export default function LibraryScreen() {
           : 'UNSEEN'
       : isEpisodic
         ? `S${item.currentSeason || 1} E${item.currentChapter}`
-        : `CH.${item.currentChapter}`;
+        : isBook
+          ? `PG.${item.currentChapter}`
+          : `CH.${item.currentChapter}`;
     const gridPlusLabel = isMovie
       ? isMovieWatched
         ? `WATCHED · +1`
         : 'MARK WATCHED'
       : isEpisodic
         ? '+1 EP'
-        : '+1 CH';
+        : isBook
+          ? '+1 PG'
+          : '+1 CH';
     const movieActionBg = isMovieWatched ? MatureTones.mineral.highlight : MatureTones.plum.highlight;
 
     // 4th Mode: 1-per-line Flush Soft-Brutalist Ledger Row

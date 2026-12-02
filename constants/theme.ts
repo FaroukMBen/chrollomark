@@ -128,7 +128,7 @@ export const Shadows = {
   },
 };
 
-export const StoryTypes = ['Manga', 'Webtoon', 'Anime', 'Movie', 'Series'] as const;
+export const StoryTypes = ['Manga', 'Webtoon', 'Anime', 'Movie', 'Series', 'Book'] as const;
 
 export const ReadingStatuses = [
   'Reading',
@@ -230,6 +230,11 @@ export const Bento = {
 
 export const SourceTones = {
   local: MatureTones.plum,
+  ext_manga: MatureTones.terracotta,
+  ext_movies: MatureTones.mineral,
+  ext_series: MatureTones.slate,
+  ext_books: MatureTones.umber,
+  openlibrary: MatureTones.umber,
   mangadex: MatureTones.terracotta,
   anilist: MatureTones.slate,
   tmdb: MatureTones.mineral,

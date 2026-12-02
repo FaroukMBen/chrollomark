@@ -356,6 +356,33 @@ class ApiService {
         return this.request<{ message: string; isRecommended: boolean }>('/social/recommend', { method: 'POST', body: { storyId, message } });
     }
 
+    async getOpenLibraryBooks(params: { q?: string; page?: string }) {
+        return this.request<{ results: any[]; pageInfo: { total: number; currentPage: number; hasNextPage: boolean } }>(
+            '/openlibrary/books',
+            { params }
+        );
+    }
+
+    async getOpenLibraryWork(id: string) {
+        return this.request<any>(`/openlibrary/work/${id}`);
+    }
+
+    async cloneOpenLibrary(data: {
+        openLibraryId: string;
+        title: string;
+        description?: string;
+        coverImage?: string;
+        author?: string;
+        genres?: string[];
+        totalChapters?: number | null;
+        year?: number | null;
+    }) {
+        return this.request<{ story: any; created: boolean; updated: boolean }>('/stories/clone-openlibrary', {
+            method: 'POST',
+            body: data,
+        });
+    }
+
     // Progress
     async updateProgress(data: {
         storyId: string;
@@ -646,7 +673,7 @@ class ApiService {
     }
 
     // AniList API
-    async getAniListMedia(params?: { search?: string; page?: string; perPage?: string; type?: string }) {
+    async getAniListMedia(params?: { search?: string; page?: string; perPage?: string; type?: string; format?: string; contentRating?: string; genres?: string }) {
         return this.request<{ results: any[]; pageInfo: any }>('/anilist/search', { params });
     }
 
